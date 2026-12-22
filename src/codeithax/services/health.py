@@ -11,6 +11,7 @@ from codeithax.core.models import Confidence, EdgeKind
 from codeithax.lang.notebook import source_text
 from codeithax.services import notes
 from codeithax.services.workspaces import Workspace
+from codeithax.store.repo import SymbolRow
 
 # Names a framework or the language calls without a call the index can see: special methods, `main`,
 # JS/TS class constructors (run by `new`), a VS Code extension's `activate`/`deactivate`, and Jupyter's
@@ -93,19 +94,17 @@ def cycles(links: list[tuple[str, str]]) -> list[list[str]]:
     return sorted(found, key=lambda g: (-len(g), g))
 
 
-def health(ws: Workspace, path_prefix: str, limit: int) -> dict[str, Any]:
-    """Health counts for the files under ``path_prefix`` (a folder or file; empty for all), each with its
-    first ``limit`` items. Read inside the store's snapshot."""
-    if not 1 <= limit <= 1000:
-        raise CodeIthaxError("bad_request", "limit must be between 1 and 1000")
-    prefix = path_prefix.strip("/")
-    store = ws.store
-    links = [
+def import_links(ws: Workspace, prefix: str = "") -> list[tuple[str, str]]:
+    """The imports files make when they load, as (importer, imported) under ``prefix`` (ADR-44)."""
+    return [
         (a, b)
-        for a, b, _kind, _n, _disputed in store.file_links((EdgeKind.IMPORTS,), Confidence.MEDIUM, from_modules=True)
+        for a, b, _kind, _n, _disputed in ws.store.file_links((EdgeKind.IMPORTS,), Confidence.MEDIUM, from_modules=True)
         if _under(a, prefix) and _under(b, prefix)
     ]
-    groups = cycles(links)
+
+
+def unused(ws: Workspace, prefix: str = "") -> list[SymbolRow]:
+    """The functions and methods under ``prefix`` that nothing in the project seems to use (ADR-44)."""
     lines: dict[str, list[str]] = {}
 
     def decorated(path: str, line: int) -> bool:
@@ -119,9 +118,9 @@ def health(ws: Workspace, path_prefix: str, limit: int) -> dict[str, Any]:
         text = lines[path]
         return 0 < line <= len(text) and text[line - 1].lstrip().startswith("@")
 
-    unused = [
+    return [
         s
-        for s in store.unused_functions(prefix)
+        for s in ws.store.unused_functions(prefix)
         if s.name not in _ENTRY
         and not s.name.startswith(_HOOK_PREFIXES)
         and not s.path.endswith(_DECLARATIONS)
@@ -129,6 +128,17 @@ def health(ws: Workspace, path_prefix: str, limit: int) -> dict[str, Any]:
         and not (s.lang == "py" and decorated(s.path, s.start_line))
         and not _asv_benchmark(s.lang, s.path, s.name)
     ]
+
+
+def health(ws: Workspace, path_prefix: str, limit: int) -> dict[str, Any]:
+    """Health counts for the files under ``path_prefix`` (a folder or file; empty for all), each with its
+    first ``limit`` items. Read inside the store's snapshot."""
+    if not 1 <= limit <= 1000:
+        raise CodeIthaxError("bad_request", "limit must be between 1 and 1000")
+    prefix = path_prefix.strip("/")
+    store = ws.store
+    groups = cycles(import_links(ws, prefix))
+    possibly = unused(ws, prefix)
     unreadable = store.unreadable_files(prefix)
     return {
         "path_prefix": prefix,
@@ -137,7 +147,7 @@ def health(ws: Workspace, path_prefix: str, limit: int) -> dict[str, Any]:
             "files": sum(len(g) for g in groups),
             "items": [{"files": g} for g in groups[:limit]],
         },
-        "unused": {"count": len(unused), "items": [asdict(s) for s in unused[:limit]]},
+        "unused": {"count": len(possibly), "items": [asdict(s) for s in possibly[:limit]]},
         "unreadable": {
             "count": len(unreadable),
             "failed": sum(1 for _p, state, _n in unreadable if state == "failed"),

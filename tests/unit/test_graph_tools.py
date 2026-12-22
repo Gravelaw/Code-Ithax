@@ -167,3 +167,52 @@ async def test_remote_backend_routes() -> None:
     assert seen[1].path == "/api/v1/ws/w/graph/modules" and seen[1].params["prefix"] == "src"
     assert seen[2].path == "/api/v1/ws/w/graph/focus" and seen[2].params["id"] == "py:a.py:f"
     assert seen[2].params["kinds"] == "calls"
+
+
+def test_an_overlay_marks_nodes_over_the_whole_project(graph: tuple[Services, str]) -> None:
+    services, wid = graph
+    root = services.workspaces.get(wid).root
+    # app/service.py -> lib/store.py -> lib/back.py -> app/service.py is a cycle through both folders;
+    # tools/late.py imports a file that imports it back inside a function, which is not one (ADR-44).
+    (root / "lib/store.py").write_text(
+        "import lib.back\n\n\ndef save():\n    write_rows()\n\n\ndef write_rows():\n    pass\n"
+    )
+    (root / "lib/back.py").write_text("import app.service\n\n\ndef lonely():\n    pass\n")
+    (root / "tools/late.py").write_text("import tools.report\n")
+    (root / "tools/report.py").write_text("def report():\n    import tools.late\n    write_rows()\n")
+    (root / "test_store.py").write_text("from lib.store import save\n\n\ndef test_save():\n    save()\n")
+    ws = services.workspaces.get(wid)
+    index_workspace(ws.root, ws.store)
+
+    def marks(out: dict[str, object]) -> dict[str, tuple[int, int]]:
+        return {m["id"]: (m["marked"], m["total"]) for m in out["overlay"]["marks"]}  # type: ignore[index]
+
+    assert services.module_graph(wid)["overlay"] is None
+    out = services.module_graph(wid, overlay="cycles")
+    assert marks(out) == {".": (0, 1), "app": (1, 3), "lib": (2, 3), "tools": (0, 2)}
+    assert out["overlay"]["links"] == [{"src": "app", "dst": "lib"}, {"src": "lib", "dst": "app"}]
+    assert out["overlay"]["cycles"] == [["app/service.py", "lib/back.py", "lib/store.py"]]
+    # Under a folder the cycle that leaves it still counts, with only the links between files shown.
+    inside = services.module_graph(wid, path_prefix="lib", level="file", overlay="cycles")
+    assert marks(inside) == {"lib/__init__.py": (0, 1), "lib/back.py": (1, 1), "lib/store.py": (1, 1)}
+    assert inside["overlay"]["links"] == [{"src": "lib/store.py", "dst": "lib/back.py"}]
+    assert inside["overlay"]["cycles"] == out["overlay"]["cycles"]
+    assert services.module_graph(wid, path_prefix="tools", overlay="cycles")["overlay"]["cycles"] == []
+
+    # lonely and report are used by nothing; main is an entry point. Files with no function have no mark.
+    unused = services.module_graph(wid, level="file", overlay="unused")
+    assert marks(unused) == {
+        "app/main.py": (0, 1),
+        "app/service.py": (0, 2),
+        "lib/back.py": (1, 1),
+        "lib/store.py": (0, 2),
+        "tools/report.py": (1, 1),
+    }
+    # No test was looked for yet: every function is without one.
+    assert marks(services.module_graph(wid, path_prefix="lib", overlay="untested")) == {"lib": (3, 3)}
+    # Clusters roll up the files in them.
+    by_cluster = services.module_graph(wid, level="cluster", overlay="unused")
+    assert sum(m["marked"] for m in by_cluster["overlay"]["marks"]) == 2
+    for wrong in ("", "cycle"):
+        with pytest.raises(CodeIthaxError):
+            services.module_graph(wid, overlay=wrong)

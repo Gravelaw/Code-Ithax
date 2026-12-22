@@ -11,6 +11,7 @@ import { ClusterPanel } from "./overview/ClusterPanel.tsx";
 import { isHidden, useHidden } from "./overview/hidden.ts";
 import { fitLabel } from "./overview/label.ts";
 import { BOX, layout, type Placed } from "./overview/layout.ts";
+import { markStep, markText, OVERLAYS, type OverlayKind, OverlayPanel, overlaySummary } from "./overview/Overlay.tsx";
 import { StartHere, useStartHere } from "./overview/StartHere.tsx";
 import { fitZoom, MAX_ZOOM, MIN_ZOOM, stepZoom } from "./overview/zoom.ts";
 import "./overview/overview.css";
@@ -20,6 +21,7 @@ import { Panes } from "./Panes.tsx";
 import { SavedViews, useOpenedView } from "./SavedViews.tsx";
 import { ScrollCanvas } from "./ScrollCanvas.tsx";
 import { Segmented } from "./Segmented.tsx";
+import { useTestsFound } from "./testsFound.ts";
 
 type Level = "folder" | "file" | "cluster";
 /** A module cluster opened from its box (ADPT-01): the view lists all its files, wherever they are, and
@@ -63,9 +65,11 @@ const EdgeLine = memo(function EdgeLine(props: {
   b: Placed;
   hot: boolean;
   faint: boolean;
+  /** Part of an import cycle, while those are marked (VIEW-07). */
+  cycle: boolean;
   title: string;
 }) {
-  const { l, a, b, hot, faint } = props;
+  const { l, a, b, hot, faint, cycle } = props;
   overviewDraws.lines++;
   const x1 = a.x + BOX.w;
   const y1 = a.y + BOX.h / 2;
@@ -76,7 +80,7 @@ const EdgeLine = memo(function EdgeLine(props: {
   return (
     <path
       d={d}
-      className={`cx-mod-edge${hot ? " cx-mod-edge-sel" : ""}${faint ? " cx-mod-edge-faint" : ""}`}
+      className={`cx-mod-edge${cycle ? " cx-mod-edge-cycle" : ""}${hot ? " cx-mod-edge-sel" : ""}${faint ? " cx-mod-edge-faint" : ""}`}
       strokeWidth={edgeWidth(l.count)}
       markerEnd="url(#cx-arrow)"
     >
@@ -95,6 +99,9 @@ const ModBox = memo(function ModBox(props: {
   selected: boolean;
   notes: Mark | undefined;
   bookmarks: BookmarkCount | undefined;
+  /** With an overlay on: what the box says in place of its size, and how wide its stripe is. */
+  mark: string | undefined;
+  step: 0 | 1 | 2 | 3;
   onPick: (n: Placed) => void;
   onOpen: (n: Placed) => void;
   onHover: (id: string | undefined, leaving?: boolean) => void;
@@ -116,7 +123,7 @@ const ModBox = memo(function ModBox(props: {
       >
         <button
           type="button"
-          className={props.selected ? "cx-mod cx-mod-sel" : "cx-mod"}
+          className={`cx-mod${props.selected ? " cx-mod-sel" : ""}${props.step ? ` cx-mod-mark-${props.step}` : ""}`}
           aria-pressed={props.selected}
           title={props.title}
           // A click keeps the box's lines lit; a double click, or Enter, opens it (owner, 2026-12-14).
@@ -134,7 +141,7 @@ const ModBox = memo(function ModBox(props: {
             <bdi>{props.label}</bdi>
           </span>{" "}
           <span className="cx-mod-meta">
-            {plural(n.files, "file")} · {plural(n.symbols, "symbol")}
+            {props.mark ?? `${plural(n.files, "file")} · ${plural(n.symbols, "symbol")}`}
             {/* Spaces between the marks, so the box's name reads "… 9 symbols 1 open note 1 bookmark". */}
             {(props.notes?.open ?? 0) > 0 && " "}
             <NoteMark mark={props.notes} />
@@ -169,6 +176,8 @@ export function OverviewScreen() {
   const [direct, setDirect] = useState(false);
   const [minConfidence, setMinConfidence] = useState<Confidence>("low");
   const [asTable, setAsTable] = useState(false);
+  const [overlay, setOverlay] = useState<OverlayKind>("none");
+  const testsFound = useTestsFound(ws);
   const [selected, setSelected] = useState<string>();
   // The box under the pointer or keyboard focus: its dependencies are drawn on top of the rest.
   const [hovered, setHovered] = useState<string>();
@@ -190,9 +199,9 @@ export function OverviewScreen() {
     setTrail([]);
   }, [asked]);
   const graph = useQuery({
-    queryKey: ["modules", ws, prefix, level, direct, minConfidence, cluster?.id],
+    queryKey: ["modules", ws, prefix, level, direct, minConfidence, cluster?.id, overlay],
     enabled: Boolean(ws),
-    // Keep the old graph on screen only while the confidence filter changes: after a drill-down the old
+    // Keep the old graph on screen only while the confidence filter or the overlay changes: after a drill-down the old
     // nodes would be drawn with the new level and prefix.
     placeholderData: (previous, query) =>
       query?.queryKey[2] === prefix &&
@@ -213,6 +222,7 @@ export function OverviewScreen() {
                 min_confidence: minConfidence,
                 ...(direct || cluster ? { limit: DIRECT_LIMIT } : {}),
                 ...(cluster ? { cluster: cluster.id } : {}),
+                ...(overlay === "none" ? {} : { overlay }),
               },
             },
           })
@@ -229,6 +239,18 @@ export function OverviewScreen() {
     () => graph.data?.nodes.filter((n) => !isHidden(n.id, hidden, level)),
     [graph.data, hidden, level],
   );
+  // The overlay's facts for the boxes shown, once they are those of the overlay picked (VIEW-07).
+  const over = useMemo(() => {
+    const data = graph.data?.overlay;
+    if (!data || data.kind !== overlay) return undefined;
+    const ids = new Set(shown?.map((n) => n.id));
+    const marks = data.marks.filter((m) => ids.has(m.id));
+    return {
+      data: { ...data, marks },
+      marks: new Map(marks.map((m) => [m.id, m])),
+      links: new Set(data.links.map((l) => `${l.src}>${l.dst}`)),
+    };
+  }, [graph.data, shown, overlay]);
   const hiddenHere = (graph.data?.nodes.length ?? 0) - (shown?.length ?? 0);
   const drawn = useMemo(() => (graph.data && shown ? layout(shown, graph.data.edges) : undefined), [graph.data, shown]);
   // Open notes and bookmarks in each folder and file box (NOTE-05, ADPT-08); a cluster box has none. A
@@ -322,6 +344,7 @@ export function OverviewScreen() {
     setTrail([]);
     setMinConfidence(s.min_confidence);
     setAsTable(s.table);
+    setOverlay(s.overlay);
     // A view names no clusters (their ids are this index's own), so the ones hidden here stay hidden.
     setAll([...s.hidden, ...hidden.filter((h) => h.startsWith("cluster:"))]);
   });
@@ -437,16 +460,15 @@ export function OverviewScreen() {
         ? { path: prefix, folder: true }
         : undefined,
   );
-  const side = useFilesSide(ws, {
-    onPath: (p) => {
-      const folder = p.folder ? p.path : p.path.includes("/") ? p.path.slice(0, p.path.lastIndexOf("/")) : "";
-      if (!(direct && !cluster && prefix === folder)) {
-        setTrail((t) => [...t, here]);
-        showView({ prefix: folder, level: "file", direct: true, cluster: undefined });
-      }
-      setSelected(p.folder ? undefined : p.path);
-    },
-  });
+  const openPath = (p: { path: string; folder: boolean }) => {
+    const folder = p.folder ? p.path : p.path.includes("/") ? p.path.slice(0, p.path.lastIndexOf("/")) : "";
+    if (!(direct && !cluster && prefix === folder)) {
+      setTrail((t) => [...t, here]);
+      showView({ prefix: folder, level: "file", direct: true, cluster: undefined });
+    }
+    setSelected(p.folder ? undefined : p.path);
+  };
+  const side = useFilesSide(ws, { onPath: openPath });
   const noun = level === "folder" ? "folders" : level === "cluster" ? "clusters" : "files";
   const rootFiles = direct && prefix === "";
   const crumbs = prefix ? prefix.split("/") : [];
@@ -455,17 +477,32 @@ export function OverviewScreen() {
       title="Overview"
       side={side}
       meta={graph.data ? `${shown?.length ?? 0} ${noun} · ${drawn?.links.length ?? 0} dependencies` : undefined}
-      // No inspector until there is something in it: an opened cluster, or the folder's reading order.
+      // No inspector until there is something in it: what the overlay marks, an opened cluster, or the
+      // folder's reading order.
       inspector={
-        cluster ? (
-          <ClusterPanel
-            key={cluster.id}
-            ws={ws}
-            id={cluster.id}
-            onRenamed={(name) => setCluster((c) => (c ? { ...c, name } : c))}
-          />
-        ) : startHere ? (
-          <StartHere ws={ws} folder={prefix} onFolder={goTo} />
+        overlay !== "none" || cluster || startHere ? (
+          <>
+            {overlay !== "none" && (
+              <OverlayPanel
+                ws={ws}
+                kind={overlay}
+                data={over?.data}
+                level={level}
+                selected={selected}
+                onFile={(path) => openPath({ path, folder: false })}
+              />
+            )}
+            {cluster ? (
+              <ClusterPanel
+                key={cluster.id}
+                ws={ws}
+                id={cluster.id}
+                onRenamed={(name) => setCluster((c) => (c ? { ...c, name } : c))}
+              />
+            ) : (
+              startHere && <StartHere ws={ws} folder={prefix} onFolder={goTo} />
+            )}
+          </>
         ) : undefined
       }
     >
@@ -550,6 +587,12 @@ export function OverviewScreen() {
           ]}
           onChange={setMinConfidence}
         />
+        <span className="cx-overlay-choice">
+          <span className="cx-faint" aria-hidden="true">
+            Mark
+          </span>
+          <Segmented<OverlayKind> label="Mark on the boxes" value={overlay} options={OVERLAYS} onChange={setOverlay} />
+        </span>
         <ToggleButton ref={viewToggleRef} isSelected={asTable} onChange={setAsTable} className="cx-button">
           {asTable ? "Show as graph" : "Show as table"}
         </ToggleButton>
@@ -564,6 +607,7 @@ export function OverviewScreen() {
               direct,
               min_confidence: minConfidence,
               table: asTable,
+              overlay,
               hidden: hidden.filter((h) => !h.startsWith("cluster:")),
             },
           }}
@@ -592,6 +636,9 @@ export function OverviewScreen() {
         ) : (
           <p className="cx-empty">Could not load the overview. {graph.error.message}</p>
         ))}
+      <p role="status" className="cx-faint cx-overlay-summary">
+        {over ? overlaySummary(over.data, testsFound) : overlay !== "none" && graph.isFetching ? "Marking…" : ""}
+      </p>
       {hidden.length > 0 && (
         <fieldset ref={hiddenRef} className="cx-hidden-list" aria-label="Hidden boxes">
           <span className="cx-faint">Hidden{hiddenHere > 0 ? ` (${hiddenHere} here)` : ""}:</span>
@@ -715,6 +762,7 @@ export function OverviewScreen() {
                     const b = at.get(l.dst);
                     if (!a || !b) return null;
                     const hot = touches(l);
+                    const cycle = over?.links.has(`${l.src}>${l.dst}`) ?? false;
                     return (
                       <EdgeLine
                         key={`${l.src}>${l.dst}`}
@@ -722,8 +770,9 @@ export function OverviewScreen() {
                         a={a}
                         b={b}
                         hot={hot}
-                        faint={focus !== undefined ? !hot : drawn.links.length > BUSY}
-                        title={`${label(l.src)} uses ${label(l.dst)}: ${l.count} (${l.kinds.join(", ")})`}
+                        faint={focus !== undefined ? !hot : drawn.links.length > BUSY && !cycle}
+                        cycle={cycle}
+                        title={`${label(l.src)} uses ${label(l.dst)}: ${l.count} (${l.kinds.join(", ")})${cycle ? ", part of an import cycle" : ""}`}
                       />
                     );
                   })}
@@ -739,6 +788,8 @@ export function OverviewScreen() {
                     selected={n.id === selected}
                     notes={notesIn(n.id)}
                     bookmarks={bookmarksIn(n.id)}
+                    mark={over && markText(overlay, over.marks.get(n.id), level)}
+                    step={markStep(over?.marks.get(n.id))}
                     onPick={onPick}
                     onOpen={onOpen}
                     onHover={onHover}
@@ -749,6 +800,28 @@ export function OverviewScreen() {
             </svg>
           </ScrollCanvas>
         </div>
+      )}
+      {over && asTable && over.data.marks.some((m) => m.marked > 0) && (
+        <table className="cx-table">
+          <caption className="cx-faint">Marked {noun}, most marked first</caption>
+          <thead>
+            <tr>
+              <th>{level === "folder" ? "Folder" : level === "file" ? "File" : "Cluster"}</th>
+              <th>{OVERLAYS.find(([k]) => k === overlay)?.[1]}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {over.data.marks
+              .filter((m) => m.marked > 0)
+              .sort((a, b) => b.marked - a.marked)
+              .map((m) => (
+                <tr key={m.id}>
+                  <td className="cx-mono">{names.get(m.id) ?? m.id}</td>
+                  <td>{markText(overlay, m, level)}</td>
+                </tr>
+              ))}
+          </tbody>
+        </table>
       )}
       {drawn && drawn.placed.length > 0 && drawn.links.length === 0 && asTable && (
         <p className="cx-empty">No dependencies between these {noun}.</p>

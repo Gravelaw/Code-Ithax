@@ -3359,3 +3359,25 @@ helper in `benchmarks/` with any other name. Ruled out: reading `asv.conf.json` 
   the box picked on the Overview, pane widths, zoom percentage, folded boxes, the number of steps of the
   focus graph. The `saved_views` table stays empty:
   dropping it would need a migration for nothing. Node styles (ADR-48) stay local for now.
+
+## ADR-86 Overlays mark the Overview's boxes with counts from the health and test facts
+
+- Status: accepted (2026-12-22, leftovers lane). Implements VIEW-07 (Must).
+- Problem: the spec asks for cycles, orphan code and untested functions as overlays. The facts existed as
+  lists (Project stats, ADR-44; coverage gaps, TEST-07), which do not show where in the project they are.
+- Decision: the Overview marks one thing at a time: import cycles, unused code or no test.
+  `GET /graph/modules?overlay=cycles|unused|untested` adds an `overlay` to its answer: how much of each node
+  is `marked` of its `total` (files for cycles, functions and methods for the others), the pairs of nodes
+  joined by an import inside a cycle, and the cycles with a file in the graph, at most 100. What counts is
+  what ADR-44 and TEST-07 already say, so a box, Project stats and the Tests screen agree on a function.
+  - The facts are taken over the whole project, then counted on the nodes shown. A file whose cycle leaves
+    the open folder is still marked, where Project stats under that folder counts only cycles inside it.
+  - A box says its count in words in place of its size, with a stripe that widens with the share marked (up
+    to a third, up to two thirds, more), so colour is never the only sign (WCAG 1.4.1). Show as table lists
+    the marked boxes. The inspector lists a cycle's files, or the picked file's functions.
+- Consequences: computed on request, not stored: on Django (555,000 lines) 0.3 to 0.7 s and on SymPy (758,000)
+  0.5 to 1.2 s, so the drawing stays while the marks load. MCP `module_graph` does not take the overlay:
+  agents have `get_project_health` and `coverage_gaps`, which name the functions. The exported graph
+  carries no marks. A named view (ADR-85) keeps the overlay; one saved without it opens with none.
+- Rules out: several overlays at once, cycles through calls, and marks on the focus graph, where a
+  function's callers and tests are in view already.

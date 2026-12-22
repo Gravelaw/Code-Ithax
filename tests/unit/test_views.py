@@ -22,6 +22,7 @@ EXPLORER: dict[str, Any] = {
 }  # fmt: skip
 OVERVIEW: dict[str, Any] = {
     "prefix": "pkg", "level": "file", "direct": True, "min_confidence": "low", "table": False, "hidden": ["pkg/a.py"],
+    "overlay": "cycles",
 }  # fmt: skip
 
 
@@ -219,3 +220,17 @@ def test_the_routes_save_list_and_delete_and_publish_changes(proj: tuple[Service
         assert c.delete(f"{url}/mine").status_code == 204
         assert c.delete(f"{url}/mine").status_code == 404
     assert [e.data for e in services.bus.since(seq) or [] if e.type == "view.changed"] == [{"view": "mine"}] * 3
+
+
+def test_a_view_saved_before_overlays_opens_with_none(proj: tuple[Services, str, Path]) -> None:
+    services, wid, root = proj
+    services.save_view(wid, "Core", "overview", OVERVIEW)
+    file = root / ".codeithax/views/core.json"
+    doc = json.loads(file.read_text())
+    del doc["state"]["overlay"]
+    file.write_text(json.dumps(doc))
+    got = services.list_views(wid)
+    assert (got["items"][0]["state"], got["skipped"]) == ({**OVERVIEW, "overlay": "none"}, 0)
+    doc["state"]["overlay"] = "heat"  # of a later version
+    file.write_text(json.dumps(doc))
+    assert services.list_views(wid)["skipped"] == 1

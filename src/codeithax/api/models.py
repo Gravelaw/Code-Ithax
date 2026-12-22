@@ -620,7 +620,7 @@ class ExplorerView(BaseModel):
 
 
 class OverviewView(BaseModel):
-    """What the Overview shows: the folder, the level, and the boxes hidden from it."""
+    """What the Overview shows: the folder, the level, what it marks and the boxes hidden from it."""
 
     prefix: str
     level: Literal["folder", "file", "cluster"]
@@ -628,6 +628,7 @@ class OverviewView(BaseModel):
     min_confidence: Literal["high", "medium", "low"]
     table: bool
     hidden: list[str]
+    overlay: Literal["none", "cycles", "unused", "untested"] = "none"  # what the boxes mark (VIEW-07)
 
 
 class ViewIn(BaseModel):
@@ -1120,12 +1121,31 @@ class ModuleEdgeOut(BaseModel):
     disputed: int  # how many of count are disputed edges (0 unless include_disputed)
 
 
+class OverlayMarkOut(BaseModel):
+    id: str  # the node
+    marked: int  # its files in an import cycle, or its functions and methods with no use or no test
+    total: int  # of how many
+
+
+class OverlayLinkOut(BaseModel):
+    src: str
+    dst: str
+
+
+class OverlayOut(BaseModel):
+    kind: Literal["cycles", "unused", "untested"]
+    marks: list[OverlayMarkOut]  # the nodes that have any file (cycles) or function
+    links: list[OverlayLinkOut]  # cycles: the nodes joined by an import that is part of a cycle
+    cycles: list[list[str]]  # cycles: the groups of files with one in the graph, largest first, at most 100
+
+
 class ModuleGraphOut(BaseModel):
     path_prefix: str
     level: Literal["file", "folder", "cluster"]
     nodes: list[ModuleNodeOut]
     edges: list[ModuleEdgeOut]
     truncated: bool
+    overlay: OverlayOut | None = None  # what `overlay` marks on the nodes (VIEW-07)
 
 
 class GraphExportOut(BaseModel):
