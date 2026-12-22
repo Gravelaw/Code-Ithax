@@ -718,6 +718,21 @@ def create_app(services: Services, token: str, port: int, webui: Path = WEBUI) -
         await call(services.delete_error, ws, error_id)
         return Response(status_code=204)
 
+    @app.get("/api/v1/ws/{ws}/views", response_model=m.ViewsOut)
+    async def list_views(ws: str) -> dict[str, Any]:
+        """The named views saved in the project as `.codeithax/views/<id>.json` files (VIEW-09)."""
+        return await call(services.list_views, ws)
+
+    @app.post("/api/v1/ws/{ws}/views", response_model=m.ViewOut, status_code=201)
+    async def save_view(ws: str, body: m.ViewIn) -> dict[str, Any]:
+        """Save what a screen shows under a name; 409 when the name is taken, unless `replace` is set."""
+        return await call(services.save_view, ws, body.name, body.screen, body.state.model_dump(), body.replace)
+
+    @app.delete("/api/v1/ws/{ws}/views/{view_id}", status_code=204)
+    async def delete_view(ws: str, view_id: str) -> Response:
+        await call(services.delete_view, ws, view_id)
+        return Response(status_code=204)
+
     @app.get("/api/v1/ws/{ws}/concepts", response_model=m.ConceptsOut)
     async def list_concepts(ws: str, q: str = "", status: str = "") -> dict[str, Any]:
         """The project's own words, each with a meaning and the code behind it (NAV-06): approved ones first,

@@ -12,13 +12,12 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 import re
-import tempfile
 from pathlib import Path
 from typing import Any
 
 from codeithax.core.logging import get_logger
+from codeithax.services import repo_files
 from codeithax.services.notes import MAX_BODY
 from codeithax.services.workspaces import Workspace
 
@@ -127,36 +126,9 @@ def decode(data: bytes, name: str) -> dict[str, Any] | None:
         return None
 
 
-def _safe_folder(ws: Workspace) -> Path | None:
-    """The notes folder, or None when ``.codeithax`` or ``notes`` is a link or leads out of the workspace:
-    a cloned repository chooses what these paths are, so they are never followed."""
-    root = ws.root.resolve()
-    path = root
-    for part in FOLDER.parts:
-        path = path / part
-        if path.is_symlink():
-            log.warning("notes folder not used: %s is a link", path)
-            return None
-    if path.exists() and not path.resolve().is_relative_to(root):
-        return None
-    return path
-
-
-def _write(folder: Path, name: str, data: bytes) -> None:
-    folder.mkdir(parents=True, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(prefix=".", suffix=".tmp", dir=folder)  # a new file: never a link's target
-    try:
-        with os.fdopen(fd, "wb") as f:
-            f.write(data)
-        os.replace(tmp, folder / name)  # replaces a link there, never writes through it; never half a file
-    except BaseException:
-        Path(tmp).unlink(missing_ok=True)
-        raise
-
-
 def export(ws: Workspace, note_id: str) -> None:
     """Write one note's file (or remove it when the note is gone or private), when sharing is on."""
-    if not enabled(ws) or (folder := _safe_folder(ws)) is None:
+    if not enabled(ws) or (folder := repo_files.safe_folder(ws.root, FOLDER)) is None:
         return
     note = ws.store.get_note(note_id)
     if note is None or note["visibility"] != "shared":
@@ -167,7 +139,7 @@ def export(ws: Workspace, note_id: str) -> None:
         return
     data = encode(note)
     try:
-        _write(folder, f"{note_id}.json", data)
+        repo_files.write(folder, f"{note_id}.json", data)
     except OSError:  # the note is saved; the next sync writes its file (synced_hash still says it differs)
         log.warning("could not write the file of note %s", note_id, exc_info=True)
         return
@@ -185,7 +157,7 @@ def sync(ws: Workspace, deletions: bool = False) -> tuple[dict[str, int], list[s
     came: list[str] = []
     if not enabled(ws):
         return counts, gone, came
-    if (folder := _safe_folder(ws)) is None:
+    if (folder := repo_files.safe_folder(ws.root, FOLDER)) is None:
         counts["skipped"] += 1
         return counts, gone, came
     files: dict[str, bytes] = {}

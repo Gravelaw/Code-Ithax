@@ -2470,6 +2470,77 @@
         ],
         "type": "object"
       },
+      "ExplorerView": {
+        "description": "What the Explorer shows: the open symbol, its zoom and layout, and the filter bar.",
+        "properties": {
+          "disputed": {
+            "type": "boolean"
+          },
+          "hide_langs": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "kinds": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "min_confidence": {
+            "enum": [
+              "high",
+              "medium",
+              "low"
+            ],
+            "type": "string"
+          },
+          "mode": {
+            "enum": [
+              "graph",
+              "code",
+              "split"
+            ],
+            "type": "string"
+          },
+          "symbol": {
+            "type": "string"
+          },
+          "symbols": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "tests": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "zoom": {
+            "enum": [
+              "project",
+              "file",
+              "function"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "symbol",
+          "zoom",
+          "mode",
+          "kinds",
+          "min_confidence",
+          "symbols",
+          "hide_langs",
+          "disputed",
+          "tests"
+        ],
+        "type": "object"
+      },
       "FileStatusItemOut": {
         "properties": {
           "error": {
@@ -4519,6 +4590,51 @@
         "required": [
           "path",
           "items"
+        ],
+        "type": "object"
+      },
+      "OverviewView": {
+        "description": "What the Overview shows: the folder, the level, and the boxes hidden from it.",
+        "properties": {
+          "direct": {
+            "type": "boolean"
+          },
+          "hidden": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "level": {
+            "enum": [
+              "folder",
+              "file",
+              "cluster"
+            ],
+            "type": "string"
+          },
+          "min_confidence": {
+            "enum": [
+              "high",
+              "medium",
+              "low"
+            ],
+            "type": "string"
+          },
+          "prefix": {
+            "type": "string"
+          },
+          "table": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "prefix",
+          "level",
+          "direct",
+          "min_confidence",
+          "table",
+          "hidden"
         ],
         "type": "object"
       },
@@ -7075,6 +7191,92 @@
           "loc",
           "msg",
           "type"
+        ],
+        "type": "object"
+      },
+      "ViewIn": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "replace": {
+            "default": false,
+            "type": "boolean"
+          },
+          "screen": {
+            "enum": [
+              "explorer",
+              "overview"
+            ],
+            "type": "string"
+          },
+          "state": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExplorerView"
+              },
+              {
+                "$ref": "#/components/schemas/OverviewView"
+              }
+            ]
+          }
+        },
+        "required": [
+          "name",
+          "screen",
+          "state"
+        ],
+        "type": "object"
+      },
+      "ViewOut": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "screen": {
+            "enum": [
+              "explorer",
+              "overview"
+            ],
+            "type": "string"
+          },
+          "state": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExplorerView"
+              },
+              {
+                "$ref": "#/components/schemas/OverviewView"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "screen",
+          "state"
+        ],
+        "type": "object"
+      },
+      "ViewsOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ViewOut"
+            },
+            "type": "array"
+          },
+          "skipped": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "skipped"
         ],
         "type": "object"
       },
@@ -13512,6 +13714,131 @@
           }
         },
         "summary": "Untested Lines"
+      }
+    },
+    "/api/v1/ws/{ws}/views": {
+      "get": {
+        "description": "The named views saved in the project as `.codeithax/views/<id>.json` files (VIEW-09).",
+        "operationId": "list_views_api_v1_ws__ws__views_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ws",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ViewsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Views"
+      },
+      "post": {
+        "description": "Save what a screen shows under a name; 409 when the name is taken, unless `replace` is set.",
+        "operationId": "save_view_api_v1_ws__ws__views_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ws",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ViewIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ViewOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Save View"
+      }
+    },
+    "/api/v1/ws/{ws}/views/{view_id}": {
+      "delete": {
+        "operationId": "delete_view_api_v1_ws__ws__views__view_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ws",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "view_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete View"
       }
     },
     "/launch": {

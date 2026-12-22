@@ -78,3 +78,4 @@ checks in AGENTS.md "Code Review Rules" (ADR-26).
 | 81 | Jedi runs in a worker process of its own | [0013](0013-phase-0-foundation-decisions.md#adr-81-jedi-runs-in-a-worker-process-of-its-own) |
 | 82 | Explore: a question in plain words is answered by a small ranked walk, within a token budget | [0013](0013-phase-0-foundation-decisions.md#adr-82-explore-a-question-in-plain-words-is-answered-by-a-small-ranked-walk-within-a-token-budget) |
 | 83 | Concepts are drafted from names and docstrings, and only a person's decisions are stored | [0013](0013-phase-0-foundation-decisions.md#adr-83-concepts-are-drafted-from-names-and-docstrings-and-only-a-persons-decisions-are-stored) |
+| 85 | Named views are files in the project | [0013](0013-phase-0-foundation-decisions.md#adr-85-named-views-are-files-in-the-project) |
