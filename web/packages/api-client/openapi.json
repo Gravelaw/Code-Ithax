@@ -6325,6 +6325,12 @@
       },
       "UncommittedOut": {
         "properties": {
+          "elsewhere": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "files": {
             "type": "integer"
           },
@@ -6356,7 +6362,8 @@
           "files",
           "total",
           "truncated",
-          "items"
+          "items",
+          "elsewhere"
         ],
         "type": "object"
       },

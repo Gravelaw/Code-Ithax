@@ -14,7 +14,7 @@ from pathlib import Path
 
 from codeithax.core.models import CODE_TABLES
 
-INDEX_SCHEMA_VERSION = 42
+INDEX_SCHEMA_VERSION = 43
 # 2: imports table (Python import resolution); 3: files.mtime_ns, files.error;
 # 4: files.content_hash is the hash of the facts held, even for failed and skipped files; imports.id
 # 5: no table change. Since #16 the Python adapter extracts definitions and calls inside
@@ -96,6 +96,8 @@ INDEX_SCHEMA_VERSION = 42
 #     read again.
 # 42: no table change. A shebang or coding comment before a __main__.py docstring no longer makes the
 #     docstring its entry line, so Python files are read again.
+# 43: no table change. Jedi reads each file with the workspace's source roots on its import path (ADR-81's
+#     third addendum), so calls it left unconfirmed or disputed are checked again.
 STATE_SCHEMA_VERSION = 19  # 2: index on test_runs(test_id), for each test's last result
 # 3: index on coverage_links(symbol_id), for the tests that cover one symbol (/tests/for)
 # 4: observed_calls, the calls seen during test runs (ADR-35)

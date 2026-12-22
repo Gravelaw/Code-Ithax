@@ -294,7 +294,7 @@ Hotspots: symbols that change often and are large. Over the newest `commits` wal
 
 ## `impact`
 
-What a change affects. Give symbol_id, or diff (a unified diff of the working tree, e.g. `git diff --relative` run in the workspace folder; its new-side lines are read against the index). Returns changed symbols, their callers within depth calls (affected, each with the changed symbol it reaches as via), the entry points among them (flows) and the tests to run, best first: changed (the test itself), coverage (ran a changed symbol; stale when measured before the file last changed), static and naming (linked to a changed symbol), reachable (linked to an affected caller). unindexed lists diff paths the index does not hold. unfollowed counts unbound calls named like a changed or affected symbol: callers the answer may be missing.
+What a change affects. Give symbol_id, or diff (a unified diff of the working tree, e.g. `git diff --relative` run in the workspace folder; its new-side lines are read against the index). Returns changed symbols, their callers and the code that reads them within depth steps (affected, each with the changed symbol it reaches as via), the entry points among them (flows) and the tests to run, best first: changed (the test itself), coverage (ran a changed symbol; stale when measured before the file last changed), static and naming (linked to a changed symbol), reachable (linked to an affected caller). unindexed lists diff paths the index does not hold. unfollowed counts unbound calls named like a changed or affected symbol: callers the answer may be missing.
 
 | Parameter | Required | Description |
 |---|---|---|
@@ -495,7 +495,7 @@ Execution flows over the call graph, with coverage confirmation. entry_id (an en
 
 ## `uncommitted_changes`
 
-What the working folder changed against HEAD, per symbol: added, modified, renamed, moved or deleted functions, methods and classes, with lines added and removed, under path_prefix. Reads git and the files only.
+What the working folder changed against HEAD, per symbol: added, modified, renamed, moved or deleted functions, methods and classes, with lines added and removed, under path_prefix; elsewhere lists changed files where none of those changed (a constant, an import, module code). Reads git and the files only.
 
 | Parameter | Required | Description |
 |---|---|---|
