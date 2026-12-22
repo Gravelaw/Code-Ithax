@@ -132,9 +132,12 @@ def _on_disk(root: Path, rel: str) -> tuple[bool, bytes | None]:
 
 def _unread_change(root: Path, rel: str, oid: str | None, source: GitSource) -> bool:
     """Whether a file on disk that ``_on_disk`` did not read differs from HEAD's ``oid``: too large to parse,
-    it is still hashed; a link or an unreadable file is not what HEAD holds, as far as can be told."""
+    it is still hashed. A link where HEAD holds a file changed; one HEAD holds as a link too, or not at all
+    (``GitSource.tree`` leaves links out), is not reported: the file it leads to is compared on its own."""
     path = root / rel
-    if oid is None or path.is_symlink() or not path.resolve().is_relative_to(root.resolve()):
+    if oid is None:
+        return not path.is_symlink()
+    if path.is_symlink() or not path.resolve().is_relative_to(root.resolve()):
         return True
     try:
         now_ = path.read_bytes() if path.is_file() else None

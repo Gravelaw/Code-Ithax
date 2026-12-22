@@ -138,16 +138,46 @@ def _subcommand(node: Node | None) -> str | None:
     return _string(first[0]) if first else None
 
 
+def _scopes(node: Node) -> Iterator[Node]:
+    """The functions around ``node``, innermost first, then the file."""
+    up = node.parent
+    while up is not None:
+        if up.type == "function_definition" or up.parent is None:
+            yield up
+        up = up.parent
+
+
+def _parameters(function: Node) -> set[str]:
+    """The names of a function's parameters; none for a file."""
+    params = function.child_by_field_name("parameters")
+    out: set[str] = set()
+    for p in params.named_children if params is not None else ():
+        name = p.child_by_field_name("name") or (p if p.type == "identifier" else next(iter(p.named_children), None))
+        out.add(_text(name))  # `/` and `*` alone name nothing
+    return out
+
+
 def _argparse_entries(root: Node, facts: FileFacts) -> None:
     """``p = sub.add_parser("index")`` then ``p.set_defaults(fn=cmd_index)``: the function a subcommand runs
-    (ADR-87). The parser is the last one assigned to the name above, so a reused variable is read right."""
-    parsers: dict[str, str | None] = {}
+    (ADR-87). The parser is the last one assigned to the name above, in the same function or one around it, so
+    a reused variable is read right and a parameter is no other function's parser."""
+    parsers: dict[tuple[int, str], str | None] = {}
+
+    def parser_of(at: Node, name: str) -> str | None:
+        for scope in _scopes(at):
+            if (scope.id, name) in parsers:
+                return parsers[scope.id, name]
+            if name in _parameters(scope):
+                return None
+        return None
+
     for node in _walk(root, frozenset({"assignment", "call"})):
         if node.type == "assignment":
-            parsers[_text(node.child_by_field_name("left"))] = _subcommand(node.child_by_field_name("right"))
+            name = _text(node.child_by_field_name("left"))
+            parsers[next(_scopes(node)).id, name] = _subcommand(node.child_by_field_name("right"))
             continue
         parser = _method_call(node, "set_defaults")
-        command = _subcommand(parser) or parsers.get(_text(parser)) if parser is not None else None
+        command = _subcommand(parser) or parser_of(node, _text(parser)) if parser is not None else None
         args = node.child_by_field_name("arguments")
         if command is None or args is None:
             continue

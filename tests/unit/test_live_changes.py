@@ -109,6 +109,15 @@ def test_changed_files_that_cannot_be_read_are_named_and_unchanged_ones_are_not(
         (tmp_path / "link.py").symlink_to(tmp_path / "shrunk.py")
     except OSError:
         pytest.skip("symbolic links are not available here")
+    index = r.repo.index
+    (tmp_path / "same.py").symlink_to("shrunk.py")  # HEAD holds it as a link too: nothing changed there
+    index.add("same.py")
+    index.write()
+    head = r.repo.head.target
+    who = r.repo[head].author
+    r.repo.create_commit("HEAD", who, who, "a link", index.write_tree(), [head])
+    services.jobs.wait(services.start_index(wid)["job_id"], timeout=60)
+    assert "same.py" in services.workspaces.get(wid).store.indexed_paths()
     assert services.uncommitted_changes(wid)["unread"] == ["binary.py", "gone.py", "link.py", "shrunk.py"]
 
 

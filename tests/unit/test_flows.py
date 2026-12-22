@@ -383,17 +383,18 @@ def test_test_fixtures_come_after_the_project_entry_points_and_kinds_are_counted
         services.close()
 
 
+# `fetch` is defined once in the project, so a guess by its name would bind it.
 PASSED = {
     "app/__init__.py": "",
     "app/service.py": (
-        "LIMIT = 3\n\n\nclass Service:\n    def items(self, n):\n        return self.load()\n\n"
+        "LIMIT = 3\n\n\nclass Service:\n    def fetch(self, n):\n        return self.load()\n\n"
         "    def load(self):\n        return LIMIT\n"
     ),
     "app/api.py": (
         "from fastapi import FastAPI\nfrom app.service import LIMIT, Service\n\n\n"
         "def call(fn, *args):\n    return fn(*args)\n\n\n"
         "def create(service: Service):\n    app = FastAPI()\n\n"
-        '    @app.get("/items")\n    def items():\n        return call(service.items, LIMIT)\n\n'
+        '    @app.get("/items")\n    def items():\n        return call(service.fetch, LIMIT)\n\n'
         "    return app\n"
     ),
 }
@@ -421,7 +422,7 @@ def test_a_flow_goes_on_through_a_function_handed_on_by_name(tmp_path: Path) -> 
         flow = services.trace_flow(wid, entry_id=entry)["flows"][0]
         assert {(_short(e["dst"]), e["passed"]) for e in flow["edges"]} == {
             ("app/api.py:call", False),
-            ("app/service.py:Service.items", True),
+            ("app/service.py:Service.fetch", True),
             ("app/service.py:Service.load", False),
         }  # LIMIT is handed on too, and is no step: it runs nothing
         back = services.trace_flow(wid, symbol_id="py:app/service.py:Service.load")["flows"]
@@ -429,11 +430,11 @@ def test_a_flow_goes_on_through_a_function_handed_on_by_name(tmp_path: Path) -> 
         assert services.trace_flow(wid, symbol_id="py:app/service.py:LIMIT")["flows"] == []
         # The target goes away and comes back: what was only ever Jedi's to say is not guessed by its name.
         service = ws.root / "app/service.py"
-        service.write_text(PASSED["app/service.py"].replace("def items", "def things"))
+        service.write_text(PASSED["app/service.py"].replace("def fetch", "def things"))
         index_workspace(ws.root, ws.store)
         service.write_text(PASSED["app/service.py"])
         index_workspace(ws.root, ws.store)
-        assert not [e for e in ws.store.edge_snapshot() if e[0] == entry and e[1].endswith("Service.items")]
+        assert not [e for e in ws.store.edge_snapshot() if e[0] == entry and e[1].endswith("Service.fetch")]
     finally:
         services.close()
 
@@ -486,6 +487,14 @@ def main():
     sub.add_parser("clean").set_defaults(fn=tool.clean)
     s = other()
     s.set_defaults(func=index)
+    s = sub.add_parser("late")
+    def add():
+        s.set_defaults(func=index)
+def shared(s, /, *, t: object = None):
+    s.set_defaults(func=index)
+    t.set_defaults(func=index)
+def unknown():
+    s.set_defaults(func=index)
 """
     assert [
         (e.kind, e.framework, e.detail, e.line, e.ref_col) for e in PythonAdapter().extract("m.py", src).entries
@@ -493,6 +502,7 @@ def main():
         ("cli", "argparse", "index", 9, 24),
         ("cli", "argparse", "build", 11, 27),
         ("cli", "argparse", "clean", 12, 44),
+        ("cli", "argparse", "late", 17, 28),
     ]
     assert PythonAdapter().extract("m.py", src.replace(b"import argparse", b"import other")).entries == []
 
