@@ -8,7 +8,7 @@ import { useWorkspace } from "../workspace.ts";
 import "./changes.css";
 import { Panes } from "./Panes.tsx";
 import { lineDiff, linesOf } from "./summaries/lineDiff.ts";
-import { WriteSummary } from "./summaries/WriteSummary.tsx";
+import { setupCommand, useLlm, WriteSummary } from "./summaries/WriteSummary.tsx";
 import "./summaries/summaries.css";
 import { When } from "./time.tsx";
 
@@ -55,6 +55,9 @@ export function SummariesScreen() {
       ),
   });
   const items = list.data?.items ?? [];
+  // "Write one above" only while there is a form above: WriteSummary shows how to set a model up otherwise.
+  const llm = useLlm();
+  const canWrite = llm.data !== undefined && setupCommand(llm.data) === undefined;
   const open = useCallback(
     (summary: string) => navigate({ to: "/summaries", resetScroll: false, search: { summary } }),
     [navigate],
@@ -91,7 +94,9 @@ export function SummariesScreen() {
       {list.data && items.length === 0 && (
         <p className="cx-empty">
           {show === "draft"
-            ? "No drafts to review. Write one above, or an agent writes one with the save_summary tool."
+            ? canWrite
+              ? "No drafts to review. Write one above, or an agent writes one with the save_summary tool."
+              : "No drafts to review. An agent writes one with the save_summary tool."
             : "No summaries here."}
         </p>
       )}

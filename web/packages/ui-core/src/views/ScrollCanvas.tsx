@@ -8,10 +8,11 @@ export function hiddenSides(el: { scrollLeft: number; clientWidth: number; scrol
   return { left: el.scrollLeft > 1, right: el.scrollLeft + el.clientWidth < el.scrollWidth - 1 };
 }
 
-/** What to say above a drawing wider than its pane, or nothing when it fits. */
-export function moreText(more: { left: boolean; right: boolean }): string | undefined {
+/** What to say above a drawing wider than its pane, or nothing when it fits. Only a view with a table
+ * (`hasTable`) offers it. */
+export function moreText(more: { left: boolean; right: boolean }, hasTable = true): string | undefined {
   if (more.right)
-    return "The drawing is wider than this pane: scroll sideways (Shift and the mouse wheel, or the arrow keys once it has focus) to see the rest, or choose Show as table.";
+    return `The drawing is wider than this pane: scroll sideways (Shift and the mouse wheel, or the arrow keys once it has focus) to see the rest${hasTable ? ", or choose Show as table" : ""}.`;
   if (more.left) return "Scrolled sideways: scroll back to the left for the start of the drawing.";
   return undefined;
 }
@@ -20,7 +21,15 @@ export function moreText(more: { left: boolean; right: boolean }): string | unde
  * Beta run: a wide Overview scrolled sideways with no sign that it went on. Above a drawing wider than the
  * box, a line says so; the side that goes on is shaded; and the box takes keyboard focus, so arrow keys
  * scroll it. */
-export function ScrollCanvas({ label, children }: { label: string; children: ReactNode }) {
+export function ScrollCanvas({
+  label,
+  hasTable = true,
+  children,
+}: {
+  label: string;
+  hasTable?: boolean;
+  children: ReactNode;
+}) {
   const ref = useRef<HTMLElement>(null);
   const [more, setMore] = useState({ left: false, right: false });
   useLayoutEffect(() => {
@@ -41,7 +50,7 @@ export function ScrollCanvas({ label, children }: { label: string; children: Rea
       resized?.disconnect();
     };
   });
-  const text = moreText(more);
+  const text = moreText(more, hasTable);
   const cls = ["cx-overview-canvas", more.left ? "cx-more-left" : "", more.right ? "cx-more-right" : ""];
   return (
     <>

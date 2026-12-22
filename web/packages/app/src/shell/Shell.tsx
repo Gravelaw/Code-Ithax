@@ -59,6 +59,7 @@ const GROUPS: readonly { name: string; folded?: true; items: readonly NavItem[] 
     folded: true,
     items: [
       { to: "/stats", label: "Project stats" },
+      { to: "/summaries", label: "Summaries" },
       { to: "/index-status", label: "Index status" },
       { to: "/jobs", label: "Jobs" },
       { to: "/workspaces", label: "Workspaces" },
@@ -193,6 +194,13 @@ function Location({ ws, workspaces, trail }: { ws: Workspace; workspaces: Worksp
       ])}
     </nav>
   );
+}
+
+/** The page's title, which names a browser tab and a history entry: the open symbol, then the screen. */
+export function pageTitle(pathname: string, symbol: unknown): string {
+  const screen = pathname === "/read" ? "Reading" : NAV.find((n) => pathname.startsWith(n.to))?.label;
+  const open = typeof symbol === "string" && symbol ? symbolName(symbol) : undefined;
+  return [open, screen, "Code-Ithax"].filter(Boolean).join(" · ");
 }
 
 /** The rail's lists under the screens: the latest symbols opened and the newest bookmarks. */
@@ -364,7 +372,16 @@ export function Shell() {
   );
   const live = useWorkspaceLive(ws);
   const router = useRouter();
-  const onExplorer = useRouterState({ select: (s) => s.location.pathname === "/explorer" });
+  // The F and R keys work on the open symbol, so the status line names them only while one is open.
+  const symbolOpen = useRouterState({
+    select: ({ location: l }) => l.pathname === "/explorer" && Boolean((l.search as { symbol?: string }).symbol),
+  });
+  const page = useRouterState({
+    select: ({ location: l }) => pageTitle(l.pathname, (l.search as { symbol?: unknown }).symbol),
+  });
+  useEffect(() => {
+    document.title = page;
+  }, [page]);
   const reading = useRouterState({ select: (s) => s.location.pathname === "/read" });
   // Read on every navigation (the location key changes), so Back turns on once there is a step to undo.
   useRouterState({ select: (s) => s.location.state.key });
@@ -413,6 +430,10 @@ export function Shell() {
     );
   return (
     <div className={navTop ? "cx-shell cx-nav-top" : navOpen ? "cx-shell" : "cx-shell cx-nav-hidden"}>
+      {/* A button, not a link to #cx-main: a hash would change the address of what the screen shows. */}
+      <button type="button" className="cx-skip" onClick={() => document.getElementById("cx-main")?.focus()}>
+        Skip to content
+      </button>
       <header className="cx-topbar">
         {!navTop && <PaneToggle label="screens" open={navOpen} onOpen={setNavOpen} controls="cx-nav" side="left" />}
         <span className="cx-product">
@@ -508,12 +529,12 @@ export function Shell() {
             ])}
           </nav>
         )}
-        {onExplorer && (
+        {symbolOpen && (
           <span>
             <kbd className="cx-kbd">F</kbd> Filters
           </span>
         )}
-        {onExplorer && (
+        {symbolOpen && (
           <span>
             <kbd className="cx-kbd">R</kbd> Reading mode
           </span>

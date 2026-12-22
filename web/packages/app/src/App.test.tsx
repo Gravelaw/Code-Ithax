@@ -7,6 +7,7 @@ import { cleanup, render, screen, waitFor, within } from "@testing-library/react
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
 import { App } from "./App.tsx";
+import { pageTitle } from "./shell/Shell.tsx";
 
 type Routes = Record<string, [number, unknown]>;
 
@@ -376,6 +377,51 @@ describe("shell chrome", () => {
     );
     expect(await screen.findByText("This symbol is not in the index any more. Search again.")).toBeTruthy();
     expect(screen.getByRole("navigation", { name: "Location" }).textContent).toBe("billing/Explorer");
+  });
+
+  it("names the page in the tab: the open symbol, then the screen", async () => {
+    const user = userEvent.setup();
+    renderApp(CHROME, "/explorer?symbol=py%3Abilling%2Finvoice.py%3Acompute_total");
+    await waitFor(() => expect(document.title).toBe("compute_total · Explorer · Code-Ithax"));
+    await user.click(await screen.findByRole("link", { name: /^Tests/ }));
+    await waitFor(() => expect(document.title).toBe("Tests · Code-Ithax"));
+    expect(pageTitle("/read", "py:a.py:K.run")).toBe("K.run · Reading · Code-Ithax");
+    expect(pageTitle("/", undefined)).toBe("Code-Ithax");
+  });
+
+  it("goes past the screens and files to the content with the first Tab stop", async () => {
+    const user = userEvent.setup();
+    renderApp(CHROME, "/tests");
+    await screen.findByRole("heading", { level: 1, name: "Tests" });
+    await user.tab();
+    const skip = screen.getByRole("button", { name: "Skip to content" });
+    expect(document.activeElement).toBe(skip);
+    await user.keyboard("{Enter}");
+    expect(document.activeElement).toBe(screen.getByRole("main"));
+  });
+
+  it("names the F and R keys only while a symbol is open", async () => {
+    renderApp(CHROME, "/explorer");
+    await screen.findByText("Server 0.1.0");
+    const status = screen.getByRole("contentinfo");
+    expect(within(status).queryByText("Filters")).toBeNull();
+    expect(within(status).queryByText("Reading mode")).toBeNull();
+  });
+
+  it("lists Summaries under Project and names it in the location", async () => {
+    renderApp(CHROME, "/summaries");
+    const project = await screen.findByRole("group", { name: /^Project/ });
+    expect(within(project).getByRole("link", { name: "Summaries" }).getAttribute("aria-current")).toBe("page");
+    await waitFor(() =>
+      expect(screen.getByRole("navigation", { name: "Location" }).textContent).toBe("billing/Summaries"),
+    );
+  });
+
+  it("asks for no workspace's notes before the workspaces are known", async () => {
+    renderApp(CHROME, "/overview");
+    await screen.findByRole("heading", { level: 1, name: "Overview" });
+    await waitFor(() => expect(asked.some((u) => u.pathname === "/api/v1/ws/w1/notes")).toBe(true));
+    expect(asked.filter((u) => u.pathname === "/api/v1/ws//notes")).toEqual([]);
   });
 
   it("leaves a zero count out", async () => {

@@ -239,6 +239,8 @@ export function Panes({
       )}
       <main
         ref={main}
+        id="cx-main"
+        tabIndex={-1} // where the shell's Skip to content goes
         className={inspector === undefined ? "cx-main cx-main-wide" : "cx-main"}
         aria-labelledby="cx-title"
       >

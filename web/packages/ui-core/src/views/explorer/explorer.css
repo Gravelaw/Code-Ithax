@@ -548,7 +548,11 @@ textarea.cx-input {
   gap: var(--space-3);
   margin: var(--space-3) 0;
 }
-.cx-filters-toggle {
+/* The row's gap spaces its controls, so they line up. */
+.cx-explorer-toolbar > * {
+  margin: 0;
+}
+.cx-explorer-toolbar > .cx-filters-toggle {
   margin-left: auto;
 }
 .cx-edge-legend {
