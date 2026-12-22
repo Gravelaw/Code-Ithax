@@ -19,7 +19,8 @@ export function linesThatAnswer(step: Pick<Step, "detail" | "code">): Set<number
   return new Set(step.code.split("\n").map((line) => Number.parseInt(line, 10)));
 }
 
-/** A step's own lines, read from its file, with those that carry the question's words marked. */
+/** A step's own lines, read from its file. When the answer had only an excerpt of it, those lines are marked:
+ * a step sent whole is short enough to read. */
 function StepCode({ ws, step }: { ws: string; step: Step }) {
   const api = useApi();
   const [all, setAll] = useState(false);

@@ -97,7 +97,7 @@ function setup(path: string, answer: object = ANSWER) {
         return new Response(null, { status: 204 });
       }
       if (req.method === "PUT") words.set(term, word({ term, ...(sent.at(-1)?.[2] as Partial<Word>) }));
-      const w = words.get(term);
+      const w = words.get(term) ?? [...words.values()].find((x) => x.aliases.some((a) => term === `${a}s`));
       if (w)
         body = {
           ...w,
@@ -187,6 +187,26 @@ describe("Ask", () => {
     expect(sent.at(-1)?.[0]).toBe("DELETE");
   });
 
+  it("decides on the word it shows when it was opened by another word for it, and closes the form", async () => {
+    const { user, sent } = setup("/ask?word=parcel");
+    const panel = await screen.findByRole("complementary", { name: "Inspector" });
+    await user.click(await within(panel).findByRole("button", { name: "Edit" }));
+    await user.type(within(panel).getByLabelText("Other words for it"), "shipment");
+    await user.click(within(panel).getByRole("button", { name: "Approve" }));
+    await within(panel).findByText("Also called shipment.");
+    await user.type(await screen.findByLabelText("Find a word"), "shipments");
+    await user.click(await screen.findByRole("button", { name: "Add “shipments”" }));
+    expect(await within(panel).findByRole("heading", { name: "parcel" })).toBeTruthy();
+    // Saved with nothing changed: the form closes all the same.
+    await user.click(await within(panel).findByRole("button", { name: "Edit" }));
+    await user.click(within(panel).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(within(panel).queryByLabelText("Meaning")).toBeNull());
+    await user.click(within(panel).getByRole("button", { name: "Back to the draft" }));
+    await waitFor(() =>
+      expect(sent.map(([how, term]) => `${how} ${term}`)).toEqual(["PUT parcel", "PUT parcel", "DELETE parcel"]),
+    );
+  });
+
   it("adds a word the code does not have, and shows the hidden ones", async () => {
     const { user, sent } = setup("/ask");
     await user.type(await screen.findByLabelText("Find a word"), "Parcel");
@@ -196,7 +216,7 @@ describe("Ask", () => {
     await user.type(screen.getByLabelText("Find a word"), "CI/CD");
     await user.click(await screen.findByRole("button", { name: "Add “CI/CD”" }));
     const panel = await screen.findByRole("complementary", { name: "Inspector" });
-    expect(await within(panel).findByText(/The code has no such word/)).toBeTruthy();
+    expect(await within(panel).findByText(/not one of the project's words yet/)).toBeTruthy();
     const add = within(panel).getByRole("button", { name: "Add word" });
     expect((add as HTMLButtonElement).disabled).toBe(true);
     await user.type(within(panel).getByLabelText("Meaning"), "How we release.");

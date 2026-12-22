@@ -227,6 +227,15 @@ def test_a_word_only_a_file_has_takes_its_meaning_from_the_file(services: Servic
     assert out["home"]["id"] == "py:shop/billing.py:<module>"
 
 
+def test_a_word_too_rare_to_be_listed_is_still_a_draft(services: Services, shop: str) -> None:
+    assert "billing" not in [c["term"] for c in services.list_concepts(shop)["items"]]
+    one = services.get_concept(shop, "billing")
+    assert (one["status"], one["meaning"], one["files"]) == ("draft", "Charges people.", 1)
+    services.put_concept(shop, "billing", meaning="Mine.")
+    services.forget_concept(shop, "billing")
+    assert services.get_concept(shop, "billing")["status"] == "draft"
+
+
 def test_one_cookie_and_many_cookies_are_the_same_word(services: Services, shop: str) -> None:
     services.put_concept(shop, "cookie", meaning="A small box.", aliases=["parcel"])
     for question in ("how is a cookie set", "how are cookies set"):

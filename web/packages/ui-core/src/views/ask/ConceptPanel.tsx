@@ -72,10 +72,10 @@ export function ConceptPanel(props: {
         </>
       ) : (
         <p className="cx-faint">
-          The code has no such word. Add it with a meaning, and with other words the code does use for it.
+          This is not one of the project's words yet. Add it with a meaning, and with other words the code uses for it.
         </p>
       )}
-      <Decide key={`${c?.status}:${c?.meaning}:${c?.aliases}`} ws={ws} term={term} concept={c} />
+      <Decide key={`${c?.status}:${c?.meaning}:${c?.aliases}`} ws={ws} term={c?.term ?? term} concept={c} />
       {c && c.code.length > 0 && (
         <>
           <h3 className="cx-focus-title">Its code</h3>
@@ -115,12 +115,13 @@ export function ConceptPanel(props: {
   );
 }
 
-/** Approve a word with a meaning and other words for it, hide it, or go back to what the code says. */
+/** Approve `term`, the word shown (not the form of it that was looked up), with a meaning and other words for it, hide it, or go back to what the code says. */
 function Decide({ ws, term, concept }: { ws: string; term: string; concept: Concept | null }) {
   const api = useApi();
   const client = useQueryClient();
   const [meaning, setMeaning] = useState(concept?.meaning ?? "");
   const [aliases, setAliases] = useState((concept?.aliases ?? []).join(", "));
+  const [editing, setEditing] = useState(concept === null);
   const path = { params: { path: { ws }, query: { term } } };
   const save = useMutation({
     mutationFn: async (d: Decision | null) => {
@@ -128,10 +129,10 @@ function Decide({ ws, term, concept }: { ws: string; term: string; concept: Conc
       else await api.DELETE("/api/v1/ws/{ws}/concept", path);
     },
     onSuccess: () => {
+      setEditing(false);
       for (const key of ["concept", "concepts", "explore"]) void client.invalidateQueries({ queryKey: [key, ws] });
     },
   });
-  const [editing, setEditing] = useState(concept === null);
   const as = (status: Decision["status"]) =>
     save.mutate({ status, meaning: meaning.trim(), aliases: wordsOf(aliases) });
   return (
