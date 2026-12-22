@@ -50,6 +50,7 @@ from codeithax.services import (
     node_styles,
     notes,
     notes_share,
+    overlays,
     start_here,
     stats,
     summaries,
@@ -1068,6 +1069,7 @@ class Services:
         limit: int = 200,
         include_disputed: bool = False,
         cluster: str | None = None,
+        overlay: str | None = None,
     ) -> dict[str, Any]:
         """Files, folders or module clusters (ADPT-01) under ``path_prefix`` and the dependencies between
         them (calls, imports, inherits), each link counting the symbol-level edges it stands for. Links
@@ -1076,7 +1078,11 @@ class Services:
 
         File and folder nodes carry the ``cluster`` they are in as last computed (a folder: the one most
         of its files are in); cluster nodes, ids ``cluster:<id>``, carry its ``name`` and ``folder``.
-        ``cluster`` keeps only the files of that cluster."""
+        ``cluster`` keeps only the files of that cluster.
+
+        ``overlay`` (VIEW-07, ADR-86) adds, per node with any, how much of it is ``marked`` of its
+        ``total``: ``cycles`` (files in an import cycle), ``unused`` or ``untested`` (functions and
+        methods)."""
         if level not in {"file", "folder", "cluster"}:
             raise CodeIthaxError("bad_request", "level must be 'file', 'folder' or 'cluster'")
         floor, limit = self._confidence(min_confidence), max(1, min(limit, 2000))
@@ -1100,6 +1106,7 @@ class Services:
         with store.snapshot():
             sizes = store.symbol_counts()
             links = store.file_links(self.GRAPH_KINDS, floor, include_disputed)
+            over = overlays.compute(self.workspaces.get(wid), overlay, sizes) if overlay is not None else None
         nodes: dict[str, dict[str, Any]] = {}
         votes: dict[str, Counter[str]] = {}
         for path, n in sizes.items():
@@ -1142,6 +1149,7 @@ class Services:
                 for (a, b, k), (n, d) in sorted(counted.items())
             ],
             "truncated": truncated,
+            "overlay": over.on(nodes, node) if over is not None else None,
         }
 
     def update_cluster(

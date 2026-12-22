@@ -82,6 +82,7 @@ const OVERVIEW = {
   min_confidence: "medium",
   table: false,
   hidden: ["app/b.py"],
+  overlay: "unused",
 };
 
 const openPanel = async (user: ReturnType<typeof userEvent.setup>) => {
@@ -113,6 +114,7 @@ describe("Saved views (VIEW-09)", () => {
       min_confidence: "low",
       table: false,
       hidden: ["tests"],
+      overlay: "none",
     };
     expect(views).toEqual([{ id: "no-tests", name: "No tests", screen: "overview", state }]);
     // The same name again, in other letters: the button says that it replaces.
@@ -134,6 +136,7 @@ describe("Saved views (VIEW-09)", () => {
     expect(screen.queryByRole("button", { name: "Hide b.py" })).toBeNull();
     const q = asked.filter((u) => u.pathname.endsWith("/graph/modules")).at(-1)?.searchParams;
     expect([q?.get("prefix"), q?.get("level"), q?.get("min_confidence")]).toEqual(["app", "file", "medium"]);
+    expect(q?.get("overlay")).toBe("unused");
   });
 
   it("opens an Explorer view with its symbol, zoom, layout and filters, again after they were changed", async () => {
@@ -201,6 +204,29 @@ describe("Saved views (VIEW-09)", () => {
     await user.click(within(panel).getByRole("button", { name: /^Delete New for everyone/ }));
     await waitFor(() => expect(within(panel).queryByRole("button", { name: "New Overview" })).toBeNull());
     expect(within(panel).queryByText(/Saved “New”/)).toBeNull();
+  });
+
+  it("moves focus to the next view after a delete, says it, and asks again once the panel was closed", async () => {
+    const user = userEvent.setup();
+    const view = (id: string) => ({ id, name: id.toUpperCase(), screen: "overview", state: OVERVIEW });
+    setup("/overview", [view("a"), view("b"), view("c")]);
+    const panel = await openPanel(user);
+    const press = async (name: RegExp | string) => user.click(await screen.findByRole("button", { name }));
+    const focused = () => document.activeElement?.getAttribute("aria-label");
+    await press("Delete B");
+    await press(/^Saved views/);
+    await press(/^Saved views/);
+    await press("Delete B"); // the first press again: the armed one is forgotten
+    await press(/^Delete B for everyone/);
+    await waitFor(() => expect(focused()).toBe("Delete C"));
+    expect(screen.getByText("Deleted “B”.")).toBeTruthy();
+    await press("Delete C");
+    await press(/^Delete C for everyone/);
+    await waitFor(() => expect(focused()).toBe("Delete A"));
+    await press("Delete A");
+    await press(/^Delete A for everyone/);
+    await waitFor(() => expect(focused()).toBe("Saved views"));
+    expect(panel.isConnected).toBe(false);
   });
 
   it("leaves clusters hidden here as they are: none is saved, and opening a view brings none back", async () => {

@@ -224,3 +224,6 @@ def test_a_function_only_disputed_calls_reach_is_counted_apart_from_unused(tmp_p
     assert [i["name"] for i in unused["items"]] == ["lonely"]
     assert (unused["count"], unused["disputed"]) == (1, 1)
     assert [i["name"] for i in unused["disputed_items"]] == ["doubted"]
+    # The Overview's overlay marks the same one (ADR-86).
+    marks = services.module_graph(wid, level="file", overlay="unused")["overlay"]["marks"]
+    assert [(m["id"], m["marked"], m["total"]) for m in marks] == [("a.py", 1, 2), ("b.py", 0, 1)]

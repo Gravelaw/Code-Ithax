@@ -52,7 +52,7 @@ schema is `web/packages/api-client/openapi.json` in the repository.
 | GET | `/api/v1/ws/{ws}/flows/trace` | The flow from an entry point (``entry``), or the flows through a symbol (``id``), each step marked covered when a test ran it and each call observed when a test run saw it. |
 | GET | `/api/v1/ws/{ws}/graph/export` | The focus graph (``id``) or the module graph (``prefix``) as JSON, GraphML, DOT or Mermaid text (WS-03, ADR-67), with the file name and media type to save it under. |
 | GET | `/api/v1/ws/{ws}/graph/focus` | Every symbol within ``hops`` (1 to 3) edges of a symbol, both ways, and the edges between them. |
-| GET | `/api/v1/ws/{ws}/graph/modules` | Folders, files or module clusters under a path prefix and the dependencies between them; ``cluster`` keeps the files of one cluster. |
+| GET | `/api/v1/ws/{ws}/graph/modules` | Folders, files or module clusters under a path prefix and the dependencies between them; ``cluster`` keeps the files of one cluster, ``overlay`` (cycles, unused or untested) counts on each node what is marked of its total. |
 | GET | `/api/v1/ws/{ws}/history` | One symbol's changes, newest first, followed back past renames and moves. |
 | GET | `/api/v1/ws/{ws}/history/diff` | A symbol's text at two versions (HEAD, HEAD~N or a commit id; ``to_rev`` left out: the working folder) and the line diff between them (HIST-03, ADR-54). ``old_id`` (repeatable) adds IDs to look for: a rename or move not yet committed, as ``/history/uncommitted`` gives it. |
 | GET | `/api/v1/ws/{ws}/history/graph` | Edges added and removed between two versions (HEAD, HEAD~N or a commit id; ``to_rev`` "working": the working folder) in files under ``prefix`` (HIST-06, ADR-56). |

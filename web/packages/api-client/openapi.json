@@ -4111,6 +4111,16 @@
             },
             "type": "array"
           },
+          "overlay": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OverlayOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "path_prefix": {
             "type": "string"
           },
@@ -4637,8 +4647,100 @@
         ],
         "type": "object"
       },
+      "OverlayCycleOut": {
+        "properties": {
+          "files": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "nodes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "files",
+          "nodes"
+        ],
+        "type": "object"
+      },
+      "OverlayLinkOut": {
+        "properties": {
+          "dst": {
+            "type": "string"
+          },
+          "src": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "src",
+          "dst"
+        ],
+        "type": "object"
+      },
+      "OverlayMarkOut": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "marked": {
+            "type": "integer"
+          },
+          "total": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "marked",
+          "total"
+        ],
+        "type": "object"
+      },
+      "OverlayOut": {
+        "properties": {
+          "cycles": {
+            "items": {
+              "$ref": "#/components/schemas/OverlayCycleOut"
+            },
+            "type": "array"
+          },
+          "kind": {
+            "enum": [
+              "cycles",
+              "unused",
+              "untested"
+            ],
+            "type": "string"
+          },
+          "links": {
+            "items": {
+              "$ref": "#/components/schemas/OverlayLinkOut"
+            },
+            "type": "array"
+          },
+          "marks": {
+            "items": {
+              "$ref": "#/components/schemas/OverlayMarkOut"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "kind",
+          "marks",
+          "links",
+          "cycles"
+        ],
+        "type": "object"
+      },
       "OverviewView": {
-        "description": "What the Overview shows: the folder, the level, and the boxes hidden from it.",
+        "description": "What the Overview shows: the folder, the level, what it marks and the boxes hidden from it.",
         "properties": {
           "direct": {
             "type": "boolean"
@@ -4662,6 +4764,16 @@
               "high",
               "medium",
               "low"
+            ],
+            "type": "string"
+          },
+          "overlay": {
+            "default": "none",
+            "enum": [
+              "none",
+              "cycles",
+              "unused",
+              "untested"
             ],
             "type": "string"
           },
@@ -9961,7 +10073,7 @@
     },
     "/api/v1/ws/{ws}/graph/modules": {
       "get": {
-        "description": "Folders, files or module clusters under a path prefix and the dependencies between them;\n``cluster`` keeps the files of one cluster.",
+        "description": "Folders, files or module clusters under a path prefix and the dependencies between them;\n``cluster`` keeps the files of one cluster, ``overlay`` (cycles, unused or untested) counts on each\nnode what is marked of its total.",
         "operationId": "module_graph_api_v1_ws__ws__graph_modules_get",
         "parameters": [
           {
@@ -10020,6 +10132,21 @@
           {
             "in": "query",
             "name": "cluster",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "in": "query",
+            "name": "overlay",
             "required": false,
             "schema": {
               "anyOf": [
