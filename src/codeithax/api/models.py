@@ -781,9 +781,57 @@ class ExploreMoreOut(BaseModel):
     path: str
 
 
+class ExploreConceptOut(BaseModel):
+    term: str
+    meaning: str
+
+
+class ConceptHomeOut(BaseModel):
+    id: str
+    name: str
+    kind: str
+    path: str
+
+
+class ConceptOut(BaseModel):
+    term: str
+    status: Literal["draft", "approved", "hidden"]  # draft: found in the code, not yet decided on
+    meaning: str
+    drafted_meaning: str  # from the docstring of `home`, '' when it has none
+    aliases: list[str]  # other words the user gave for it
+    home: ConceptHomeOut | None  # where the thing itself is defined, as far as names tell
+    symbols: int  # functions and classes whose name has the word
+    files: int
+
+
+class ConceptsOut(BaseModel):
+    items: list[ConceptOut]
+    counts: dict[str, int]  # by status, whatever the filters
+
+
+class ConceptCodeOut(BaseModel):
+    id: str
+    name: str
+    kind: str
+    path: str
+    doc: str
+
+
+class ConceptLinkOut(BaseModel):
+    term: str
+    uses: int  # calls and base classes from this concept's code to that one's
+    used_by: int
+
+
+class ConceptDetailOut(ConceptOut):
+    code: list[ConceptCodeOut]  # at most 20: its home, then types, then the most used
+    related: list[ConceptLinkOut]  # at most 12, most links first
+
+
 class ExploreOut(BaseModel):
     question: str
     words: list[str]  # what was looked for: names from the question, and the stems of its other words
+    concepts: list[ExploreConceptOut]  # approved concepts the question names
     missing: list[str]  # those nothing in the index matches
     budget: int
     tokens: int  # about how many `text` takes

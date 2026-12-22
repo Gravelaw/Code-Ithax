@@ -37,6 +37,7 @@ from codeithax.services import (
     bookmarks,
     call_suggest,
     clusters,
+    concepts,
     editor,
     error_graph,
     errors,
@@ -85,6 +86,7 @@ CAPABILITIES = [
     "history",
     "notes",
     "graph.explore",
+    "graph.concepts",
 ]
 
 
@@ -1561,7 +1563,31 @@ class Services:
             return row is None or self._status_of(ws.root, row) != "fresh"  # also one that failed or was skipped
 
         with ws.store.snapshot():
-            return explore.explore(ws.store, read, changed, question, budget, ids["expand"], ids["known"])
+            return explore.explore(
+                ws.store, read, changed, question, budget, ids["expand"], ids["known"], ws.store.concepts("approved")
+            )
+
+    def list_concepts(self, wid: str, query: str = "", status: str = "") -> dict[str, Any]:
+        """The project's own words with their meanings: approved by the user, or drafted from the code (NAV-06)."""
+        ws = self.workspaces.get(wid)
+        with ws.store.snapshot():
+            return concepts.listing(ws, query, status)
+
+    def get_concept(self, wid: str, term: str) -> dict[str, Any]:
+        """One concept with the code behind it and the concepts it works with."""
+        ws = self.workspaces.get(wid)
+        with ws.store.snapshot():
+            return concepts.get(ws, term)
+
+    def put_concept(
+        self, wid: str, term: str, status: str = "approved", meaning: str | None = None,
+        aliases: list[str] | None = None,
+    ) -> dict[str, Any]:  # fmt: skip
+        """Approve a word with a meaning and other words for it, or hide it (ADR-83)."""
+        return concepts.put(self.workspaces.get(wid), term, status, meaning, aliases or [])
+
+    def forget_concept(self, wid: str, term: str) -> None:
+        concepts.forget(self.workspaces.get(wid), term)
 
     def summary_context(self, wid: str, path: str = "") -> dict[str, Any]:
         """What a summary of a folder or the project is written from, read from the index (MCP

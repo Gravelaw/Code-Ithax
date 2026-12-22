@@ -124,6 +124,7 @@ Requirements are grouped by feature area. Priority: **Must** = needed for 1.0, *
 | NAV-03 | Open a symbol in the user's editor (VS Code, JetBrains, or a custom command). | Must |
 | NAV-04 | Breadcrumbs and back/forward history inside the app. | Must |
 | NAV-05 | Ask a question in plain words and get a reading path: the symbols that answer it in reading order, the best with their code, within a token budget the reader sets. The same answer serves people and agents. | Must |
+| NAV-06 | A glossary of the project's own words, drafted from its names and docstrings, each with a meaning, the code behind it and the words it works with. The user approves, corrects, adds or hides them; approved ones help answer questions. | Must |
 
 ### Tests (TEST)
 
@@ -370,13 +371,14 @@ The same views appear in three places: the browser app, VS Code panels and Jupyt
 
 ## MCP server
 
-The MCP server gives agents the same index the UI uses, through 47 tools, 4 resources and 3 prompts. It runs over stdio for local agent clients and over Streamable HTTP inside the main app. Tool names follow the style agents already know from [Sourcegraph's MCP server](https://sourcegraph.com/docs/api/mcp).
+The MCP server gives agents the same index the UI uses, through 48 tools, 4 resources and 3 prompts. It runs over stdio for local agent clients and over Streamable HTTP inside the main app. Tool names follow the style agents already know from [Sourcegraph's MCP server](https://sourcegraph.com/docs/api/mcp).
 
 ### Tools
 
 | Tool | Inputs | Returns | Side effect |
 | --- | --- | --- | --- |
 | explore | question, budget (tokens), expand? (IDs), known? (IDs) | One text within the budget: the symbols that answer the question in reading order, callers first, with whole source, an excerpt or one line each, the links between them, and further matches by ID (ADR-82) | None |
+| concepts | term?, query? | Text: the project's own words, one line each, approved meanings first and drafts marked; with a term, its code by symbol ID and the concepts it works with (ADR-83) |
 | search\_symbols | query, kind? (list), lang? (list), limit, offset | Symbol IDs, signatures, locations | None |
 | get\_symbol | symbol\_id | Source, docstring, span, kind, note count, index freshness | None |
 | file\_outline | path | Symbols in the file as a tree | None |

@@ -15,7 +15,7 @@ import json
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
 from pathlib import Path
-from typing import Annotated, Any, TypeVar
+from typing import Annotated, Any, Literal, TypeVar
 
 import anyio
 from fastapi import FastAPI, Query, Request, WebSocket, WebSocketDisconnect
@@ -90,6 +90,12 @@ class BookmarkIn(BaseModel):
     symbol_id: str
     category: str = ""
     comment: str = ""
+
+
+class ConceptIn(BaseModel):
+    status: Literal["approved", "hidden"] = "approved"
+    meaning: str | None = None  # None keeps the drafted meaning
+    aliases: list[str] = []
 
 
 class BookmarkPatch(BaseModel):
@@ -711,6 +717,28 @@ def create_app(services: Services, token: str, port: int, webui: Path = WEBUI) -
     @app.delete("/api/v1/ws/{ws}/errors/{error_id}", status_code=204)
     async def delete_error(ws: str, error_id: str) -> Response:
         await call(services.delete_error, ws, error_id)
+        return Response(status_code=204)
+
+    @app.get("/api/v1/ws/{ws}/concepts", response_model=m.ConceptsOut)
+    async def list_concepts(ws: str, q: str = "", status: str = "") -> dict[str, Any]:
+        """The project's own words, each with a meaning and the code behind it (NAV-06): approved ones first,
+        then drafts found in the code. Hidden ones only with status=hidden."""
+        return await call(services.list_concepts, ws, q, status)
+
+    @app.get("/api/v1/ws/{ws}/concept", response_model=m.ConceptDetailOut)
+    async def get_concept(ws: str, term: str) -> dict[str, Any]:
+        """One concept: its code, the most used first, and the concepts it works with."""
+        return await call(services.get_concept, ws, term)
+
+    @app.put("/api/v1/ws/{ws}/concept", response_model=m.ConceptDetailOut)
+    async def put_concept(ws: str, term: str, body: ConceptIn) -> dict[str, Any]:
+        """Approve a word with a meaning and other words for it, or hide it. A word the code lacks can be added."""
+        return await call(services.put_concept, ws, term, body.status, body.meaning, body.aliases)
+
+    @app.delete("/api/v1/ws/{ws}/concept", status_code=204)
+    async def forget_concept(ws: str, term: str) -> Response:
+        """Drop what was decided: a word of the code is a draft again."""
+        await call(services.forget_concept, ws, term)
         return Response(status_code=204)
 
     @app.get("/api/v1/ws/{ws}/node-styles", response_model=m.NodeStylesOut)

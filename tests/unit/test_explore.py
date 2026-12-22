@@ -364,6 +364,27 @@ def test_a_recursive_function_is_not_reached_from_itself(tmp_path: Path, service
     assert services.explore(wid, "walk tree")["steps"][0]["via"] is None
 
 
+def test_a_folder_is_found_by_any_form_of_its_name(tmp_path: Path, services: Services) -> None:
+    files = {"copies/x.py": "def alpha(): ...\n", "saving/y.py": "def beta(): ...\n"}
+    wid = project(services, tmp_path / "p", files)
+    for question, name in (("copies", "alpha"), ("how is it copied", "alpha"), ("saving", "beta"), ("save", "beta")):
+        out = services.explore(wid, question)
+        assert [s["name"] for s in out["steps"]] == [name] and out["missing"] == []
+
+
+def test_a_changed_file_is_read_where_its_lines_are_still_right(tmp_path: Path, services: Services) -> None:
+    code = "import p\n\n\n@p(\n    1,\n    2,\n    3,\n    4,\n)\ndef zeta():\n    return 77\n"
+    wid = project(services, tmp_path / "p", {"app/d.py": code, "app/__init__.py": ""})
+    empty = services.explore(wid, expand=["py:app/__init__.py:<module>"])
+    assert empty["steps"][0]["detail"] == "whole" and "not read" not in empty["text"]
+    (tmp_path / "p" / "app" / "d.py").write_text(code + "# more\n")
+    for sid in ("py:app/d.py:<module>", "py:app/d.py:zeta"):
+        out = services.explore(wid, expand=[sid])
+        assert out["steps"][0]["stale"] and "return 77" in out["text"]
+    (tmp_path / "p" / "app" / "d.py").write_text("@p\n" + "x = 1\n" * 20)
+    assert "[source not read" in services.explore(wid, expand=["py:app/d.py:zeta"])["text"]
+
+
 def test_known_code_is_not_sent_again(services: Services, shop: str) -> None:
     question = "How is an order placed?"
     first = services.explore(shop, question)

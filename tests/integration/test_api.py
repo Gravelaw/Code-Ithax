@@ -467,6 +467,39 @@ async def test_explore_is_the_same_over_rest_and_mcp(services: Services, py_smal
     assert proxied.content[0].text == local.content[0].text == over_rest["text"]  # type: ignore[union-attr]
 
 
+@pytest.mark.anyio
+async def test_concepts_over_rest_and_the_stdio_proxy(services: Services, py_small: Path) -> None:
+    import httpx
+
+    from codeithax.mcp.server import RemoteBackend
+
+    wid = services.open_workspace(py_small)["id"]
+    services.jobs.wait(services.start_index(wid)["job_id"], timeout=30)
+    remote = RemoteBackend(BASE, TOKEN)
+    await remote.client.aclose()
+    remote.client = httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=create_app(services, TOKEN, PORT)),
+        base_url=BASE,
+        headers={"Authorization": f"Bearer {TOKEN}"},
+    )
+    async with remote.client as http:
+        url = f"/api/v1/ws/{wid}/concept"
+        put = await http.put(url, params={"term": "I/O path"}, json={"meaning": "Reads.", "aliases": ["disk"]})
+        assert put.status_code == 200 and put.json()["status"] == "approved"
+        assert (await http.get(url, params={"term": "disk"})).json()["term"] == "I/O path"
+        listed = (await http.get(f"{url}s", params={"status": "approved"})).json()
+        assert [c["term"] for c in listed["items"]] == ["I/O path"] and listed["counts"]["approved"] == 1
+        local = build_mcp(LocalBackend(services))
+        for args in ({"workspace": wid, "term": "disk"}, {"workspace": wid, "query": "i/o"}):
+            proxied = await build_mcp(remote).call_tool("concepts", args)
+            text = proxied.content[0].text  # type: ignore[union-attr]
+            assert text.startswith("I/O path (also: disk): Reads.")
+            assert text == (await local.call_tool("concepts", args)).content[0].text  # type: ignore[union-attr]
+        assert (await http.put(url, params={"term": "x"}, json={"status": "draft"})).status_code == 422
+        assert (await http.delete(url, params={"term": "I/O path"})).status_code == 204
+        assert (await http.get(url, params={"term": "I/O path"})).status_code == 404
+
+
 def test_serves_web_app_with_deep_links(services: Services, tmp_path: Path) -> None:
     (tmp_path / "assets").mkdir()
     (tmp_path / "index.html").write_text("<div id=root></div>", "utf-8")

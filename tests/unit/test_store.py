@@ -585,3 +585,32 @@ def test_gitignore_respected(py_small: Path, tmp_path: Path) -> None:
     assert "generated/big.py" not in st.indexed_paths()
     shutil.rmtree(py_small / "generated")
     st.close()
+
+
+def test_state_v20_adds_concepts_and_keeps_every_bookmark(tmp_path: Path) -> None:
+    data = tmp_path / "data"
+    open_workspace_db(data).close()
+    raw = sqlite3.connect(data / "state.db")
+    with raw:  # back to a version 19 store, with a bookmark in it
+        raw.execute("DROP TABLE concepts")
+        raw.execute("UPDATE meta SET value='19' WHERE key='schema_version'")
+        raw.execute(
+            "INSERT INTO bookmarks(id, anchor_symbol, created_at, updated_at) VALUES ('b', 'py:a.py:f', 't', 't')"
+        )
+    raw.close()
+    st = Store(data)
+    row = {
+        "key": "job",
+        "term": "job",
+        "status": "approved",
+        "meaning": "Work.",
+        "aliases": ["task"],
+        "updated_at": "t",
+    }
+    st.save_concept(row)
+    assert st.concepts() == st.concepts("approved") == [row] and st.concepts("hidden") == []
+    st.save_concept({**row, "status": "hidden"})  # one row for each word
+    assert [c["status"] for c in st.concepts()] == ["hidden"]
+    assert [b["id"] for b in st.bookmarks()] == ["b"]
+    st.close()
+    assert list(data.glob("state.v19.*.bak"))
