@@ -58,4 +58,5 @@ nav:
       - Architecture: product/architecture.md
       - Decisions (ADRs): adr/0013-phase-0-foundation-decisions.md
       - Build plan: product/build-plan.md
+      - Design and frontend review, 2026-12: reviews/design-frontend-2026-12.md
       - Traceability: traceability.md
