@@ -1115,14 +1115,14 @@ class Store:
                 file[alias] = (module, name)
         return out
 
-    def imported_names(self) -> dict[str, set[str]]:
-        """file path -> the top-level name of every module it imports (``a`` for ``from a.b import c``), a
-        rebound alias's included."""
+    def imported_modules(self) -> dict[str, set[str]]:
+        """file path -> every module it imports (``a.b`` for ``from a.b import c``), a rebound alias's
+        included; a relative import's module is counted from the workspace."""
         out: dict[str, set[str]] = {}
         sql = """SELECT DISTINCT p.s, i.module FROM idx.imports i JOIN idx.files f ON f.id=i.file_id
                  JOIN idx.strs p ON p.id=f.path_sid"""
         for path, module in self._own(sql):
-            out.setdefault(path, set()).add(module.split(".")[0])
+            out.setdefault(path, set()).add(module)
         return out
 
     def layout_gen(self) -> int:

@@ -80,7 +80,7 @@ def _check_files(
     cancelled: Callable[[], bool] | None,
 ) -> None:
     roots = SourceRoots(
-        python_files(store, None), store.imported_names()
+        python_files(store, None), store.imported_modules()
     )  # of the whole workspace, whatever files are checked
     for i, path in enumerate(files):
         if cancelled and cancelled():

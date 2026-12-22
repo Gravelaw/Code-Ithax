@@ -124,7 +124,6 @@ def test_source_roots_leave_out_a_name_two_projects_share() -> None:
         ("main", {"two/main.py": "from calc.a import price\n"}),  # a script beside the package
         ("helpers.x", {"two/helpers/x.py": "from calc.a import price\n"}),  # a folder with no __init__.py
         ("main", {"one/main.py": SHOP, "two/main.py": SHOP}),  # two scripts of one name
-        ("calc.a", {"calc/a.py": SHOP}),  # a folder of the workspace itself, no __init__.py
     ],
 )
 def test_a_shared_name_never_confirms_a_call_to_the_wrong_project(
@@ -136,7 +135,27 @@ def test_a_shared_name_never_confirms_a_call_to_the_wrong_project(
     index_workspace(root, store)
     upgrade_calls(root, store, threading.Lock())
     high = {d for s, d, k, c in store.edge_snapshot() if k == "calls" and s.endswith(":pay") and c == "high"}
-    assert high <= {"py:calc/a.py:price"}
+    assert high == set()
+
+
+def test_a_folder_of_the_workspace_answers_before_a_nested_project_of_its_name(tmp_path: Path, store: Store) -> None:
+    user = "from calc.a import price\n\n\ndef pay():\n    price(1)\n"
+    files = {"one/calc/__init__.py": "", "one/calc/a.py": SHOP, "calc/a.py": SHOP}
+    root = _write(tmp_path / "p", {**files, "top/__init__.py": "", "top/m.py": user})
+    index_workspace(root, store)
+    upgrade_calls(root, store, threading.Lock())
+    high = {d for s, d, k, c in store.edge_snapshot() if k == "calls" and s.endswith(":pay") and c == "high"}
+    assert high == {"py:calc/a.py:price"}
+
+
+def test_a_relative_import_leads_only_to_its_own_package() -> None:
+    from codeithax.index.resolver import SourceRoots
+
+    paths = [f"{p}/__init__.py" for p in ("backend/app", "backend/tests", "common/shared", "common/tests")]
+    imports = {"backend/app/m.py": {"backend.app", "shared.s"}, "backend/tests/t.py": {"tests"}}
+    roots = SourceRoots([*paths, "backend/app/m.py", "backend/tests/t.py", "common/shared/s.py"], imports)
+    assert roots.of("backend/app/m.py") == ("backend", "common")  # app and shared, never backend's tests
+    assert roots.of("backend/tests/t.py") == ("backend",)
 
 
 @pytest.mark.parametrize(

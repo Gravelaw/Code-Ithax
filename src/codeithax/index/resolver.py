@@ -71,13 +71,14 @@ class SourceRoots:
     project's ``tests``) is ambiguous, and only a file under one of them can say which it means (as
     ``ModuleIndex`` never guesses between two modules of one name). So a root with such a name is left out
     for the files whose imports lead to the name, their own or those of a module they import, since Jedi
-    follows imports with the one path it is given. ``imports``: path -> the top-level names it imports."""
+    follows imports with the one path it is given. ``imports``: path -> the modules it imports, dotted, a relative
+    import's counted from the workspace (``Store.imported_modules``)."""
 
     def __init__(self, paths: Collection[str], imports: Mapping[str, Collection[str]]) -> None:
         self._packages = _packages(paths)
-        self._imports = imports
         self._leads: dict[str, set[str]] = {}  # top-level name -> the names its files import, under any root
         self._roots = {r for p in paths if (r := _source_root(p, self._packages))}
+        self._imports = {p: self._names(p, modules) for p, modules in imports.items()}
         under: dict[str, set[str]] = {}  # name -> the roots ("" the workspace) it can be imported from
         for path in paths:
             folders = [""] + [path[:i] for i, c in enumerate(path) if c == "/"]
@@ -87,13 +88,19 @@ class SourceRoots:
                 # Any file or folder below a root can be imported, a script or a folder with no __init__.py
                 # too; only a project's own folder (one/ of one/calc/) is no module of the workspace.
                 top = path[len(root) + 1 if root else 0 :].split("/")[0].removesuffix(".pyi").removesuffix(".py")
-                self._leads.setdefault(top, set()).update(imports.get(path, ()))
+                self._leads.setdefault(top, set()).update(self._imports.get(path, ()))
                 if root or top not in self._roots:
                     under.setdefault(top, set()).add(root)
         self._shared: dict[str, set[str]] = {r: set() for r in sorted(self._roots)}
         for name, roots in under.items():
             for root in roots - {""} if len(roots) > 1 else ():
                 self._shared[root].add(name)
+
+    def _names(self, path: str, modules: Collection[str]) -> set[str]:
+        """The top-level names of the modules a file imports, as its own root sees them: ``from . import a`` in
+        ``backend/app/m.py`` is stored as ``backend.app`` and imports ``app``."""
+        prefix = (self._own(path) or "").replace("/", ".") + "."
+        return {(m.removeprefix(prefix) if prefix != "." else m).split(".")[0] for m in modules}
 
     def _own(self, path: str) -> str | None:
         """The file's source root; for a script in no package, the nearest root it lies in (the folder of
