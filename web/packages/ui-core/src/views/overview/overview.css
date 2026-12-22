@@ -22,12 +22,14 @@
 }
 .cx-overview-path {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
   margin-bottom: var(--space-3);
 }
 .cx-overview-path .cx-input {
   width: 16rem;
+  max-width: 100%;
 }
 /* The field and Show on one line: a button's own top margin set it lower than the field. */
 .cx-overview-path .cx-button {

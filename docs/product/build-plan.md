@@ -64,7 +64,7 @@ combined graph and code view in the browser app (ADPT-06, #97).
    while pointing at 2,000 Overview boxes, 42 to 48 after memoising them), and the WCAG 2.1 AA
    accessibility audit of the screens and the list-based graph views (done, #328: axe over every screen
    in both colour schemes and a keyboard pass; the Overview and Project-level box names fixed; left:
-   screen reader runs by a person, 400% zoom and reflow, the Phase 5 panels; see
+   screen reader runs by a person, the Phase 5 panels; 400% zoom and reflow followed, 2026-12-22; see
    `docs/reviews/accessibility-2026-12.md`).
 5. Phase 2 and 3 web leftovers: the Test map graph mode, live test results on the graph (done, #329: the
    Tests screen's Map view, `GET /tests/map`, recoloured as each `tests.result` event arrives).
@@ -80,6 +80,10 @@ combined graph and code view in the browser app (ADPT-06, #97).
    publisher and the upload job in `release.yml`, and the release steps); the subscription route for LLM features (MCP deprecated
    sampling in its 2026-07-28 spec, SEP-2577); outside beta users. Seen in the beta but not planned: ava
    tests (ky's) are not recognized; a new test framework needs a spec change first.
+8. Leftovers (2026-12-22). Done (this PR): 400% zoom and reflow (NFR-11); a picked folder or file row in
+   Files is each screen's own (the open minors of #338 and #349). Next: the other open minors (README links
+   for PyPI, git log encoding, corepack on Node 25, the licence policy for build tools), then the speed
+   targets on a real large project.
 
 **Backend lane**
 
@@ -679,7 +683,7 @@ A plain `[ ]` is not started. A pull request that finishes or advances a task up
 
 - [ ] *In progress.* Performance pass against all NFR targets on benchmark repos (NFR-01 to NFR-03 at 100,000 lines and NFR-05 at a million lines measured by `scripts/bench_index.py`; CI checks the first). A saved file at a million lines re-indexes in 0.02 s (#300). NFR-04 measured in the browser by `scripts/overview_fps.mjs` (#327): 23 frames per second while pointing at the 2,000-box Overview, 42 to 48 once its boxes and lines were memoised.
 
-- [ ] *In progress.* Accessibility audit (WCAG 2.1 AA) and the list-based graph alternative (table views beside the Overview and Focus graphs). Automated audit and keyboard pass done (#328, `docs/reviews/accessibility-2026-12.md`). Open: screen reader runs by a person, 400% zoom and reflow
+- [ ] *In progress.* Accessibility audit (WCAG 2.1 AA) and the list-based graph alternative (table views beside the Overview and Focus graphs). Automated audit and keyboard pass done (#328, `docs/reviews/accessibility-2026-12.md`). 400% zoom and reflow done (`scripts/reflow_check.mjs`). Open: screen reader runs by a person
 
 - [ ] *In progress.* Design and frontend review of the application, and its fixes. Review done (`docs/reviews/design-frontend-2026-12.md`). Open: the nine tasks of the Design and frontend review lane
 
