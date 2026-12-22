@@ -6,7 +6,7 @@ import { Button } from "react-aria-components";
 import { must, useApi } from "../api.tsx";
 import { useWorkspace } from "../workspace.ts";
 import "./notes/notes.css";
-import { useFilesSide, useFollow } from "./files/FilesPane.tsx";
+import { useClearPlace, useFilesSide, useFollow } from "./files/FilesPane.tsx";
 import { useFolderHint } from "./folderHint.ts";
 import { Panes } from "./Panes.tsx";
 import { Segmented } from "./Segmented.tsx";
@@ -251,6 +251,7 @@ export function FlowsScreen() {
   const [step, setStep] = useState<{ entry?: string; id?: string }>({});
   const picked = step.entry === selected ? step.id : undefined;
   useFollow(ws, picked ? { symbol: picked } : selected ? { symbol: selected } : undefined);
+  const clearPlace = useClearPlace();
   const side = useFilesSide(ws, {
     selected: picked ?? selected,
     onPath: (p) => {
@@ -260,6 +261,7 @@ export function FlowsScreen() {
   });
   return (
     <Panes
+      picked={selected}
       title="Flows"
       side={side}
       meta={entries.data ? `${total} entry points${kindWords(entries.data.pages[0]?.by_kind)}` : undefined}
@@ -283,6 +285,7 @@ export function FlowsScreen() {
           className="cx-note-fields"
           onSubmit={(e) => {
             e.preventDefault();
+            if (draft.trim() !== prefix) clearPlace(); // typed over: the row picked in Files no longer filters
             setPrefix(draft.trim());
           }}
         >

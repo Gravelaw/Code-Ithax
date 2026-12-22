@@ -90,6 +90,7 @@ export function JobsScreen() {
   const open = (id: string) => navigate({ to: "/jobs", search: { job: id } });
   return (
     <Panes
+      picked={selected}
       title="Jobs"
       meta={jobs.data ? `${active.length} running · ${ended.length} ended` : undefined}
       inspector={

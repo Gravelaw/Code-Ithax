@@ -385,6 +385,7 @@ export function ErrorsScreen() {
   const side = useFilesSide(ws, { selected: raised });
   return (
     <Panes
+      picked={shown}
       title="Errors"
       side={side}
       meta={list.data ? `${total} ${total === 1 ? "error" : "errors"}` : undefined}

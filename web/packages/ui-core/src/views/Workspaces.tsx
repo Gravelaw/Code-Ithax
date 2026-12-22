@@ -104,6 +104,7 @@ export function WorkspacesScreen() {
   const chosen = (all ?? []).find((w) => w.id === selected);
   return (
     <Panes
+      picked={selected}
       title="Workspaces"
       meta={all ? `${all.length} open · each is a folder with its own index; nothing leaves this machine` : undefined}
       inspector={

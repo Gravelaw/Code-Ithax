@@ -56,9 +56,9 @@ export function ExplorerScreen() {
   const navigate = useNavigate();
   const { workspace, isSuccess: loaded, isError: failed } = useWorkspace();
   const files = useFiles(workspace?.id);
-  // The folder or file row last picked (shared with the Files pane of other screens): shown in the main
+  // The folder or file row last picked on this screen: shown in the main
   // pane while no symbol is selected.
-  const { place } = useFilesState(workspace?.id ?? "");
+  const place = useFilesState(workspace?.id ?? "").places["/explorer"];
   // One set of filters for the focus graph, the file tree and the inspector lists (Screens.md "Filter bar").
   const [filters, setFilters] = useState<Filters>(NO_FILTERS);
   // Graph, Code (the code of each use, ADPT-06) or both side by side; kept while other symbols are opened.
@@ -102,7 +102,7 @@ export function ExplorerScreen() {
   // A folder or file row's summary shows while no symbol is selected; a picked symbol keeps its graph,
   // so opening folders to reach another symbol does not lose it. Picked from a summary, the tree opens
   // down to it.
-  const pick = (p: Place) => reveal(p);
+  const pick = (p: Place) => reveal(p, "/explorer");
   const ws = workspace?.id;
   // With Sync on, Files opens down to the open symbol.
   useFollow(ws, symbol ? { symbol } : undefined);
@@ -146,7 +146,7 @@ export function ExplorerScreen() {
     if (focusBar > 0) document.querySelector<HTMLElement>(".cx-filterbar button")?.focus();
   }, [focusBar]);
   const symbolPath = symbol ? pathOf(symbol) : undefined;
-  const side = useFilesSide(ws, { filters: applied, selected: symbol, onSymbol: select });
+  const side = useFilesSide(ws, { filters: applied, selected: symbol, onSymbol: select, keepPlace: true });
   const filterBar = symbol ? filtersOpen : isNarrowed(filters);
   // At the Project level a click on the symbol's own file goes back in; another file opens its summary.
   const openFile = (path: string) => {

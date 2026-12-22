@@ -265,6 +265,7 @@ export function ChangesScreen() {
   const side = useFilesSide(ws, { selected });
   return (
     <Panes
+      picked={selected}
       title="Changes"
       side={side}
       meta={

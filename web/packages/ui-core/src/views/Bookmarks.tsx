@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { Button, ToggleButton } from "react-aria-components";
 import { useWorkspace } from "../workspace.ts";
 import { BookmarkView, useBookmarks } from "./bookmarks/BookmarkParts.tsx";
-import { useFilesSide, useFollow } from "./files/FilesPane.tsx";
+import { useClearPlace, useFilesSide, useFollow } from "./files/FilesPane.tsx";
 import "./notes/notes.css";
 import { useFolderHint } from "./folderHint.ts";
 import { symbolName } from "./notes/NoteParts.tsx";
@@ -43,6 +43,7 @@ export function BookmarksScreen() {
   // picked there lists the bookmarks in it.
   const anchor = chosen?.anchor_symbol;
   useFollow(ws, anchor ? { symbol: anchor } : undefined);
+  const clearPlace = useClearPlace();
   const side = useFilesSide(ws, {
     selected: anchor,
     onPath: (p) => {
@@ -52,6 +53,7 @@ export function BookmarksScreen() {
   });
   return (
     <Panes
+      picked={selected}
       title="Bookmarks"
       side={side}
       meta={marks.data ? `${marks.data.total} bookmarks` : undefined}
@@ -92,6 +94,7 @@ export function BookmarksScreen() {
           className="cx-note-fields"
           onSubmit={(e) => {
             e.preventDefault();
+            if (draft.trim() !== prefix) clearPlace(); // typed over: the row picked in Files no longer filters
             setPrefix(draft.trim());
           }}
         >

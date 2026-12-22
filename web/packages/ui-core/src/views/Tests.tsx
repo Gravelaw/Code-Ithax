@@ -450,6 +450,7 @@ export function TestsScreen() {
   const side = useFilesSide(ws, { selected });
   return (
     <Panes
+      picked={selected}
       title="Tests"
       side={side}
       meta={

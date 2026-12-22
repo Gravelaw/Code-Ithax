@@ -5,7 +5,7 @@ import { useState } from "react";
 import { Button, Input, SearchField, ToggleButton, ToggleButtonGroup } from "react-aria-components";
 import { must, useApi } from "../api.tsx";
 import { useWorkspace } from "../workspace.ts";
-import { useFilesSide, useFollow } from "./files/FilesPane.tsx";
+import { useClearPlace, useFilesSide, useFollow } from "./files/FilesPane.tsx";
 import { ANCHOR, type Note, type NoteFilters, NoteView, symbolName, useNotes } from "./notes/NoteParts.tsx";
 import "./notes/notes.css";
 import { Panes } from "./Panes.tsx";
@@ -178,9 +178,11 @@ export function NotesScreen() {
   // picked there lists the notes in it.
   const anchor = chosen?.anchor_symbol ?? undefined;
   useFollow(ws, anchor ? { symbol: anchor } : undefined);
+  const clearPlace = useClearPlace();
   const side = useFilesSide(ws, { selected: anchor, onPath: (p) => setPrefix(p.path) });
   return (
     <Panes
+      picked={selected}
       title="Notes"
       side={side}
       meta={notes.data ? `${notes.data.total} notes` : undefined}
@@ -236,7 +238,13 @@ export function NotesScreen() {
         {prefix && (
           <span className="cx-note-fields">
             <span className="cx-tag cx-mono">{`In ${prefix}`}</span>
-            <Button className="cx-button" onPress={() => setPrefix("")}>
+            <Button
+              className="cx-button"
+              onPress={() => {
+                setPrefix("");
+                clearPlace();
+              }}
+            >
               All folders
             </Button>
           </span>

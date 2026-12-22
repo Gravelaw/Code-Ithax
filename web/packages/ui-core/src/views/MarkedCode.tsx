@@ -98,7 +98,12 @@ export function MarkedLines({
 }) {
   const toks = highlight(lines, langOf(path));
   return (
-    <ol className={scroll ? "cx-reading-code cx-reading-scroll" : "cx-reading-code"} aria-label={label}>
+    <ol
+      className={scroll ? "cx-reading-code cx-reading-scroll" : "cx-reading-code"}
+      aria-label={label}
+      // A box that scrolls takes focus, so the arrow keys scroll it (2.1.1).
+      tabIndex={scroll ? 0 : undefined}
+    >
       {lines.map((text, i) => {
         const line = start + i;
         const mark = marks.get(line);
