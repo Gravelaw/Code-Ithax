@@ -212,7 +212,7 @@
   display: flex;
   justify-content: center;
   align-items: flex-start;
-  padding-top: 110px; /* raw: where the palette drops in, below the top bar */
+  padding-top: min(110px, 10vh); /* raw: where the palette drops in, below the top bar; higher in a short window */
   background: var(--scrim);
 }
 .cx-palette {
@@ -240,7 +240,8 @@
   font-size: var(--type-title-size);
 }
 .cx-palette-list {
-  max-height: 360px;
+  /* raw: the palette's own height; in a short window, what the field above and the keys below leave */
+  max-height: min(360px, calc(90vh - 130px));
   overflow: auto;
   padding: var(--space-2);
   outline: none;
@@ -290,6 +291,12 @@
   color: var(--text-faint);
   font-size: var(--type-meta-size);
 }
+/* A short window (one zoomed in) gives the palette's list the key hints' room. */
+@media (max-height: 400px) {
+  .cx-palette-keys {
+    display: none;
+  }
+}
 /* The screens in a menu bar under the top bar (Settings, Appearance), as VS Code's: no rail column. */
 .cx-shell.cx-nav-top {
   --nav-column: 0px;
@@ -337,15 +344,46 @@
 .cx-menubar .cx-nav-count {
   margin-left: 0;
 }
+/* Narrow windows, and wide ones zoomed in (WCAG 1.4.10: 320 by 256 CSS pixels is 1280 by 1024 at 400%):
+   the panes stack in one column and the page scrolls, so no pane is squeezed to nothing. Screen lists,
+   wide tables and code scroll sideways in their own boxes. */
 @media (max-width: 900px) {
-  .cx-shell {
+  .cx-shell,
+  .cx-shell.cx-nav-top {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: var(--topbar-height) auto auto minmax(0, 1fr) auto var(--statusline-height);
+    grid-template-rows: auto auto auto 1fr auto auto;
     grid-template-areas: "top" "nav" "side" "main" "inspector" "status";
+    height: auto;
+    min-height: 100vh;
   }
   .cx-shell.cx-nav-top {
-    grid-template-rows: var(--topbar-height) auto auto minmax(0, 1fr) auto var(--statusline-height);
     grid-template-areas: "top" "menu" "side" "main" "inspector" "status";
+  }
+  .cx-topbar {
+    flex-wrap: wrap;
+    gap: var(--space-2) var(--space-3);
+    min-height: var(--topbar-height);
+    padding: var(--space-2) var(--space-4);
+  }
+  .cx-product {
+    white-space: nowrap;
+  }
+  .cx-topbar .cx-crumbs {
+    flex-wrap: wrap;
+    margin: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .cx-search {
+    flex: 1 1 16rem;
+    width: auto;
+    min-width: 0;
+    max-width: 100%;
+  }
+  .cx-search span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .cx-nav {
     flex-direction: row;
@@ -358,12 +396,42 @@
   .cx-nav-group .cx-rail-heading:not(:has(button)) {
     display: none;
   }
+  .cx-rail-list {
+    flex-basis: 100%;
+    min-width: 0;
+  }
+  .cx-menubar-group {
+    flex-wrap: wrap;
+  }
+  /* The Files list keeps its own scroll bar, so a long tree does not push the screen away. */
+  .cx-shell .cx-side {
+    border-right: 0;
+    border-bottom: 1px solid var(--soft);
+  }
+  .cx-shell .cx-side-body {
+    max-height: max(30vh, 10rem);
+  }
+  .cx-shell .cx-main {
+    padding: var(--space-4);
+  }
+  .cx-shell .cx-inspector {
+    min-width: 0;
+    border-top: 1px solid var(--soft);
+    border-left: 0;
+  }
   .cx-inspector-edge,
   .cx-inspector-widen {
     display: none;
   }
-  .cx-search {
-    width: auto;
+  .cx-status {
+    flex-wrap: wrap;
+    gap: var(--space-1) var(--space-4);
+    min-height: var(--statusline-height);
+    padding: var(--space-1) var(--space-4);
+  }
+  .cx-trail {
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
 }
 /* Agent requests (ADR-37): pinned above the status line until each is answered. */

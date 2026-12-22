@@ -169,6 +169,11 @@ function SidePane({ label, tools, children }: { label: string; tools?: ReactNode
   );
 }
 
+/** At this width and under, the browser app's shell stacks the panes and the page scrolls (shell.css), so the
+ * inspector can be far below the list that fills it. */
+const STACKED = "(max-width: 900px)";
+export const isStacked = () => window.matchMedia?.(STACKED).matches ?? false;
+
 /** Main pane, an inspector (left out on screens that have none) and an optional list of the screen's own
  * beside the main pane (design/system/Screens.md, "The shell"). The inspector can be made wider, for long
  * code, and folded to a strip; so can the side list. */
@@ -180,7 +185,12 @@ export function Panes({
   side,
   quietTitle = false,
   inspectorFor,
+  picked,
 }: {
+  /** The row picked in the main pane's list, shown in the inspector: with the panes stacked, picking another
+   * scrolls the inspector into view. A screen that keeps the pick in its URL navigates with
+   * `resetScroll: false`, or the router would then take the page to its top. Left out on screens whose main pane shows the pick itself. */
+  picked?: string;
   /** What the inspector shows (the open symbol and tab): a folded inspector opens when it changes, so a
    * symbol or tab link is never opened out of sight. */
   inspectorFor?: string;
@@ -201,6 +211,13 @@ export function Panes({
     shownFor.current = inspectorFor;
     if (inspectorFor !== undefined && !open) setOpen(true);
   }, [inspectorFor, open, setOpen]);
+  const pane = useRef<HTMLElement>(null);
+  const shownPick = useRef(picked);
+  useEffect(() => {
+    if (picked === shownPick.current) return; // a deep link opens at the top of the page
+    shownPick.current = picked;
+    if (picked !== undefined && isStacked()) pane.current?.scrollIntoView({ block: "nearest" });
+  }, [picked]);
   return (
     <>
       {side && (
@@ -217,7 +234,7 @@ export function Panes({
       </main>
       {inspector !== undefined && open && <InspectorEdge width={width} setWidth={setWidth} />}
       {inspector !== undefined && (
-        <aside className={open ? "cx-inspector" : "cx-inspector cx-pane-collapsed"} aria-label="Inspector">
+        <aside ref={pane} className={open ? "cx-inspector" : "cx-inspector cx-pane-collapsed"} aria-label="Inspector">
           <div className="cx-pane-head">
             <PaneToggle label="inspector" open={open} onOpen={setOpen} controls="cx-inspector-body" side="right" />
             {open && <WidenButton width={width} setWidth={setWidth} />}
