@@ -202,7 +202,7 @@ A symbol's change history from git, newest first: each commit that added, modifi
 
 ## `get_project_health`
 
-Health counts under a folder or file (path_prefix; empty for the whole workspace): import cycles between files, functions and methods nothing in the project calls or references (special methods and main left out; a function only a framework calls is listed too), files that failed to index or parsed with errors, and notes waiting for review. Each list gives its first `limit` items.
+Health counts under a folder or file (path_prefix; empty for the whole workspace): import cycles between files, functions and methods nothing in the project calls or references (special methods and main left out; a function only a framework calls is listed too; one that only disputed calls reach is in disputed_items, since it is not known to be unused), files that failed to index or parsed with errors, and notes waiting for review. Each list gives its first `limit` items.
 
 | Parameter | Required | Description |
 |---|---|---|
@@ -243,7 +243,7 @@ What a README for a folder (path relative to the root) or the project (path '') 
 
 ## `get_symbol`
 
-One symbol: location, signature, docstring, children, callers and callees. callers and callees hold its incoming and outgoing relations of every kind but contains (calls, reads, writes, inherits, overrides, imports, references, tests, covers), each with its kind.
+One symbol: location, signature, docstring, children, callers and callees. callers and callees hold its incoming and outgoing relations of every kind but contains (calls, reads, writes, inherits, overrides, imports, references, tests, covers), each with its kind. disputed counts the calls left out because a precise indexer checked them and did not confirm them; include_disputed lists those too, marked disputed.
 
 | Parameter | Required | Description |
 |---|---|---|
@@ -316,7 +316,7 @@ Hotspots: symbols that change often and are large. Over the newest `commits` wal
 
 ## `impact`
 
-What a change affects. Give symbol_id, or diff (a unified diff of the working tree, e.g. `git diff --relative` run in the workspace folder; its new-side lines are read against the index). Returns changed symbols, their callers and the code that reads them within depth steps (affected, each with the changed symbol it reaches as via), the entry points among them (flows) and the tests to run, best first: changed (the test itself), coverage (ran a changed symbol; stale when measured before the file last changed), static and naming (linked to a changed symbol), reachable (linked to an affected caller). unindexed lists diff paths the index does not hold. unfollowed counts unbound calls named like a changed or affected symbol: callers the answer may be missing.
+What a change affects. Give symbol_id, or diff (a unified diff of the working tree, e.g. `git diff --relative` run in the workspace folder; its new-side lines are read against the index). Returns changed symbols, their callers and the code that reads them within depth steps (affected, each with the changed symbol it reaches as via), the entry points among them (flows) and the tests to run, best first: changed (the test itself), coverage (ran a changed symbol; stale when measured before the file last changed), static and naming (linked to a changed symbol), reachable (linked to an affected caller). unindexed lists diff paths the index does not hold. unfollowed counts unbound calls named like a changed or affected symbol: callers the answer may be missing. hidden counts callers left out: disputed (a precise indexer did not confirm them; include_disputed follows them, with min_confidence low) and low_confidence (below min_confidence).
 
 | Parameter | Required | Description |
 |---|---|---|
@@ -326,6 +326,7 @@ What a change affects. Give symbol_id, or diff (a unified diff of the working tr
 | `depth` |  |  |
 | `min_confidence` |  |  |
 | `limit` |  |  |
+| `include_disputed` |  |  |
 
 ## `index_status`
 

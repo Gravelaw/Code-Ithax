@@ -1,3 +1,4 @@
+import type { components } from "@codeithax/api-client";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
@@ -16,6 +17,37 @@ function More({ shown, count }: { shown: number; count: number }) {
   return count > shown ? <p className="cx-faint">and {fmt.format(count - shown)} more</p> : null;
 }
 
+/** A list of functions, each opening in the Explorer; nothing when it is empty. */
+function SymbolLinks(props: { id: string; title: string; items: components["schemas"]["SymbolOut"][]; count: number }) {
+  const { id, title, items, count } = props;
+  const navigate = useNavigate();
+  if (items.length === 0) return null;
+  return (
+    <section aria-labelledby={id}>
+      <h3 id={id} className="cx-rel-head">
+        {title}
+      </h3>
+      <ul className="cx-rel-list" aria-labelledby={id}>
+        {items.map((s) => (
+          <li key={s.id}>
+            <button
+              type="button"
+              className="cx-edge-row"
+              onClick={() => navigate({ to: "/explorer", search: { symbol: s.id } })}
+            >
+              <span className="cx-mono">{s.qualname}</span>
+              <span className="cx-faint">
+                {s.path}:{s.start_line}
+              </span>
+            </button>
+          </li>
+        ))}
+      </ul>
+      <More shown={items.length} count={count} />
+    </section>
+  );
+}
+
 /** Health counts under a folder or file (STATS-07; Screens.md "Project stats"): import cycles between
  * files, functions nothing in the project uses, files that could not be read, and notes waiting for review
  * (`GET /stats/health`). */
@@ -27,7 +59,6 @@ export function HealthStats({ ws }: { ws: string }) {
 function WorkspaceHealth({ ws }: { ws: string }) {
   const hint = useFolderHint(ws, " (Enter to apply)");
   const api = useApi();
-  const navigate = useNavigate();
   const [draft, setDraft] = useState("");
   const [prefix, setPrefix] = useState("");
   const health = useQuery({
@@ -76,6 +107,11 @@ function WorkspaceHealth({ ws }: { ws: string }) {
               <span className="cx-kpi-label">Unused functions</span>
               <span className="cx-kpi-value">{fmt.format(h.unused.count)}</span>
               <span className="cx-faint">{where}; nothing calls or uses them</span>
+              {(h.unused.disputed ?? 0) > 0 && (
+                <span className="cx-faint">
+                  {plural(h.unused.disputed, "more has", "more have")} only callers a closer check could not confirm
+                </span>
+              )}
             </div>
             <div className="cx-kpi">
               <span className="cx-kpi-label">Unreadable files</span>
@@ -105,30 +141,13 @@ function WorkspaceHealth({ ws }: { ws: string }) {
               <More shown={h.cycles.items.length} count={h.cycles.count} />
             </section>
           )}
-          {h.unused.items.length > 0 && (
-            <section aria-labelledby="cx-unused-title">
-              <h3 id="cx-unused-title" className="cx-rel-head">
-                Unused functions
-              </h3>
-              <ul className="cx-rel-list" aria-labelledby="cx-unused-title">
-                {h.unused.items.map((s) => (
-                  <li key={s.id}>
-                    <button
-                      type="button"
-                      className="cx-edge-row"
-                      onClick={() => navigate({ to: "/explorer", search: { symbol: s.id } })}
-                    >
-                      <span className="cx-mono">{s.qualname}</span>
-                      <span className="cx-faint">
-                        {s.path}:{s.start_line}
-                      </span>
-                    </button>
-                  </li>
-                ))}
-              </ul>
-              <More shown={h.unused.items.length} count={h.unused.count} />
-            </section>
-          )}
+          <SymbolLinks id="cx-unused-title" title="Unused functions" items={h.unused.items} count={h.unused.count} />
+          <SymbolLinks
+            id="cx-doubted-title"
+            title="Functions with only callers a closer check could not confirm"
+            items={h.unused.disputed_items ?? []}
+            count={h.unused.disputed ?? 0}
+          />
           {h.unreadable.items.length > 0 && (
             <section aria-labelledby="cx-unreadable-title">
               <h3 id="cx-unreadable-title" className="cx-rel-head">

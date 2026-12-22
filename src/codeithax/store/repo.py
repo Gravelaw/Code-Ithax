@@ -3422,6 +3422,21 @@ class Store:
         )
         return [self._entry(r) for r in rows], counts
 
+    def disputed_calls(self, symbol_ids: Collection[str], direction: str) -> dict[str, int]:
+        """Symbol ID -> how many symbols call it (``in``) or it calls (``out``) only by a disputed edge
+        (IDX-07), which reads leave out by default; a symbol with none is not listed. An empty list beside
+        such a count is not "nothing calls it"."""
+        if not symbol_ids:
+            return {}
+        mine = "src" if direction == "out" else "dst"
+        rows = self._read(
+            f"""SELECT ms.s, COUNT(*) FROM idx.strs ms JOIN idx.edges e ON e.{mine}=ms.id
+                WHERE ms.s IN (SELECT value FROM json_each(?)) AND e.kind=? AND e.state=1
+                GROUP BY ms.id""",
+            (json.dumps(sorted(symbol_ids)), int(EdgeKind.CALLS)),
+        )
+        return {str(s): int(n) for s, n in rows}
+
     def unfollowed_calls(self, symbol_ids: Collection[str]) -> tuple[int, int]:
         """Calls the index could not follow, for a graph that would otherwise read as complete:
         ``(calls_in, calls_out)``. ``calls_in`` counts unbound calls anywhere in the symbols' languages

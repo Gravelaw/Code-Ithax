@@ -17,6 +17,7 @@ from codeithax.core.models import Confidence, EdgeKind
 from codeithax.services import testing
 from codeithax.services.flows import MAX_DEPTH
 from codeithax.services.workspaces import Workspace
+from codeithax.store.repo import Store
 
 MAX_DIFF = 5 * 1024 * 1024
 _HUNK = re.compile(r"^@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
@@ -197,6 +198,7 @@ def impact(
     depth: int = 3,
     min_confidence: Confidence = Confidence.MEDIUM,
     limit: int = 500,
+    include_disputed: bool = False,
 ) -> dict[str, Any]:
     """What a change affects: ``changed`` symbols (``symbol_id``, or those a ``diff`` touches), their callers
     within ``depth`` calls, and the code that reads them (a constant, or a function passed by name)
@@ -206,7 +208,10 @@ def impact(
     removed: ``removed`` lists those; ``stale`` when measured before the file last changed), ``static`` and
     ``naming`` (linked to a changed symbol), ``reachable`` (linked to an affected caller, or one itself).
     ``unread`` lists files of a combined (merge) diff. ``unfollowed`` counts calls the index could not follow
-    whose name is that of a changed or affected symbol: callers this answer may be missing. At most
+    whose name is that of a changed or affected symbol: callers this answer may be missing.
+    ``hidden`` counts the callers within ``depth`` that the index has but this answer left out: ``disputed``
+    (a precise indexer did not confirm them, IDX-07; ``include_disputed`` follows them) and
+    ``low_confidence`` (below ``min_confidence``). At most
     ``limit`` changed symbols, callers and tests; ``truncated`` says a cap cut a list or the walk."""
     if bool(symbol_id) == bool(diff):
         raise CodeIthaxError("bad_request", "give exactly one of symbol_id or diff")
@@ -234,7 +239,9 @@ def impact(
         frontier = sorted(changed)
         for level in range(1, depth + 1):
             reached: list[str] = []
-            for callee, e in store.edges_of(frontier, "in", (EdgeKind.CALLS, EdgeKind.READS), min_confidence):
+            for callee, e in store.edges_of(
+                frontier, "in", (EdgeKind.CALLS, EdgeKind.READS), min_confidence, include_disputed
+            ):
                 if e.other_id in via or (e.kind == "reads" and kinds.get(callee) not in _READ):
                     continue
                 if len(affected) >= limit:
@@ -247,6 +254,7 @@ def impact(
                 }  # fmt: skip
                 reached.append(e.other_id)
             frontier = reached
+        hidden = _hidden(store, via, kinds, affected, depth, min_confidence, include_disputed)
         entries = store.entries_of(via)
         flows = [
             {"entry": entry, "via": via[sid], "depth": affected[sid]["depth"] if sid in affected else 0}
@@ -269,10 +277,35 @@ def impact(
         "removed": sorted({sid for _, sid, _ in removed}),
         "affected": sorted(affected.values(), key=lambda a: (a["depth"], a["id"])),
         "unfollowed": unfollowed,
+        "hidden": hidden,
         "flows": flows,
         "tests": tests[:limit],
         "truncated": truncated,
     }
+
+
+def _hidden(
+    store: Store,
+    via: dict[str, str],
+    kinds: dict[str, str],
+    affected: dict[str, dict[str, Any]],
+    depth: int,
+    floor: Confidence,
+    disputed: bool,
+) -> dict[str, int]:
+    """The callers of the walked symbols that the walk left out, by why; one it reached another way is not
+    left out, nor is a caller past ``depth``."""
+    walked = sorted(s for s in via if s not in affected or affected[s]["depth"] < depth)
+    out: dict[str, set[str]] = {"disputed": set(), "low_confidence": set()}
+    for callee, e in store.edges_of(walked, "in", (EdgeKind.CALLS, EdgeKind.READS), Confidence.LOW, True):
+        if e.other_id in via or (e.kind == "reads" and kinds.get(callee) not in _READ):
+            continue
+        if e.disputed and not disputed:
+            out["disputed"].add(e.other_id)
+        elif Confidence[e.confidence.upper()] < floor:
+            out["low_confidence"].add(e.other_id)
+    # A caller known both ways (it calls one symbol for sure enough, another not) counts once.
+    return {"disputed": len(out["disputed"]), "low_confidence": len(out["low_confidence"] - out["disputed"])}
 
 
 def _tests(

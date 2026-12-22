@@ -432,23 +432,27 @@ application, then fix what it finds). IDs such as D1 and C1 are findings in
 `docs/reviews/design-frontend-2026-12.md`. Windows of 900 px or less, 400% zoom and reflow belong to the
 Phase 6 accessibility item, not here.
 
-1. D1: never say "nothing calls it" while disputed callers are hidden. `GET /symbol`, `POST /impact` and
-   `GET /stats/health` count them; Explorer, Reading mode, Impact and Health say the number and offer to
-   show them (VIEW-02, ADPT-03, STATS-07, IDX-07).
+1. Done (this PR): D1, never say "nothing calls it" while disputed callers are hidden. `GET /symbol`,
+   `POST /impact` and `GET /stats/health` count them; Explorer, Reading mode, Impact and Health say the
+   number, and Explorer and Impact offer to show them (VIEW-02, ADPT-03, STATS-07, IDX-07; ADR-44 addendum,
+   ADR-51 addendum 6).
 2. Small clear bugs in one PR: the rail scrolls (D2), base link style (D11), buttons that do not wrap
-   (D12), page titles (D13), Summaries in the rail (D10), the wrong Show as table hint (first half of
+   (D12), page titles (D13), Summaries in the rail and the breadcrumb, without its
+   "Write one above" when no model is set up (D10), the wrong Show as table hint (first half of
    D14), a skip link (D16), the toolbar row (D17), status hints only where they work (D18) (NAV-04, NFR-11).
 3. Room for the content: no empty inspectors (D6), one side pane at a time on narrower windows, Split view
-   side by side (D3), an error's facts shown once (D15) (VIEW-02, TEST-05, TRACE-10).
+   side by side (D3), an error's facts shown once (D15) and its long
+   names kept inside the pane (D25) (VIEW-02, TEST-05, TRACE-10).
 4. The Tests screen: one table that draws only visible rows, foldable files, views apart from filters (D4),
    within the 100 ms of NFR-15 (TEST-05, TEST-06, TEST-07).
 5. Filters, tabs and the open folder in the URL, so Back and reload keep them (D5) (NAV-04).
 6. Shared frontend code: query-key module with a coverage test (C2), one copy of `Segmented`, `plural`,
    language and kind names (C3, D19, D20), helpers out of screen files (C5).
 7. Screens loaded when first opened (C1), and Not found and error pages in the app's own style (D23).
-8. Overview toolbar on one row (D7), one folder filter from the Files pane (D9), Project stats layout (D8),
+8. Overview toolbar on one row (D7), folder filters from the Files pane where there is one (D9),
+   Project stats layout with one folder field (D8),
    the Project level's table and labels (rest of D14) (VIEW-01, STATS-03).
-9. The remaining low findings (D21, D22, D24), and unknown request fields refused (C6).
+9. The remaining low findings (D21, D22, D24, D26), and unknown request fields refused (C6).
 
 C4 (large components) has no task of its own: split each file in the task that changes it.
 
@@ -701,7 +705,7 @@ A plain `[ ]` is not started. A pull request that finishes or advances a task up
 
 - [ ] *In progress.* Accessibility audit (WCAG 2.1 AA) and the list-based graph alternative (table views beside the Overview and Focus graphs). Automated audit and keyboard pass done (#328, `docs/reviews/accessibility-2026-12.md`). 400% zoom and reflow done (`scripts/reflow_check.mjs`). Open: screen reader runs by a person
 
-- [ ] *In progress.* Design and frontend review of the application, and its fixes. Review done (`docs/reviews/design-frontend-2026-12.md`). Open: the nine tasks of the Design and frontend review lane
+- [ ] *In progress.* Design and frontend review of the application, and its fixes. Review done (`docs/reviews/design-frontend-2026-12.md`). Task 1 done. Open: tasks 2 to 9 of the Design and frontend review lane
 
 - [x] Security review of the sandbox, token flow, MCP approval paths and LLM data handling (redaction, what is sent). Done: #301, #303, #306, #308; report in `docs/security/review-2026-12.md`
 

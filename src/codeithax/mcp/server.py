@@ -377,7 +377,9 @@ def build_mcp(backend: Backend, tools: Literal["all", "core"] = "all") -> MCPSer
     @tool(
         description="One symbol: location, signature, docstring, children, callers and callees. callers and "
         "callees hold its incoming and outgoing relations of every kind but contains (calls, reads, "
-        "writes, inherits, overrides, imports, references, tests, covers), each with its kind."
+        "writes, inherits, overrides, imports, references, tests, covers), each with its kind. disputed counts "
+        "the calls left out because a precise indexer checked them and did not confirm them; "
+        "include_disputed lists those too, marked disputed."
     )
     async def get_symbol(*, workspace: str = "", symbol_id: str, include_disputed: bool = False) -> Any:
         return await backend.call(
@@ -682,7 +684,8 @@ def build_mcp(backend: Backend, tools: Literal["all", "core"] = "all") -> MCPSer
     @tool(
         description="Health counts under a folder or file (path_prefix; empty for the whole workspace): import "
         "cycles between files, functions and methods nothing in the project calls or references (special "
-        "methods and main left out; a function only a framework calls is listed too), files that failed to "
+        "methods and main left out; a function only a framework calls is listed too; one that only disputed "
+        "calls reach is in disputed_items, since it is not known to be unused), files that failed to "
         "index or parsed with errors, and notes waiting for review. Each list gives its first `limit` items."
     )
     async def get_project_health(*, workspace: str = "", path_prefix: str = "", limit: int = 20) -> Any:
@@ -762,7 +765,9 @@ def build_mcp(backend: Backend, tools: Literal["all", "core"] = "all") -> MCPSer
         "changed symbol; stale when "
         "measured before the file last changed), static and naming (linked to a changed symbol), reachable "
         "(linked to an affected caller). unindexed lists diff paths the index does not hold. unfollowed counts "
-        "unbound calls named like a changed or affected symbol: callers the answer may be missing."
+        "unbound calls named like a changed or affected symbol: callers the answer may be missing. "
+        "hidden counts callers left out: disputed (a precise indexer did not confirm them; include_disputed "
+        "follows them, with min_confidence low) and low_confidence (below min_confidence)."
     )
     async def impact(
         *,
@@ -772,10 +777,11 @@ def build_mcp(backend: Backend, tools: Literal["all", "core"] = "all") -> MCPSer
         depth: int = 3,
         min_confidence: str = "medium",
         limit: int = 500,
+        include_disputed: bool = False,
     ) -> Any:
         return await backend.call(
             "impact", workspace=workspace, symbol_id=symbol_id, diff=diff, depth=depth,
-            min_confidence=min_confidence, limit=limit,
+            min_confidence=min_confidence, limit=limit, include_disputed=include_disputed,
         )  # fmt: skip
 
     @tool(

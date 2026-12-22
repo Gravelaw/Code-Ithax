@@ -25,6 +25,7 @@ const detail: Detail = {
   callees: [],
   children: [],
   unfollowed: { calls_in: 0, calls_out: 0 },
+  disputed: { calls_in: 0, calls_out: 0 },
 };
 const def = (match: Def["match"], extra: Partial<Def> = {}): Def => ({
   path: "pkg/a.py",
@@ -64,6 +65,13 @@ describe("hoverMarkdown", () => {
     };
     expect(hoverMarkdown(def("definition"), mixed, [])).toBe(
       "**Code-Ithax** function `pkg.m.f'x`\n\n1 caller, 0 callees, no tests.",
+    );
+  });
+
+  it("says how many callers and callees are not confirmed", () => {
+    const doubted = { ...detail, disputed: { calls_in: 9, calls_out: 2 } };
+    expect(hoverMarkdown(def("definition"), doubted, [])).toContain(
+      "0 callers (9 more not confirmed), 0 callees (2 more not confirmed), no tests.",
     );
   });
 

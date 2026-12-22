@@ -1,7 +1,7 @@
 import { Button, Dialog, DialogTrigger, Popover, Toolbar } from "react-aria-components";
 
 export type Confidence = "low" | "medium" | "high";
-/** `disputed`: also show low-confidence calls Jedi checked and could not confirm, which the server
+/** `disputed`: also show low-confidence calls a precise indexer checked and could not confirm, which the server
  * leaves out unless asked (IDX-07). Off by default; turning it on shows more, so it is not a filter. */
 export type Filters = {
   kinds: string[];
@@ -318,7 +318,7 @@ export function FocusFilters({
               />
               <span className="cx-check-label">
                 Show disputed calls
-                <span className="cx-faint cx-check-note">Jedi checked them and could not confirm the target</span>
+                <span className="cx-faint cx-check-note">a closer check could not confirm the target</span>
               </span>
             </label>
           </Dialog>
