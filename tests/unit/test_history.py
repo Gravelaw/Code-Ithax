@@ -410,6 +410,15 @@ def test_both_sources_tell_the_same_story(tmp_path: Path, monkeypatch: pytest.Mo
     git.close()
 
 
+def test_the_git_program_reads_names_in_utf8_whatever_the_log_encoding(tmp_path: Path) -> None:
+    r = Repo(tmp_path)
+    r.repo.config["i18n.logOutputEncoding"] = "latin1"
+    r.commit("Größe für Zoë", {"calc.py": ADD})
+    git = source._GitProgram(tmp_path, "forced")
+    assert [c.message for c in git.line()] == ["Größe für Zoë"]
+    git.close()
+
+
 def test_an_empty_repository_has_no_history(tmp_path: Path) -> None:
     Repo(tmp_path)
     assert _changes(tmp_path) == []

@@ -20,7 +20,7 @@ import { focusManager, QueryClient, QueryClientProvider } from "@tanstack/react-
 import { createMemoryHistory } from "@tanstack/react-router";
 import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { App } from "../../App.tsx";
 import { filter } from "./filterBar.ts";
 import { openTab } from "./inspectorTabs.ts";
@@ -907,8 +907,11 @@ describe("explorer", () => {
     ]);
     await user.selectOptions(within(panel).getByRole("combobox", { name: "Calls deep" }), "1");
     await waitFor(() => expect(within(list).getAllByRole("button")).toHaveLength(1));
+    const toTop = vi.spyOn(window, "scrollTo").mockImplementation(() => {});
+    onTestFinished(() => toTop.mockRestore());
     await user.click(within(list).getByRole("button", { name: /test_total/ }));
     await waitFor(() => expect(history.location.pathname).toBe("/flows"));
+    await waitFor(() => expect(toTop).toHaveBeenCalled()); // another screen: it opens at its top
     expect(new URLSearchParams(history.location.search).get("entry")).toBe("py:tests/test_area.py:test_total");
   });
 

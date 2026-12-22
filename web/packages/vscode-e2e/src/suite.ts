@@ -39,6 +39,23 @@ function at(editor: vscode.TextEditor, name: string): vscode.Position {
   return editor.document.positionAt(offset);
 }
 
+/** Asks the server the extension started, by its discovery file. */
+async function get(path: string): Promise<unknown> {
+  const found = join(process.env.CODEITHAX_E2E_RUNTIME ?? "", "codeithax", "server.json");
+  const { port, token } = JSON.parse(readFileSync(found, "utf8")) as { port: number; token: string };
+  const res = await fetch(`http://127.0.0.1:${port}${path}`, { headers: { Authorization: `Bearer ${token}` } });
+  assert.equal(res.status, 200, `GET ${path}`);
+  return res.json();
+}
+
+/** How many test runs the server has finished for the open folder. */
+async function testRuns(): Promise<number> {
+  const opened = ((await get("/api/v1/ws")) as { id: string; root: string }[]).find((w) => w.root === folder().fsPath);
+  assert.ok(opened);
+  const jobs = (await get(`/api/v1/ws/${opened.id}/jobs`)) as { type: string; state: string }[];
+  return jobs.filter((j) => j.type === "tests.run" && j.state === "done").length;
+}
+
 const checks: [string, () => Promise<void>][] = [
   [
     "starts a server when none runs, and connects to it",
@@ -48,12 +65,6 @@ const checks: [string, () => Promise<void>][] = [
       const found = join(runtime, "codeithax", "server.json");
       await eventually(async () => assert.ok(existsSync(found)));
       // The server answers with the token it wrote, and has the folder open: the extension opened it.
-      const { port, token } = JSON.parse(readFileSync(found, "utf8")) as { port: number; token: string };
-      const get = async (path: string) => {
-        const res = await fetch(`http://127.0.0.1:${port}${path}`, { headers: { Authorization: `Bearer ${token}` } });
-        assert.equal(res.status, 200, `GET ${path}`);
-        return res.json();
-      };
       assert.match(String(((await get("/api/v1/hello")) as { api_version: unknown }).api_version), /^1\./);
       await eventually(async () => {
         const roots = ((await get("/api/v1/ws")) as { root: string }[]).map((w) => w.root);
@@ -91,6 +102,17 @@ const checks: [string, () => Promise<void>][] = [
         const shown = await lenses();
         assert.ok(shown.includes("1 test"), `lenses above total after the run: ${JSON.stringify(shown)}`);
       }, 120_000);
+    },
+  ],
+  [
+    "runs the tests of the symbol at the cursor (Run tests for symbol)",
+    async () => {
+      const editor = await openA();
+      const where = at(editor, "total");
+      editor.selection = new vscode.Selection(where, where);
+      const ran = await testRuns();
+      await vscode.commands.executeCommand("codeithax.runTests"); // returns once the run has ended
+      assert.equal(await testRuns(), ran + 1, "one more test run on the server");
     },
   ],
   [

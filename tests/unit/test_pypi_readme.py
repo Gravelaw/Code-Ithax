@@ -64,6 +64,32 @@ def test_code_is_left_alone_and_angle_bracket_targets_are_unwrapped() -> None:
     assert readme.relative_links(out) == []
 
 
+def test_images_inside_links_html_tags_and_reference_images_are_rewritten() -> None:
+    text = (
+        "[![shot](docs/media/a.png)](docs/a.md) and [![b](https://x.org/b.svg)](LICENSE 'the licence')\n"
+        '<a href="docs/b.md"><img alt="b" src="docs/media/b.png" width="400"></a>\n'
+        "![one][Pic A] ![pic  b][] ![pic c] [words][page]\n\n"
+        "[pic a]: docs/media/1.png\n[Pic B]: docs/media/2.png\n[pic c]: docs/media/3.png\n[page]: docs/c.md\n"
+    )
+    page, raw = f"{REPO}/blob/v1.0.0", f"{RAW}/v1.0.0"
+    assert readme.for_pypi(text, "1.0.0") == (
+        f"[![shot]({raw}/docs/media/a.png)]({page}/docs/a.md) and "
+        f"[![b](https://x.org/b.svg)]({page}/LICENSE 'the licence')\n"
+        f'<a href="{page}/docs/b.md"><img alt="b" src="{raw}/docs/media/b.png" width="400"></a>\n'
+        "![one][Pic A] ![pic  b][] ![pic c] [words][page]\n\n"
+        f"[pic a]: {raw}/docs/media/1.png\n[Pic B]: {raw}/docs/media/2.png\n"
+        f"[pic c]: {raw}/docs/media/3.png\n[page]: {page}/docs/c.md\n"
+    )
+    assert len(readme.relative_links(text)) == 9
+    assert readme.relative_links(readme.for_pypi(text, "1.0.0")) == []
+
+
+def test_a_footnote_is_not_a_link_definition() -> None:
+    text = "Fast[^1].\n\n[^1]: Measured on a laptop.\n"
+    assert readme.relative_links(text) == []
+    assert readme.for_pypi(text, "1.0.0") == text
+
+
 def test_the_build_hook_gives_the_wheel_the_rewritten_readme() -> None:
     # What hatchling writes to METADATA: hatch_build.py runs scripts/pypi_readme.py over the README.
     root = Path(__file__).resolve().parents[2]

@@ -9,13 +9,22 @@ relative link.
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 
 REPO = "https://github.com/Gravelaw/Code-Ithax"
 RAW = "https://raw.githubusercontent.com/Gravelaw/Code-Ithax"
 
-# [text](target) and ![alt](target), and reference definitions `[name]: target`.
-_INLINE = re.compile(r"(?P<bang>!?)\[(?P<text>[^\]]*)\]\((?P<target>[^)\s]+)(?P<title>\s+\"[^\"]*\")?\)")
-_REFDEF = re.compile(r"^(?P<lead> {0,3}\[[^\]]+\]:\s*)(?P<target><[^>\n]*>|\S+)", re.MULTILINE)
+# ![alt](target), then [text](target) whose text may hold such an image (a badge that is a link).
+_TARGET = r"(?P<target><[^>\n]*>|[^)\s]+)(?P<title>\s+(?:\"[^\"]*\"|'[^']*'))?\)"
+_IMAGE = re.compile(r"(?P<lead>!\[[^\]]*\]\()" + _TARGET)
+_LINK = re.compile(r"(?P<lead>(?<!!)\[(?:!\[[^\]]*\](?:\([^)]*\)|\[[^\]]*\])?|[^\[\]])*\]\()" + _TARGET)
+# Reference definitions `[name]: target`; `[^1]: text` is a footnote, not one.
+_REFDEF = re.compile(r"^(?P<lead> {0,3}\[(?P<name>(?!\^)[^\]]+)\]:\s*)(?P<target><[^>\n]*>|\S+)", re.MULTILINE)
+# ![alt][name], ![name][] and ![name]: images that name a definition.
+_IMAGE_REF = re.compile(r"!\[(?P<alt>[^\]]*)\](?!\()(?:\[(?P<name>[^\]]*)\])?")
+# <img src="target"> and <a href="target">, which PyPI keeps.
+_HTML_IMAGE = re.compile(r"(?P<lead><img\b[^>]*?\ssrc\s*=\s*(?P<q>[\"']))(?P<target>[^\"']+)", re.IGNORECASE)
+_HTML_LINK = re.compile(r"(?P<lead><a\b[^>]*?\shref\s*=\s*(?P<q>[\"']))(?P<target>[^\"']+)", re.IGNORECASE)
 # Fenced blocks and inline code spans: examples, never rewritten or reported.
 _CODE = re.compile(r"(^ {0,3}(?:```|~~~).*?^ {0,3}(?:```|~~~)[^\n]*$|`[^`\n]+`)", re.MULTILINE | re.DOTALL)
 _ABSOLUTE = re.compile(r"^(?:[a-zA-Z][a-zA-Z0-9+.-]*:|#|//)")  # a scheme (https:, mailto:), an anchor, //host
@@ -34,13 +43,39 @@ def _unbracket(target: str) -> str:
     return target[1:-1] if target.startswith("<") and target.endswith(">") else target
 
 
+def _label(name: str) -> str:
+    """A reference name as Markdown compares them: case and runs of spaces do not matter."""
+    return " ".join(name.split()).casefold()
+
+
+def _rewrite(markdown: str, change: Callable[[str, bool], str]) -> str:
+    """``markdown`` with ``change(target, is_image)`` in place of each target outside code."""
+    parts = _prose(markdown)
+    images = {_label(m["name"] or m["alt"]) for text in parts[::2] for m in _IMAGE_REF.finditer(text)}
+
+    def swap(m: re.Match[str], image: bool) -> str:
+        rest = m.string[m.end("target") : m.end()]
+        return m["lead"] + change(_unbracket(m["target"]), image) + rest
+
+    for i in range(0, len(parts), 2):
+        text = parts[i]
+        for pattern, image in ((_IMAGE, True), (_LINK, False), (_HTML_IMAGE, True), (_HTML_LINK, False)):
+            text = pattern.sub(lambda m, image=image: swap(m, image), text)  # type: ignore[misc]
+        parts[i] = _REFDEF.sub(lambda m: swap(m, _label(m["name"]) in images), text)
+    return "".join(parts)
+
+
 def relative_links(markdown: str) -> list[str]:
     """The link and image targets in ``markdown``, outside code, that only work inside the repository."""
     found: list[str] = []
-    for text in _prose(markdown)[::2]:
-        found += [m["target"] for m in _INLINE.finditer(text)]
-        found += [_unbracket(m["target"]) for m in _REFDEF.finditer(text)]
-    return [t for t in found if is_relative(t)]
+
+    def keep(target: str, _image: bool) -> str:
+        if is_relative(target):
+            found.append(target)
+        return target
+
+    _rewrite(markdown, keep)
+    return found
 
 
 def for_pypi(markdown: str, version: str) -> str:
@@ -49,19 +84,9 @@ def for_pypi(markdown: str, version: str) -> str:
     ref = f"v{version}"
 
     def absolute(target: str, image: bool) -> str:
-        target = _unbracket(target)
         if not is_relative(target):
             return target
         path = target.removeprefix("./").lstrip("/")
         return f"{RAW}/{ref}/{path}" if image else f"{REPO}/blob/{ref}/{path}"
 
-    def inline(m: re.Match[str]) -> str:
-        target = absolute(m["target"], image=m["bang"] == "!")
-        return f"{m['bang']}[{m['text']}]({target}{m['title'] or ''})"
-
-    def rewrite(text: str) -> str:
-        text = _INLINE.sub(inline, text)
-        return _REFDEF.sub(lambda m: m["lead"] + absolute(m["target"], image=False), text)
-
-    parts = _prose(markdown)
-    return "".join(rewrite(part) if i % 2 == 0 else part for i, part in enumerate(parts))
+    return _rewrite(markdown, absolute)
