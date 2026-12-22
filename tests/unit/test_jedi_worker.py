@@ -72,7 +72,7 @@ def test_a_worker_that_cannot_start_leaves_the_check_to_the_server(
     monkeypatch.setattr(jedi_worker, "command", lambda: [missing, "-m", "codeithax.precise.jedi_worker"])
     worker = JediProcess(root)
     try:
-        found, checked, elsewhere = worker.resolve("m.py", CODE, SITES)
+        found, checked, _ = worker.resolve("m.py", CODE, SITES)
         assert [(t.path, t.name) for t in found] == [("lib.py", "helper")] and checked == {1}
         assert worker._proc is None and worker._local is not None
     finally:

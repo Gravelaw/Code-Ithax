@@ -3255,7 +3255,7 @@ helper in `benchmarks/` with any other name. Ruled out: reading `asv.conf.json` 
   placed after the standard library and before the first `site-packages`; the workspace folder stays last.
   The roots only say where Jedi reads source: the guards on compiled modules and trust are unchanged. On
   Code-Ithax's own repository, confirmed calls went from 3,002 to 7,715 and disputed ones from 1,357 to
-  393. `INDEX_SCHEMA_VERSION` is 43 (44 since the check in several orders), so existing indexes are built and
+  393. `INDEX_SCHEMA_VERSION` is 43 (46 since the check in several orders), so existing indexes are built and
   checked again. Asking twice adds a second check of those files only: 107 s against 105 s here.
 
 ## ADR-82 Explore: a question in plain words is answered by a small ranked walk, within a token budget
@@ -3289,8 +3289,8 @@ helper in `benchmarks/` with any other name. Ruled out: reading `asv.conf.json` 
   is cached; `known` names symbols whose code the reader already has. Code of a file that changed since it
   was indexed is marked, and left out when the symbol is no longer at its lines.
 - Measured (`scripts/bench_explore.py`; the expected symbols were picked by reading the code): on ten
-  questions about this repository, used to tune it, 65% of the 23 expected symbols were in answers of
-  about 1,900 tokens. On eight questions about httpx 0.27.2, which it was not tuned on, 81% of 16. Symbol
+  questions about this repository, used to tune it, 74% of the 23 expected symbols were in answers of
+  about 1,900 tokens. On eight questions about httpx 0.27.2, which it was not tuned on, 75% of 16. Symbol
   search found none of either. On the 5,300-file, 106,000-line benchmark project an answer takes 0.12 to
   0.18 s.
 - Consequences: token counts are an estimate (3.5 characters a token), as no tokenizer is shipped. English
@@ -3298,3 +3298,36 @@ helper in `benchmarks/` with any other name. Ruled out: reading `asv.conf.json` 
   `set_cookie_header`); `missing` names words that matched nothing. A word list and weights are tuned by
   the question sets, so a change to them must show both. Ruled out: embeddings (a model download, or code
   leaving the machine), and an LLM rewriting the question (an agent already does that).
+
+## ADR-83 Concepts are drafted from names and docstrings, and only a person's decisions are stored
+
+- Status: accepted (2026-12-22, Graph lane). Adds NAV-06; amends ADR-82, step 1.
+- Problem: a project has words of its own (job, anchor, workspace). A new reader does not know them, and a
+  question that uses another word for the same thing misses the code. The index has functions and classes,
+  but nothing that says which things the project is about.
+- Decision: a concept is a word, or two words that go together, with a meaning, other words for it and the
+  code whose names carry it.
+  1. Drafts are computed on request and never stored, so they follow the code. A word counts when at least
+     three functions or classes in two files have it; words of any code (get, value, handler) do not. It
+     ranks by how many symbols and files have it, and higher when a file, a folder or a type has exactly
+     that name. A pair replaces its words when they nearly always occur together. Tests, generated files and
+     stubs are left out. At most 60 are listed.
+  2. The drafted meaning is the first sentence of the docstring of the word's home: the type of that name,
+     else the file, else the function. The home is shown with it, so a wrong draft can be traced.
+  3. A person approves a word (with the drafted meaning or their own, and other words for it), hides it, or
+     adds one the code does not have. Only these decisions are kept, in `concepts` (state.db version 20), by
+     the stems of the word, so they outlast an index rebuild.
+  4. `explore` uses approved concepts only. A question that has the word, or another word for it, also looks
+     for the rest of its words at nine tenths of the weight, and the answer starts with what the word means.
+  5. Agents read concepts (MCP `concepts`), drafts marked as drafts. No tool lets an agent approve one.
+- The Python adapter now reads the docstrings of modules and classes; it read only those of functions, so
+  neither search nor a meaning could use them. `INDEX_SCHEMA_VERSION` is 45. This alone moved `explore` on
+  its question sets: 65% to 74% of 23 symbols on this repository, 81% to 75% of 16 on httpx (one symbol
+  lost, as more text matches). What approved concepts add to `explore` is not measured: that needs a
+  glossary written by someone who does not know the expected answers.
+- Links between concepts are the calls and base classes between their code, counted when one is opened. They
+  are not stored and carry no name of their own.
+- Consequences: a name that lies gives a wrong draft; the person sees its home and can correct it. English
+  stems only. Two things with one name are one concept. Decisions stay on this computer, as bookmarks do; a
+  shared glossary would need files in the repository, as notes have (ADR-46). Ruled out: an LLM that writes
+  meanings unasked, and an ontology language (OWL, RDF), which adds a second model beside the index.

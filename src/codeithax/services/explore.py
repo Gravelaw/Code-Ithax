@@ -56,6 +56,7 @@ _WHOLE = {"embed"}  # its "ed" is no ending
 _TOKEN = re.compile(r"[A-Za-z_][A-Za-z0-9_]*|\d+")
 
 Read = Callable[[str, int, int], "list[str] | None"]  # path, start, end -> its lines, None when unreadable
+_Also = dict[str, list[str]]  # a word of the question -> words of the same concept
 Changed = Callable[[str], bool]  # path -> whether the file changed since it was indexed
 
 
@@ -173,7 +174,28 @@ class _Hit:
     score: float = 0.0
 
 
-def _match(store: Store, terms: Sequence[str], tests: bool) -> tuple[dict[str, _Hit], list[str]]:
+def _mentioned(question: str, concepts: Sequence[dict[str, Any]]) -> tuple[list[dict[str, Any]], _Also]:
+    """The approved concepts (ADR-83) a question names, by their term or another word for it, and for each
+    of its words the ones that mean the same in this project. Words that no question is searched for count
+    here ("unit of work", "I/O path"), but one alone names nothing: "how does it work"."""
+    asked = {stem(w) for w in words(question).split()}
+    common = {stem(w) for w in _STOP}
+    found: list[dict[str, Any]] = []
+    also: _Also = {}
+    for c in concepts:
+        names = [[stem(w) for w in words(t).split()] for t in (c["term"], *c["aliases"])]
+        for name in names:
+            if asked.issuperset(name) and (len(name) > 1 or not common.issuperset(name)):
+                if c not in found:
+                    found.append(c)
+                for t in name:
+                    also.setdefault(t, []).extend(
+                        w for n in names for w in n if n != name and w not in common and len(w) > 1
+                    )
+    return found, also
+
+
+def _match(store: Store, terms: Sequence[str], tests: bool, also: _Also) -> tuple[dict[str, _Hit], list[str]]:
     """Every symbol that carries a word of the question, or sits in a file about it, scored by how many of
     the words it covers. A word only its class or file has counts for it too, for less."""
     hits: dict[str, _Hit] = {}
@@ -181,7 +203,8 @@ def _match(store: Store, terms: Sequence[str], tests: bool) -> tuple[dict[str, _
     missing = []
     for t in terms:
         seen = False
-        for word, weight in ((t, 1.0), *((a, 0.5) for a in _alike(t))):
+        same = dict.fromkeys(_alike(t), 0.5) | dict.fromkeys(also.get(t, ()), 0.9)  # what a person said counts more
+        for word, weight in ((t, 1.0), *same.items()):
             wanted = forms(word)
             for sym, rank, side in store.match_word(*wanted, PER_WORD, side_first=tests):
                 hit = hits.setdefault(sym.id, _Hit(sym, side and not tests))
@@ -190,7 +213,7 @@ def _match(store: Store, terms: Sequence[str], tests: bool) -> tuple[dict[str, _
                     about = files.setdefault(sym.path, {})
                     about[t] = max(about.get(t, 0.0), rank * weight * 0.6)
                 seen = True
-            paths, total = store.paths_with(word, PER_WORD)
+            paths, total = store.paths_with(wanted[0], PER_WORD)
             paths = [p for p in paths if any(_is(w, wanted) for w in words(p).split())]
             rare = math.log(1 + total / max(1, len(paths))) / math.log(2 + total)
             for p in paths:
@@ -275,8 +298,8 @@ def _reading_order(ids: list[str], links: list[dict[str, Any]]) -> list[str]:
     return out
 
 
-def _doc(sym: SymbolRow, cap: int = 160) -> str:
-    first = " ".join((sym.docstring or "").strip().split("\n\n")[0].split())
+def first_sentence(docstring: str | None, cap: int = 160) -> str:
+    first = " ".join((docstring or "").strip().split("\n\n")[0].split())
     end = re.search(r"[.!?](?=\s|$)", first)
     first = first[: end.end()] if end else first
     return first if len(first) <= cap else first[: cap - 1].rstrip() + "…"
@@ -318,6 +341,7 @@ def explore(
     budget: int = DEFAULT_BUDGET,
     expand: Sequence[str] = (),
     known: Sequence[str] = (),
+    concepts: Sequence[dict[str, Any]] = (),
 ) -> dict[str, Any]:
     """The reading path for ``question``, and ``expand``'s symbols whole, in about ``budget`` tokens."""
     if not question.strip() and not expand:
@@ -333,7 +357,8 @@ def explore(
     if lost := [i for i in expand if i not in asked]:
         raise CodeIthaxError("not_found", f"no symbol {lost[0]}")
 
-    hits, missing = _match(store, terms, tests)
+    glossary, also = _mentioned(question, concepts)
+    hits, missing = _match(store, terms, tests, also)
     top = max((h.score for h in hits.values()), default=1.0) or 1.0
     for sid, sym in asked.items():  # asked for by name: always first
         hits.setdefault(sid, _Hit(sym)).score = 2 * top
@@ -372,7 +397,7 @@ def explore(
         main = [i for i, h in chosen.items() if not h.side]
         order = _reading_order(main, links) + _reading_order([i for i in chosen if i not in main], links)
         steps = [_step(n, chosen[i], i in read_already, stale[chosen[i].sym.path]) for n, i in enumerate(order, 1)]
-        fixed = tokens(_text(steps, links, more, missing, asked)) if steps else 0
+        fixed = tokens(_text(steps, links, more, missing, asked, glossary)) if steps else 0
         if fixed <= budget * FIXED:
             break
         if more:
@@ -384,11 +409,12 @@ def explore(
         else:
             break
     _write(chosen, {s["id"]: s for s in steps}, read, terms, budget - fixed, budget, asked, old)
-    text = _text(steps, links, more, missing, asked)
+    text = _text(steps, links, more, missing, asked, glossary)
     return {
         "question": question,
         "words": terms,
         "missing": missing,
+        "concepts": [{"term": c["term"], "meaning": c["meaning"]} for c in glossary],
         "budget": budget,
         "tokens": tokens(text),
         "steps": steps,
@@ -402,7 +428,8 @@ def _step(n: int, h: _Hit, known: bool, stale: bool) -> dict[str, Any]:
     return {
         "step": n, "id": h.sym.id, "name": h.sym.name, "qualname": h.sym.qualname, "kind": h.sym.kind,
         "path": h.sym.path, "lang": h.sym.lang, "start_line": h.sym.start_line, "end_line": h.sym.end_line,
-        "signature": _signature(h.sym), "doc": _doc(h.sym), "matched": sorted(h.text), "via": h.via or None,
+        "signature": _signature(h.sym), "doc": first_sentence(h.sym.docstring),
+        "matched": sorted(h.text), "via": h.via or None,
         "known": known, "stale": stale, "detail": "line", "code": None, "inside": None, "cut": None,
     }  # fmt: skip
 
@@ -434,7 +461,7 @@ def _write(
         part = lines is None
         if part and sid in asked:  # more than is read at a time: its start then
             lines = read(sym.path, sym.start_line, min(sym.end_line, sym.start_line + 500))
-        if not lines or (step["stale"] and not any(sym.name in line for line in lines[:5])):
+        if lines is None or (step["stale"] and not _still_there(sym, lines)):
             continue  # gone, or the file moved on since it was indexed: these are some other symbol's lines
         lines = [s.rstrip() for s in lines]
         whole = "\n".join(_without(lines, sym.start_line, had))
@@ -488,6 +515,17 @@ def _without(lines: list[str], start: int, had: Collection[int]) -> list[str]:
     return out
 
 
+def _still_there(sym: SymbolRow, lines: list[str]) -> bool:
+    """Whether a changed file still has the symbol at its lines: its name is in the first ones, or where the
+    decorators end. A module is its whole file."""
+    if sym.kind == "module":
+        return True
+    if any(sym.name in line for line in lines[:5]):
+        return True
+    named = re.compile(rf"\b(def|class)\s+{re.escape(sym.name)}\b")
+    return bool(lines) and lines[0].lstrip().startswith("@") and any(named.search(line) for line in lines[5:60])
+
+
 def _holds(outer: dict[str, Any], inner: dict[str, Any]) -> bool:
     return bool(outer["start_line"] <= inner["start_line"] and inner["end_line"] <= outer["end_line"])
 
@@ -512,13 +550,13 @@ def _start(lines: list[str], start: int, have: dict[int, dict[str, Any]], cap: i
 
 def _text(
     steps: list[dict[str, Any]], links: list[dict[str, Any]], more: list[_Hit], missing: list[str],
-    asked: Collection[str],
+    asked: Collection[str], glossary: list[dict[str, Any]],
 ) -> str:  # fmt: skip
     """The answer as text for an agent. An ID is ``<lang>:<path>:<name>[#overload]`` (core/ids.py): each
     file's part is written once, as the heading of its steps, and the rest starts the step; links use step
     numbers."""
     number = {s["id"]: s["step"] for s in steps}
-    out = []
+    out = [f"{c['term']}: {first_sentence(c['meaning'])}" for c in glossary if c["meaning"]]
     if not steps:
         out.append("Nothing in the index matches. Try other words, or a name from the code.")
     heading = ""

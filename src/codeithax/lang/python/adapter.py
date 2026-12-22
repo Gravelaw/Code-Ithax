@@ -274,6 +274,15 @@ def _is_target(node: Node) -> bool:
     )
 
 
+def _docstring(body: Node | None) -> str | None:
+    """The string a module, class or function starts with (comments before it do not count)."""
+    first = next((n for n in body.named_children if n.type != "comment"), None) if body is not None else None
+    if first is None or first.type != "expression_statement" or not first.named_child_count:
+        return None
+    text = first.named_children[0]
+    return _text(text).lstrip("rRuU").strip("\"' \n") if text.type == "string" else None
+
+
 class _Extractor:
     def __init__(self, path: str, src: bytes) -> None:
         self.path = path
@@ -311,6 +320,7 @@ class _Extractor:
                 kind=SymbolKind.MODULE,
                 start_line=1,
                 end_line=root.end_point[0] + 1,
+                docstring=_docstring(root),
             )
         )
         self._scan_block(root, parent_q=None, class_q=None, owner_q=module_q)
@@ -358,15 +368,6 @@ class _Extractor:
         ret = node.child_by_field_name("return_type")
         sig = f"{name}{params}" + (f" -> {_text(ret)}" if ret is not None else "")
         body = node.child_by_field_name("body")
-        doc = None
-        if body is not None and body.named_child_count:
-            first = body.named_children[0]
-            if (
-                first.type == "expression_statement"
-                and first.named_child_count
-                and first.named_children[0].type == "string"
-            ):
-                doc = _text(first.named_children[0]).strip("\"' \n")
         kind = SymbolKind.METHOD if class_q else SymbolKind.FUNCTION
         is_test = name.startswith("test") and (class_q is None or (class_q.split(".")[-1].startswith("Test")))
         self.facts.definitions.append(
@@ -380,7 +381,7 @@ class _Extractor:
                 end_col=outer.end_point[1],
                 parent_qualname=parent_q or "<module>",
                 signature=sig,
-                docstring=doc,
+                docstring=_docstring(body),
                 body_hash=_body_hash(node),
                 is_test=is_test,
             )
@@ -441,6 +442,7 @@ class _Extractor:
                 end_line=outer.end_point[0] + 1,
                 parent_qualname=parent_q or "<module>",
                 signature=f"class {name}{_text(bases)}",
+                docstring=_docstring(node.child_by_field_name("body")),
                 body_hash=_body_hash(node),
                 is_test=name.startswith("Test"),
             )

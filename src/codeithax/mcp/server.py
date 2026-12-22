@@ -159,6 +159,8 @@ class RemoteBackend:
         "agent_run_tests": ("POST", "/api/v1/ws/{workspace}/tests/agent-run"),
         "agent_add_note": ("POST", "/api/v1/ws/{workspace}/notes/agent-add"),
         "agent_run_block": ("POST", "/api/v1/ws/{workspace}/blocks/agent-run"),
+        "list_concepts": ("GET", "/api/v1/ws/{workspace}/concepts"),
+        "get_concept": ("GET", "/api/v1/ws/{workspace}/concept"),
         "explore": ("GET", "/api/v1/ws/{workspace}/explore"),
         "summary_context": ("GET", "/api/v1/ws/{workspace}/summaries/context"),
         "agent_save_summary": ("POST", "/api/v1/ws/{workspace}/summaries/agent-save"),
@@ -246,6 +248,21 @@ class RemoteBackend:
         return r.json()
 
 
+def concept_line(c: dict[str, Any]) -> str:
+    also = f" (also: {', '.join(c['aliases'])})" if c["aliases"] else ""
+    return f"{c['term']}{also}{' [draft]' if c['status'] == 'draft' else ''}: {c['meaning'] or 'no meaning yet'}"
+
+
+def concept_text(c: dict[str, Any]) -> str:
+    """One concept as text: its line, the code by symbol ID, and the concepts it works with."""
+    out = [concept_line(c), f"\nCode ({c['symbols']} symbols in {c['files']} files):"]
+    out += [f"{s['id']} {s['kind']}{'  # ' + s['doc'] if s['doc'] else ''}" for s in c["code"]]
+    if c["related"]:
+        links = (f"{r['term']} (uses {r['uses']}, used by {r['used_by']})" for r in c["related"])
+        out.append("\nWorks with: " + ", ".join(links))
+    return "\n".join(out)
+
+
 def build_mcp(backend: Backend) -> MCPServer:
     mcp = MCPServer(name="code-ithax", version=__version__, instructions=INSTRUCTIONS)
 
@@ -273,6 +290,17 @@ def build_mcp(backend: Backend) -> MCPServer:
             "explore", workspace=workspace, question=question, budget=budget, expand=expand, known=known
         )
         return str(got["text"])
+
+    @mcp.tool(
+        description="The project's own words: what each means here and where its code is. With no term, the "
+        "list, one line each: meanings the user approved first, then drafts taken from docstrings (marked "
+        "draft; treat them as a hint). With a term, its code by symbol ID and the concepts it works with."
+    )
+    async def concepts(*, workspace: str = "", term: str = "", query: str = "") -> str:
+        if term:
+            return concept_text(await backend.call("get_concept", workspace=workspace, term=term))
+        got = await backend.call("list_concepts", workspace=workspace, query=query)
+        return "\n".join(concept_line(c) for c in got["items"]) or "No concepts: index the workspace first."
 
     @mcp.tool(
         description="Find functions, classes, methods and variables by name or words in their docstring. "

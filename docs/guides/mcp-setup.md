@@ -104,6 +104,9 @@ order, in about 2,000 tokens (set `budget` for more or less). The agent then rea
 `expand`, and names the code it already has in `known`, so that code is not sent twice. The other tools
 are for exact follow-ups: every caller of one function, the tests to run for a change.
 
+`concepts` lists the project's own words and what they mean, and leads from a word to its code. Words marked
+draft come from docstrings; the ones you approved come first, and `explore` uses them.
+
 ## Good first questions
 
 - "Use code-ithax explore: how does a request get from the route to the database?"
