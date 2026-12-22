@@ -918,7 +918,7 @@ class Services:
         level it was first reached at; ``truncated`` is set when ``limit`` nodes cut the walk short.
         ``unfollowed`` counts the calls the index could not follow that may belong here (calls by name
         to the nodes, or calls the nodes make; ``Store.unfollowed_calls``). ``disputed`` counts the disputed
-        calls left out at the nodes the walk went through; 0 with ``include_disputed``."""
+        calls left out at the nodes the walk went through; 0 once they are followed."""
         self._check_id(symbol_id)
         if direction not in {"in", "out"}:
             raise CodeIthaxError("bad_request", "direction must be 'in' or 'out'")
@@ -966,7 +966,8 @@ class Services:
                         )
                 frontier = reached
             calls_in, calls_out = store.unfollowed_calls(list(nodes))
-            disputed = 0 if include_disputed else sum(store.disputed_calls(walked, direction).values())
+            shown = include_disputed and floor <= Confidence.LOW  # each one is low confidence
+            disputed = 0 if shown else sum(store.disputed_calls(walked, direction).values())
         return {
             "root": root.id,
             "direction": direction,

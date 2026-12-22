@@ -885,6 +885,9 @@ def test_reads_can_include_disputed_edges(tmp_path: Path, services: Services) ->
     assert [(e["src"], e["disputed"]) for e in tree["edges"]] == [(GO, True)] and tree["disputed"] == 0
     short = services.call_hierarchy(wid, ENGINE_START, "in")
     assert short["edges"] == [] and short["disputed"] == 1
+    # They are low confidence, so a higher floor leaves them out even when they are asked for.
+    sure = services.call_hierarchy(wid, ENGINE_START, "in", min_confidence="medium", include_disputed=True)
+    assert sure["edges"] == [] and sure["disputed"] == 1
     assert services.call_hierarchy(wid, GO, "out")["disputed"] == 1
     focus = services.focus_graph(wid, ENGINE_START, hops=1, include_disputed=True)
     assert [(e["src"], e["disputed"]) for e in focus["edges"] if e["kind"] == "calls"] == [(GO, True)]

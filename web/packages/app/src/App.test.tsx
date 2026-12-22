@@ -14,10 +14,12 @@ type Routes = Record<string, [number, unknown]>;
 /** Every URL the app asked for in the current test. */
 const asked: URL[] = [];
 
-function renderApp(routes: Routes, path = "/") {
+/** `held`: paths whose answer waits for its promise. */
+function renderApp(routes: Routes, path = "/", held: Record<string, Promise<void>> = {}) {
   asked.length = 0;
   const fetch = (async (req: Request) => {
     asked.push(new URL(req.url));
+    await held[new URL(req.url).pathname];
     const [status, body] = routes[new URL(req.url).pathname] ?? [404, { status: 404 }];
     return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
   }) as unknown as typeof globalThis.fetch;
@@ -434,8 +436,15 @@ describe("shell chrome", () => {
   });
 
   it("asks for no workspace's notes before the workspaces are known", async () => {
-    renderApp(CHROME, "/overview");
+    let answer = () => {};
+    renderApp(CHROME, "/overview", {
+      "/api/v1/ws": new Promise((resolve) => {
+        answer = resolve;
+      }),
+    });
     await screen.findByRole("heading", { level: 1, name: "Overview" });
+    expect(asked.filter((u) => u.pathname.endsWith("/notes"))).toEqual([]);
+    answer();
     await waitFor(() => expect(asked.some((u) => u.pathname === "/api/v1/ws/w1/notes")).toBe(true));
     expect(asked.filter((u) => u.pathname === "/api/v1/ws//notes")).toEqual([]);
   });

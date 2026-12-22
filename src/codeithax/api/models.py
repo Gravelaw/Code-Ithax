@@ -1081,7 +1081,7 @@ class CallHierarchyOut(BaseModel):
     edges: list[CallEdgeOut]
     truncated: bool
     unfollowed: int  # calls the index could not follow that may belong to this walk
-    disputed: int = 0  # disputed calls left out of this walk (IDX-07); 0 with include_disputed
+    disputed: int = 0  # disputed calls left out of this walk (IDX-07); 0 once they are followed
 
 
 class FocusNodeOut(BaseModel):
