@@ -3360,8 +3360,9 @@ helper in `benchmarks/` with any other name. Ruled out: reading `asv.conf.json` 
   Tool definitions: 9,300 for all 49, 2,700 for the core 15 (10,900 before, for 48).
 - Consequences: an answer reads less well to a person, who has the app. A client that parsed the JSON must
   read tables and take a missing field as null. Token counts are the estimate of ADR-82. One long text (a
-  file, a diff) is not cut, as it is what was asked for and has its own limits; the lists beside it then
-  still get a quarter of the cap, so such an answer can be longer. Ruled out: compression that
+  diff) is not cut, as it is what was asked for and has its own limits; the lists beside it then still get
+  a quarter of the cap, so such an answer can be longer. The lines of a file are a list, so they are cut
+  and read on with `more`. Ruled out: compression that
   drops facts it guesses to be unimportant, and a new text format, which models know less well than JSON.
 
 ## ADR-85 Named views are files in the project

@@ -187,6 +187,20 @@ def test_other_words_widen_the_search_for_a_term_that_no_name_has(services: Serv
         services.forget_concept(shop, term)
 
 
+def test_a_sign_between_words_is_no_part_of_them(services: Services, shop: str) -> None:
+    assert said("Parcel#send, parcel+carrier and C++ (or C#)") == [
+        "parcel",
+        "send",
+        "carrier",
+        "and",
+        "c++",
+        "or",
+        "c#",
+    ]
+    services.put_concept(shop, "parcel", meaning="A box.")
+    assert [c["term"] for c in services.explore(shop, "how does Parcel#send work")["concepts"]] == ["parcel"]
+
+
 def test_marks_are_part_of_a_word_and_an_accent_has_one_form(services: Services, shop: str) -> None:
     assert said("हिन्दी") == ["हिन्दी"] and said("cafe\u0301") == said("caf\u00e9") == ["caf\u00e9"]
     for term in ("हिन्दी", "हिन्दू"):

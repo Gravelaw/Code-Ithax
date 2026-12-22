@@ -93,7 +93,8 @@ def _rows(rows: list[Any], path: str, columns: list[str] | None) -> list[_List]:
     for i, row in enumerate(rows):
         cells = zip(columns, row, strict=True) if columns else [("", row)]
         for name, cell in cells:
-            if isinstance(cell, dict) or (isinstance(cell, list) and name):  # a list in a list is one row
+            # A short list in a list is one row (a pair, a point) and stays whole.
+            if isinstance(cell, dict) or (isinstance(cell, list) and (name or len(cell) > COLUMNS)):
                 inner += _lists(cell, f"{path}[{i}].{name}" if name else f"{path}[{i}]")
     if len(rows) < 2:
         return inner

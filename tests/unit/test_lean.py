@@ -136,6 +136,27 @@ def test_a_result_with_its_own_columns_is_cut_at_whole_rows() -> None:
         assert body["rows"] + everything(answers, text)["rows"] == table
 
 
+def test_long_lists_in_a_list_and_the_lines_of_a_file_are_cut() -> None:
+    answers = Answers()
+
+    def rest(cut: dict[str, Any]) -> list[Any]:
+        got, handle = [], cut["more"]
+        while handle:
+            part = json.loads(answers.more(handle) or "")
+            got += part["items"]
+            handle = part.get("more")
+        return got
+
+    text = answers.write({"value": {"json": [list(range(9000)), [1, 2]]}})
+    body = json.loads(text)
+    assert tokens(text) <= CAP and [c["list"] for c in body["cut"]] == ["value.json[0]"]
+    assert body["value"]["json"][0] + rest(body["cut"][0]) == list(range(9000)) and body["value"]["json"][1] == [1, 2]
+    lines = [f"line {i} of the file" for i in range(3000)]
+    text = answers.write({"path": "a.py", "start_line": 1, "end_line": 3000, "lines": lines})
+    body = json.loads(text)
+    assert tokens(text) <= CAP and body["lines"] + rest(body["cut"][0]) == lines
+
+
 def test_lists_beside_a_long_text_are_not_stripped() -> None:
     long = "x = 1\n" * 4000
     small = Answers().write({"source": long, "callers": rows(30), "tags": ["a", "b"]})
