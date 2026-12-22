@@ -18,6 +18,7 @@ from codeithax.history import source, walker
 from codeithax.history.source import HistoryError, open_source
 from codeithax.history.walker import walk
 from codeithax.index.indexer import default_adapters
+from codeithax.mcp.lean import unpack
 from codeithax.runner.jobs import JobContext
 from codeithax.services import history
 from codeithax.services.core import Services
@@ -218,7 +219,7 @@ async def _tool(mcp: Any, wid: str, name: str, args: dict[str, object]) -> dict[
     res = await mcp.call_tool(name, {"workspace": wid, **args})
     assert not getattr(res, "isError", False), res
     sc = getattr(res, "structuredContent", None)
-    out = sc.get("result", sc) if sc else json.loads(res.content[0].text)
+    out = sc.get("result", sc) if sc else unpack(json.loads(res.content[0].text))
     assert isinstance(out, dict)
     return out
 

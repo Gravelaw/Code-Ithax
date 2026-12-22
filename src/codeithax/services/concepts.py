@@ -20,7 +20,7 @@ from typing import Any
 
 from codeithax.core.errors import CodeIthaxError
 from codeithax.core.models import Confidence, EdgeKind
-from codeithax.services.explore import first_sentence, stem
+from codeithax.services.explore import first_sentence, said, stem, word_key
 from codeithax.services.workspaces import Workspace
 from codeithax.store.repo import Store, now, words
 
@@ -68,17 +68,13 @@ class _Word:
 
 def term_key(term: str) -> str:
     """A term as it is compared: its words' stems, so "Jobs" and "job" are one."""
-    return " ".join(_key(w) for w in words(term).split())
-
-
-def _key(word: str) -> str:
-    return stem(word + "s" if word.endswith("ie") else word)  # cookie, as cookies
+    return " ".join(word_key(w) for w in said(term))
 
 
 def _terms(name: str) -> Iterable[tuple[str, str]]:
     """The words of a name and its pairs of neighbours, as (key, as written)."""
     parts = [w for w in words(name).split() if w.isalpha()]
-    keys = [_key(w) for w in parts]
+    keys = [word_key(w) for w in parts]
     fine = [len(w) > 2 and k not in _COMMON for w, k in zip(parts, keys, strict=True)]
     for i, ok in enumerate(fine):
         if ok:
@@ -134,13 +130,34 @@ def _best(every: dict[str, _Word], limit: int) -> dict[str, _Word]:
     return dict(sorted(found.items(), key=lambda kv: (-_score(kv[1]), kv[0]))[:limit])
 
 
+def _decided(store: Store) -> dict[str, dict[str, Any]]:
+    """The user's decisions by the key their term has now. ``key`` in one is the key it is stored under, which
+    is another one when the rule for keys has changed since."""
+    rows = store.concepts()
+    out = {c["key"]: c for c in rows if c["key"] == term_key(c["term"])}
+    for c in rows:
+        out.setdefault(term_key(c["term"]), c)
+    return out
+
+
+def _settle(store: Store) -> dict[str, dict[str, Any]]:
+    """``_decided``, with each decision stored under its key of now, so that saving one replaces no other."""
+    decided = _decided(store)
+    moved = {key: c for key, c in decided.items() if c["key"] != key}
+    stay = {c["key"] for c in store.concepts()} - {c["key"] for c in moved.values()}
+    moved = {key: c for key, c in moved.items() if key not in stay}
+    if moved:
+        store.move_concepts({c["key"]: key for key, c in moved.items()})
+    return decided | {key: {**c, "key": key} for key, c in moved.items()}
+
+
 def _entries(store: Store, asked: str = "") -> tuple[dict[str, dict[str, Any]], dict[str, _Word]]:
     """Every concept by key: the user's decisions over the drafts, best drafts first, and the word ``asked``
     also when it is too rare for a draft. And the words behind."""
-    found, decided = _collect(store), {c["key"]: c for c in store.concepts()}
+    found, decided = _collect(store), _decided(store)
     drafts = _best(found, DRAFTS)
     keys = list(dict.fromkeys([*drafts, *decided, *([asked] if asked in found else [])]))
-    homes = {s.id: s for s in store.symbols_by_id([found[k].home[3] for k in keys if k in found and found[k].symbols])}
+    homes = {s.id: s for s in store.symbols_by_id([found[k].home[3] for k in keys if k in found and found[k].home[3]])}
     out = {}
     for key in keys:
         w, mine = found.get(key, _Word()), decided.get(key)
@@ -222,19 +239,29 @@ def _short(value: str, name: str, cap: int) -> str:
 
 
 def put(
-    ws: Workspace, term: str, status: str = "approved", meaning: str | None = None, aliases: Collection[str] = ()
+    ws: Workspace,
+    term: str,
+    status: str = "approved",
+    meaning: str | None = None,
+    aliases: Collection[str] | None = None,
 ) -> dict[str, Any]:
-    """Keep the user's decision on a word: approve it with this meaning (None: the drafted one) and these
-    other words for it, or hide it. A word the code does not have can be added too."""
+    """Keep the user's decision on a word: approve it with this meaning and these other
+    words for it, or hide it. None keeps what was written before, or else the drafted meaning. A word the code
+    does not have can be added too."""
     if status not in STATUSES:
         raise CodeIthaxError("bad_request", f"status must be one of {', '.join(STATUSES)}")
     shown, key = _short(term, "a term", MAX_TERM), term_key(term)
     if not key:
         raise CodeIthaxError("bad_request", "a term needs a word")
+    before = _settle(ws.store).get(key)
+    if aliases is None:
+        aliases = before["aliases"] if before else []
     if len(aliases) > MAX_ALIASES:
         raise CodeIthaxError("bad_request", f"at most {MAX_ALIASES} other words")
     other = list(dict.fromkeys(a for a in (_short(a, "another word", MAX_TERM) for a in aliases) if term_key(a)))
-    if meaning is None:
+    if meaning is None and before:
+        meaning = before["meaning"]
+    elif meaning is None:
         drafted = _entries(ws.store, key)[0].get(key)
         meaning = drafted["drafted_meaning"] if drafted else ""
     ws.store.save_concept(
@@ -252,5 +279,6 @@ def put(
 
 def forget(ws: Workspace, term: str) -> None:
     """Drop the user's decision: a word of the code is a draft again, an added one is gone."""
+    _settle(ws.store)
     if not ws.store.delete_concept(term_key(term)):
         raise CodeIthaxError("not_found", f"nothing was decided about {term}")

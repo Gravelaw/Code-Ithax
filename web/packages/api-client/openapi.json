@@ -1168,11 +1168,17 @@
       "ConceptIn": {
         "properties": {
           "aliases": {
-            "default": [],
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "meaning": {
             "anyOf": [

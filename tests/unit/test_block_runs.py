@@ -13,6 +13,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 
 from codeithax.core.errors import CodeIthaxError
 from codeithax.core.trust import set_trusted
+from codeithax.mcp.lean import unpack
 from codeithax.services.core import Services
 from codeithax.services.workspaces import trust_command
 from conftest import make_venv
@@ -546,7 +547,7 @@ async def test_agent_block_runs_are_off_until_the_folder_allows_them(project: Pa
     async def run(**args: object) -> dict[str, Any]:
         res = await mcp.call_tool("run_block", {"workspace": wid, **args})
         sc = getattr(res, "structuredContent", None)
-        out = sc.get("result", sc) if sc else json.loads(res.content[0].text)
+        out = sc.get("result", sc) if sc else unpack(json.loads(res.content[0].text))
         assert isinstance(out, dict), res
         return out
 

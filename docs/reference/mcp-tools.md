@@ -418,6 +418,14 @@ The project's structure as a dependency graph: folders (level 'folder') or files
 | `limit` |  |  |
 | `include_disputed` |  |  |
 
+## `more`
+
+The next part of a list that was cut: `handle` is the `more` value of its `cut` entry.
+
+| Parameter | Required | Description |
+|---|---|---|
+| `handle` | yes |  |
+
 ## `query_graph`
 
 One read-only SQL SELECT over the index's views, for questions the other tools do not answer (e.g. functions with the most callers). Views: v_symbols(id, kind, name, qualname, parent_id, path, lang, start_line, end_line, signature, is_test); v_edges(src, dst, kind, confidence, resolver, state (active\|disputed), site_count); v_files(path, lang, subproject, size, loc_code, loc_comment, loc_blank, is_test_file, is_generated, state); v_entry_points(id, kind (main\|cli\|route\|test), framework, detail, declared_path, declared_line). Recursive CTEs and common functions work; tables, PRAGMA and writes are refused. At most limit rows (1,000) and 2 seconds; truncated says more rows were left.

@@ -13,6 +13,7 @@ from test_history import ADD, SUB, Repo
 
 from codeithax.core.errors import CodeIthaxError
 from codeithax.history import source
+from codeithax.mcp.lean import unpack
 from codeithax.services import history
 from codeithax.services.core import Services
 
@@ -119,7 +120,7 @@ async def test_hotspots_over_rest_and_mcp(tmp_path: Path, services: Services) ->
     res = await build_mcp(remote).call_tool("hotspots", {"workspace": wid, "path_prefix": "calc", "commits": 10})
     assert not getattr(res, "isError", False), res
     sc = getattr(res, "structuredContent", None)
-    out = sc.get("result", sc) if sc else json.loads(res.content[0].text)
+    out = sc.get("result", sc) if sc else unpack(json.loads(res.content[0].text))
     assert [(i["symbol_id"], i["changes"], i["score"]) for i in out["items"]] == [("py:calc.py:add", 2, 6)]
     bad = await remote.client.get(f"/api/v1/ws/{wid}/history/hotspots", params={"commits": 0})
     assert bad.status_code == 400
