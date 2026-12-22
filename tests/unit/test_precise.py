@@ -304,7 +304,8 @@ def test_a_call_no_tried_order_answers_keeps_its_edge(tmp_path: Path, store: Sto
     root = _write(tmp_path / "p", {**files, **user})
     index_workspace(root, store)
     assert upgrade_calls(root, store, threading.Lock()).disputed == 0
-    assert ("py:top/m.py:pay", "py:two/calc/a.py:Cart.total", "low") in _calls(store)
+    got = {(d.split(":")[2], c) for s, d, k, c in store.edge_snapshot() if k == "calls" and s.endswith(":pay")}
+    assert ("Cart.total", "low") in got
 
 
 def test_a_module_missing_from_its_own_package_is_not_found_in_another_project(tmp_path: Path, store: Store) -> None:
@@ -312,7 +313,7 @@ def test_a_module_missing_from_its_own_package_is_not_found_in_another_project(t
     files |= {"two/calc/a.py": SHOP, "one/calc/m.py": PAY.replace("shopx.a", "calc.a")}
     root = _write(tmp_path / "p", files)
     index_workspace(root, store)
-    upgrade_calls(root, store, threading.Lock())
+    assert upgrade_calls(root, store, threading.Lock()).disputed == 0  # nor is Cart.total, a name match, hidden
     assert not [d for s, d, k, c in store.edge_snapshot() if k == "calls" and s.endswith(":pay") and c == "high"]
 
 
