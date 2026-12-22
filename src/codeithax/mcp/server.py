@@ -806,7 +806,8 @@ def build_mcp(backend: Backend) -> MCPServer:
     @mcp.tool(
         description="What the working folder changed against HEAD, per symbol: added, modified, renamed, moved "
         "or deleted functions, methods and classes, with lines added and removed, under path_prefix; "
-        "elsewhere lists changed files where none of those changed (a constant, an import, module code). Reads git "
+        "elsewhere lists changed files where none of those changed (a constant, an import, module code), "
+        "unread those that could not be parsed. Reads git "
         "and the files only."
     )
     async def uncommitted_changes(*, workspace: str = "", path_prefix: str = "", limit: int = 1000) -> Any:

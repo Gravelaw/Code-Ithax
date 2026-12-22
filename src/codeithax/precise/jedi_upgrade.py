@@ -34,6 +34,7 @@ import threading
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from typing import NamedTuple
 
 import jedi
 import jedi.inference.compiled as jedi_compiled
@@ -227,6 +228,14 @@ def _called_names(root: Node, sites: list[CallSite]) -> dict[int, tuple[int, int
 _INSTALLED = {"site-packages", "dist-packages"}
 
 
+class Answers(NamedTuple):
+    """What Jedi says about the sites of one file."""
+
+    found: list[Target]
+    checked: set[int]  # the sites it looked at: one it could not place, or that made it give up, is not among them
+    elsewhere: set[int]  # those it found, but outside the project or as something no edge goes to (a variable called)
+
+
 class JediResolver:
     def __init__(self, root: Path) -> None:
         self.root = root.resolve()
@@ -251,12 +260,9 @@ class JediResolver:
             )
         return project
 
-    def resolve(
-        self, path: str, data: bytes, sites: list[CallSite], roots: Sequence[str] = ()
-    ) -> tuple[list[Target], set[int]]:
+    def resolve(self, path: str, data: bytes, sites: list[CallSite], roots: Sequence[str] = ()) -> Answers:
         """Targets for the calls and reads in one file whose definitions are in the project; those into
-        the standard library, installed packages or nowhere are left out. Also the ref ids Jedi answered
-        for at all: a site it could not place, or that made it give up, is not among them. ``roots``: the
+        the standard library, installed packages or nowhere have none (``Answers``). ``roots``: the
         folders the workspace's own modules are imported from (``SourceRoots``)."""
         global _workspace
         with _JEDI:
@@ -266,9 +272,7 @@ class JediResolver:
             finally:
                 _workspace = None
 
-    def _resolve(
-        self, path: str, data: bytes, sites: list[CallSite], roots: tuple[str, ...]
-    ) -> tuple[list[Target], set[int]]:
+    def _resolve(self, path: str, data: bytes, sites: list[CallSite], roots: tuple[str, ...]) -> Answers:
         code = data.decode("utf-8", "replace")
         try:
             script = jedi.Script(
@@ -276,10 +280,11 @@ class JediResolver:
             )
         except Exception:
             log.warning("jedi could not read %s", path, exc_info=True)
-            return [], set()
+            return Answers([], set(), set())
         lines = data.split(b"\n")  # the file's own bytes, so tree-sitter's byte columns line up
         out: list[Target] = []
         checked: set[int] = set()
+        elsewhere: set[int] = set()
         spots = _called_names(_PARSER.parse(data).root_node, sites)
         for site in sites:
             if site.ref_id not in spots:
@@ -299,7 +304,10 @@ class JediResolver:
                 if rel is not None and n.line is not None and n.type in kinds:
                     out.append(Target(site.ref_id, rel, n.line, n.name))
                     break
-        return out, checked
+            else:
+                if names:
+                    elsewhere.add(site.ref_id)
+        return Answers(out, checked, elsewhere)
 
     def _relative(self, module_path: Path | None) -> str | None:
         if module_path is None:

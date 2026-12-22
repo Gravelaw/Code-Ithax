@@ -455,7 +455,7 @@ software developer). Each level was walked through the browser app on Code-Ithax
 come first, then what stops a reader, then what is missing. The design and frontend review, and the
 graph lane (concepts, guided exploring), keep their own lists.
 
-1. This PR: three wrong answers. Calls between files of a `src/` or nested project were never confirmed by
+1. Done (#354; its review minors in the next PR): three wrong answers. Calls between files of a `src/` or nested project were never confirmed by
    Jedi, or were hidden as disputed (IDX-07); Impact ignored code that reads a changed constant or is handed
    a function by name (ADPT-03); Changes said nothing was uncommitted after an edit outside every function
    (HIST-02).

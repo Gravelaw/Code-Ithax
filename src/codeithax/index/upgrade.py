@@ -16,7 +16,7 @@ from codeithax.core.logging import get_logger
 from codeithax.core.models import Confidence, EdgeKind, Resolver
 from codeithax.index.resolver import SourceRoots
 from codeithax.precise import lsp
-from codeithax.precise.jedi_upgrade import CallSite
+from codeithax.precise.jedi_upgrade import Answers, CallSite, Target
 from codeithax.precise.jedi_worker import JediProcess
 from codeithax.precise.scip_index import Definitions, ScipError, Site, read_index, resolve
 from codeithax.precise.scip_run import INDEXERS, ScipRun
@@ -69,6 +69,61 @@ def upgrade_calls(
     return report
 
 
+MAX_ORDERS = 12  # of a file's import roots; answers more roots could decide are left open
+
+
+def _check_file(
+    resolver: JediProcess, roots: SourceRoots, path: str, data: bytes, calls: list[CallSite]
+) -> tuple[list[Target], set[int]] | None:
+    """The answers for a file that hold whichever order its import roots are in (``SourceRoots``), and the
+    refs looked at. A site whose answers differ is in neither, so its edges keep their state."""
+    answer = resolver.resolve(path, data, calls, roots.of(path))
+    if answer is None:
+        return None
+    met = roots.met(path)
+    names = met.union(*(roots.shared(t.path) for t in answer.found))
+    if not names:
+        return answer.found, answer.checked
+    checked = set(answer.checked)
+    # Site -> file -> the target there ("": it was found, but where no edge goes, as in a library). With no
+    # doubtful import, only an answer under a shared name is in doubt.
+    got: dict[int, dict[str, Target | None]] = {}
+
+    def keep(more: Answers) -> None:
+        for t in more.found:
+            got.setdefault(t.ref_id, {}).setdefault(t.path, t)
+        for ref in more.elsewhere:
+            got.setdefault(ref, {})[""] = None
+
+    keep(answer)
+    asked = {c.ref_id for c in calls if met or any(roots.shared(p) for p in got.get(c.ref_id, ()))}
+    orders = roots.orders(path, names)
+    for i, order in enumerate(orders[1:MAX_ORDERS]):
+        # After the second order, only a site with one answer so far can still change.
+        ask = [c for c in calls if c.ref_id in asked and (i == 0 or len(got.get(c.ref_id, ())) == 1)]
+        again = resolver.resolve(path, data, ask, order) if ask else Answers([], set(), set())
+        if again is None:
+            return None
+        keep(again)
+        if i == 0:
+            checked = (checked - asked) | (checked & again.checked)
+    if len(orders) > 2:
+        checked -= asked - got.keys()  # another order might have found it
+    out: list[Target] = []
+    for ref, answers in got.items():
+        stands: str | None = next(iter(answers))
+        if ref in asked:
+            stands = roots.settle(path, answers)
+            if stands and len(orders) > MAX_ORDERS and not roots.clear(path, stands):
+                stands = None
+        if stands is None:
+            checked.discard(ref)
+        elif (target := answers[stands]) is not None:
+            out.append(target)
+            checked.add(ref)
+    return out, checked
+
+
 def _check_files(
     root: Path,
     store: Store,
@@ -79,7 +134,9 @@ def _check_files(
     progress: Callable[[float, str], None] | None,
     cancelled: Callable[[], bool] | None,
 ) -> None:
-    roots = SourceRoots(python_files(store, None))  # of the whole workspace, whatever files are checked
+    roots = SourceRoots(
+        python_files(store, None), store.imported_modules()
+    )  # of the whole workspace, whatever files are checked
     for i, path in enumerate(files):
         if cancelled and cancelled():
             report.cancelled = True
@@ -96,7 +153,7 @@ def _check_files(
         if hashlib.blake2b(data, digest_size=16).digest() != content_hash:
             continue  # changed since it was indexed; the next index pass asks again
         calls = [CallSite(r, line, col, name, kind == EdgeKind.READS) for r, line, col, name, kind in refs]
-        answer = resolver.resolve(path, data, calls, roots.of(path))
+        answer = _check_file(resolver, roots, path, data, calls)
         if answer is None:  # not checked: its edges keep their state
             if resolver.refused:
                 report.refused = True

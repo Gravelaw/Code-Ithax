@@ -28,7 +28,7 @@ from pathlib import Path
 from typing import IO, Any
 
 from codeithax.core.logging import get_logger
-from codeithax.precise.jedi_upgrade import CallSite, JediResolver, Target, helper_env, safe_for
+from codeithax.precise.jedi_upgrade import Answers, CallSite, JediResolver, Target, helper_env, safe_for
 
 log = get_logger("precise")
 
@@ -70,9 +70,7 @@ class JediProcess:
         """The worker refused this untrusted workspace: trusting it is the way to check its calls."""
         return self._refused
 
-    def resolve(
-        self, path: str, data: bytes, sites: list[CallSite], roots: Sequence[str] = ()
-    ) -> tuple[list[Target], set[int]] | None:
+    def resolve(self, path: str, data: bytes, sites: list[CallSite], roots: Sequence[str] = ()) -> Answers | None:
         with self._lock:
             if self._local is not None:
                 return self._local.resolve(path, data, sites, roots)
@@ -94,9 +92,7 @@ class JediProcess:
             self._local = JediResolver(self.root)
             return self._local.resolve(path, data, sites, roots)
 
-    def _ask(
-        self, path: str, data: bytes, sites: list[CallSite], roots: Sequence[str]
-    ) -> tuple[list[Target], set[int]] | None:
+    def _ask(self, path: str, data: bytes, sites: list[CallSite], roots: Sequence[str]) -> Answers | None:
         request = {
             "root": str(self.root),
             "trusted": self.trusted,
@@ -135,7 +131,8 @@ class JediProcess:
         if answer.get("refused"):
             self._refused = True
             log.warning("jedi: not checked: %s", answer["refused"])
-        return [Target(*t) for t in answer["targets"]], set(answer["checked"])
+        found = [Target(*t) for t in answer["targets"]]
+        return Answers(found, set(answer["checked"]), set(answer["elsewhere"]))
 
     def _stop(self) -> None:
         proc, self._proc = self._proc, None
@@ -173,7 +170,7 @@ def serve(requests: IO[str], answers: IO[str], kept: _Kept | None = None) -> Non
     for line in requests:
         req: dict[str, Any] = json.loads(line)
         root = str(req["root"])
-        out: dict[str, Any] = {"targets": [], "checked": []}
+        out: dict[str, Any] = {"targets": [], "checked": [], "elsewhere": []}
         if not req.get("trusted") and not safe_for(Path(root)):
             # This worker's import path overlaps the workspace (an editable install made while the server ran):
             # Jedi could load compiled modules from it, which needs trust (ADR-18).
@@ -181,10 +178,12 @@ def serve(requests: IO[str], answers: IO[str], kept: _Kept | None = None) -> Non
         else:
             resolver = resolvers.get(root) or resolvers.setdefault(root, JediResolver(Path(root)))
             sites = [CallSite(int(r), int(n), int(c), str(name), bool(read)) for r, n, c, name, read in req["sites"]]
-            found, checked = resolver.resolve(
-                str(req["path"]), base64.b64decode(req["data"]), sites, req.get("roots", ())
-            )
-            out = {"targets": [[t.ref_id, t.path, t.line, t.name] for t in found], "checked": sorted(checked)}
+            got = resolver.resolve(str(req["path"]), base64.b64decode(req["data"]), sites, req.get("roots", ()))
+            out = {
+                "targets": [[t.ref_id, t.path, t.line, t.name] for t in got.found],
+                "checked": sorted(got.checked),
+                "elsewhere": sorted(got.elsewhere),
+            }
         out["logs"] = []
         if kept is not None:
             out["logs"], kept.lines = kept.lines, []
