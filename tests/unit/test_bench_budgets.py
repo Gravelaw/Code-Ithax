@@ -137,3 +137,16 @@ def test_every_generated_file_is_dated_back(tmp_path: Path) -> None:
     files = [f for f in tmp_path.rglob("*") if f.is_file()]
     assert {f.suffix for f in files} == {".h", ".cpp", ".py"}
     assert all(f.stat().st_mtime_ns < time.time_ns() - 50_000_000_000 for f in files)  # none is racy
+
+
+def test_a_real_project_is_measured_on_a_copy(
+    py_small: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("CODEITHAX_HOME", str(py_small.parent / "home"))
+    before = {f: f.read_bytes() for f in py_small.rglob("*") if f.is_file()}
+    assert bench.main(["--check", "--real", str(py_small)]) == 0  # under 100,000 lines: not judged
+    assert "files=" in capsys.readouterr().out
+    assert {f: f.read_bytes() for f in py_small.rglob("*") if f.is_file()} == before
+    monkeypatch.setattr(bench, "bench_real", lambda f: FAST | {"one_saved": 2.0})
+    assert bench.main(["--check", "--real", str(py_small)]) == 1
+    assert f"over budget: {py_small.name}: one_saved=2.000 > 1.0" in capsys.readouterr().err

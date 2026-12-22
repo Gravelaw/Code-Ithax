@@ -59,6 +59,13 @@ unmodified as a library).
 Blocked: GPL and AGPL without an exception, SSPL, PolyForm Noncommercial and other
 non-commercial licenses. CI runs `scripts/check_licenses.py` on every pull request.
 
+Addendum (2026-12-22), what the policy covers: the packages Code-Ithax runs on or ships, which is what
+the script reads (the runtime closure of `codeithax`, and the production dependencies of `web/`).
+Development and build tools are not shipped and are outside it, whatever they depend on: `@vscode/vsce`
+brings `@vscode/vsce-sign` (Microsoft's own licence), Artistic-2.0 and BlueOak-1.0.0 packages. Nothing
+of such a tool may end up in the wheel, the sdist, the `.vsix` or the web bundle; a tool whose output
+contains its own code needs an allowed licence or a named exception.
+
 ## ADR-18 Trusted workspaces and the threat model
 
 Opening a folder runs nothing from it. A new workspace is untrusted: only structural indexing

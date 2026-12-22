@@ -345,6 +345,7 @@ class _GitProgram:
                 "--first-parent",
                 "--topo-order",
                 "--no-color",
+                "--encoding=UTF-8",  # whatever i18n.logOutputEncoding says
                 "-z",
                 "--format=%H%x1f%P%x1f%ct%x1f%an%x1f%B",
                 "HEAD",
