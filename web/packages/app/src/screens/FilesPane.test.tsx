@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory } from "@tanstack/react-router";
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it, onTestFinished } from "vitest";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { App } from "../App.tsx";
 
 const sym = (id: string, name: string, kind: string) => ({
@@ -426,6 +426,44 @@ describe("the Files pane on other screens", () => {
     await user.click(screen.getByRole("button", { name: "All folders" }));
     expect(await within(list).findByText("Route needs auth")).toBeTruthy();
     expect(screen.queryByText("In app/core")).toBeNull();
+    // Nothing is filtered any more, so no row stays picked.
+    expect(row(tree, "core/").getAttribute("aria-selected")).not.toBe("true");
+  });
+
+  it("keeps a folder or file row picked on its own screen only", async () => {
+    const user = userEvent.setup();
+    const { history } = setup("/overview");
+    const files = () => screen.findByRole("treegrid", { name: "Files" });
+    await user.click(await screen.findByRole("button", { name: "app/core 1 file · 3 symbols" }));
+    await waitFor(async () => expect(selectedRow(await files())).toBe("▸core/"));
+    const go = async (to: string, title: string) => {
+      history.push(to);
+      await screen.findByRole("heading", { name: title, level: 1 });
+      return files();
+    };
+    // Tests has no use for a folder row: the Overview's is not picked there, nor is one clicked there.
+    let tree = await go("/tests", "Tests");
+    expect(selectedRow(tree)).toBeNull();
+    await user.click(within(tree).getByText("core/"));
+    expect(selectedRow(tree)).toBeNull();
+    // The Explorer shows no summary of the Overview's pick; its own comes back with it.
+    tree = await go("/explorer", "Explorer");
+    expect(screen.queryByRole("region", { name: /^Folder / })).toBeNull();
+    await user.click(within(tree).getByText("core/"));
+    expect(await screen.findByRole("region", { name: "Folder app/core" })).toBeTruthy();
+    // Flows' folder filter goes with the screen, and so does its row; a folder typed over it unpicks it.
+    tree = await go("/flows", "Flows");
+    expect(selectedRow(tree)).toBeNull();
+    await user.click(within(tree).getByText("core/"));
+    expect(selectedRow(tree)).toMatch(/core\/$/);
+    const field = screen.getByRole("textbox", { name: "Folder or file" });
+    await user.clear(field);
+    await user.type(field, "app/api{Enter}");
+    expect(selectedRow(tree)).toBeNull();
+    await user.click(within(tree).getByText("core/"));
+    await go("/explorer", "Explorer");
+    expect(await screen.findByRole("region", { name: "Folder app/core" })).toBeTruthy();
+    expect(selectedRow(await go("/flows", "Flows"))).toBeNull();
   });
 
   it("on Errors, Files opens to the symbol the error was raised in", async () => {
@@ -452,6 +490,43 @@ describe("the Files pane on other screens", () => {
     await waitFor(() => expect(scrolled).toEqual([AREA]));
     await new Promise((r) => setTimeout(r, 50));
     expect(scrolled).toEqual([AREA]);
+  });
+
+  it("with the panes stacked, scrolls the Files list alone, and a picked row's inspector into view", async () => {
+    const user = userEvent.setup();
+    const scrolled: (string | null)[] = [];
+    Element.prototype.scrollIntoView = function (this: Element) {
+      scrolled.push(this.getAttribute("aria-label") ?? this.getAttribute("data-key"));
+    };
+    const wide = window.matchMedia;
+    window.matchMedia = ((q: string) => ({ matches: q === "(max-width: 900px)" })) as typeof window.matchMedia;
+    const box = vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+      if (this.classList.contains("cx-side-body")) return { top: 40, bottom: 140 } as DOMRect;
+      const top = this.getAttribute("data-key") === AREA ? 340 : 60;
+      return { top, bottom: top + 30 } as DOMRect;
+    });
+    const toTop = vi.spyOn(window, "scrollTo").mockImplementation(() => {});
+    onTestFinished(() => {
+      delete (Element.prototype as Partial<Element>).scrollIntoView;
+      window.matchMedia = wide;
+      box.mockRestore();
+      toTop.mockRestore();
+    });
+    const { history } = setup("/bookmarks", { marks: true });
+    const list = await screen.findByRole("list", { name: "Bookmarks" });
+    await user.click(await within(list).findByText("Shape.area"));
+    await waitFor(() => expect(scrolled).toEqual(["Inspector"]));
+    await waitFor(() => expect(document.querySelector(".cx-side-body")?.scrollTop).toBe(230));
+    expect(scrolled).toEqual(["Inspector"]);
+    // The router does not take the page back to its top after the pick.
+    await waitFor(() => expect(history.location.search).toContain("mark=b1"));
+    toTop.mockClear();
+    await user.click(within(list).getByText("get"));
+    await waitFor(() => expect(scrolled).toEqual(["Inspector", "Inspector"]));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(toTop).not.toHaveBeenCalled();
+    // get's file row is in view already: the list stays where it is.
+    expect(document.querySelector(".cx-side-body")?.scrollTop).toBe(230);
   });
 
   it("on Flows, Enter on a step opens it on the Explorer", async () => {

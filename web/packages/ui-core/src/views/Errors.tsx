@@ -314,7 +314,7 @@ export function ErrorsScreen() {
   const ws = workspace?.id ?? "";
   const navigate = useNavigate();
   const selected = route.useSearch().error;
-  const select = (error?: string) => navigate({ to: "/errors", search: error ? { error } : {} });
+  const select = (error?: string) => navigate({ to: "/errors", resetScroll: false, search: error ? { error } : {} });
   const [draft, setDraft] = useState("");
   // The draft and the selection belong to the workspace they were made in.
   const [draftOf, setDraftOf] = useState(ws);
@@ -336,7 +336,7 @@ export function ErrorsScreen() {
   }
   // biome-ignore lint/correctness/useExhaustiveDependencies: only a workspace change drops the selection
   useEffect(() => {
-    if (leftBehind && selected === leftBehind) void navigate({ to: "/errors", search: {} });
+    if (leftBehind && selected === leftBehind) void navigate({ to: "/errors", resetScroll: false, search: {} });
   }, [leftBehind]);
   // The workspace the last Trace was sent to: its failure is not shown in another one.
   const [tracedIn, setTracedIn] = useState(ws);
@@ -385,6 +385,7 @@ export function ErrorsScreen() {
   const side = useFilesSide(ws, { selected: raised });
   return (
     <Panes
+      picked={shown}
       title="Errors"
       side={side}
       meta={list.data ? `${total} ${total === 1 ? "error" : "errors"}` : undefined}

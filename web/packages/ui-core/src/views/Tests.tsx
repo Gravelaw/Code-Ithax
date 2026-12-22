@@ -412,7 +412,7 @@ export function TestsScreen() {
   const [name, setName] = useState("");
   const navigate = useNavigate();
   const selected = route.useSearch().test;
-  const setSelected = (test: string) => navigate({ to: "/tests", search: { test } });
+  const setSelected = (test: string) => navigate({ to: "/tests", resetScroll: false, search: { test } });
   const tests = useQuery({
     queryKey: ["tests", ws],
     enabled: Boolean(ws),
@@ -450,6 +450,7 @@ export function TestsScreen() {
   const side = useFilesSide(ws, { selected });
   return (
     <Panes
+      picked={selected}
       title="Tests"
       side={side}
       meta={

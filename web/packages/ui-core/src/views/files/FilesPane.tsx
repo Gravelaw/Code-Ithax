@@ -1,11 +1,12 @@
 import { useQuery } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
+import { useMatch, useNavigate } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useSyncExternalStore } from "react";
 import { must, useApi } from "../../api.tsx";
 import type { FileItem } from "../../model.ts";
 import { FileTree } from "../explorer/FileTree.tsx";
 import type { Filters } from "../explorer/FocusFilters.tsx";
 import { pathOf } from "../notes/marks.tsx";
+import { isStacked } from "../Panes.tsx";
 
 /** All indexed files, page by page (the API caps a page at 500). */
 export function useFiles(ws: string | undefined) {
@@ -32,13 +33,20 @@ export type Place = { path: string; folder: boolean };
 /** What the Files pane points at: a folder or file row, or a symbol's row inside its file. */
 export type Target = Place | { symbol: string };
 
-/** `symbol` is a symbol being revealed: its class opens once its file's outline is in, then it is done. */
-type State = { ws: string; expanded: Set<string>; place?: Place; symbol?: string; scrollTo?: string };
-const EMPTY: State = { ws: "", expanded: new Set() };
+/** `symbol` is a symbol being revealed: its class opens once its file's outline is in, then it is done.
+ * `places` is each screen's own picked folder or file row, by its route. */
+type State = {
+  ws: string;
+  expanded: Set<string>;
+  places: Record<string, Place | undefined>;
+  symbol?: string;
+  scrollTo?: string;
+};
+const EMPTY: State = { ws: "", expanded: new Set(), places: {} };
 
-/** The Files pane's open rows and picked row, shared by every screen that shows the pane, so moving from
- * Overview to Explorer keeps the tree as it was. Per workspace: another one starts closed. */
-let state: State = { ws: "", expanded: new Set() };
+/** The Files pane's open rows, shared by every screen that shows the pane, so moving from Overview to
+ * Explorer keeps the tree as it was. Per workspace: another one starts closed. */
+let state: State = EMPTY;
 const listeners = new Set<() => void>();
 function set(next: Partial<State>) {
   state = { ...state, ...next };
@@ -52,18 +60,25 @@ const subscribe = (l: () => void) => {
 export function useFilesState(ws: string) {
   // Another workspace has other folders: its tree starts closed, with nothing picked.
   useEffect(() => {
-    if (ws && state.ws !== ws)
-      set({ ws, expanded: new Set(), place: undefined, symbol: undefined, scrollTo: undefined });
+    if (ws && state.ws !== ws) set({ ws, expanded: new Set(), places: {}, symbol: undefined, scrollTo: undefined });
   }, [ws]);
   return useSyncExternalStore(subscribe, () => (state.ws === ws ? state : EMPTY));
 }
 /** Closes every row, as a new page does (for tests). */
 export const resetFilesPane = () =>
-  set({ ws: "", expanded: new Set(), place: undefined, symbol: undefined, scrollTo: undefined });
+  set({ ws: "", expanded: new Set(), places: {}, symbol: undefined, scrollTo: undefined });
 /** Opens the class of the method being revealed and ends the reveal, so the person can fold it again. */
 const openClass = (id: string) => set({ expanded: new Set([...state.expanded, id]), symbol: undefined });
 export const setExpanded = (expanded: Set<string>) => set({ expanded });
-export const setPlace = (place: Place | undefined) => set({ place, symbol: undefined });
+const setPlace = (screen: string, place: Place | undefined) =>
+  set({ places: { ...state.places, [screen]: place }, symbol: undefined });
+/** The route the screen was drawn for. Not the location: that is the next screen's while this one closes. */
+const useScreen = (): string => String(useMatch({ strict: false }).fullPath);
+/** Unpicks this screen's folder or file row, for a screen whose filter was cleared or typed over. */
+export function useClearPlace() {
+  const screen = useScreen();
+  return () => setPlace(screen, undefined);
+}
 
 /** The rows to open so a folder, file or symbol shows: its folders, and the file of a symbol. */
 export function rowsToOpen(t: Target): string[] {
@@ -75,14 +90,15 @@ export function rowsToOpen(t: Target): string[] {
   return [...dirs, ...(folder ? [] : [`#file:${path}`])];
 }
 
-/** Opens the tree down to a target, picks its row and scrolls it into view. */
-export function reveal(t: Target) {
+/** Opens the tree down to a target, picks its row on `screen` and scrolls it into view. */
+export function reveal(t: Target, screen: string) {
   const expanded = new Set([...state.expanded, ...rowsToOpen(t)]);
+  const pick = (place: Place | undefined) => ({ ...state.places, [screen]: place });
   // A symbol keeps the folder or file row last picked: the Explorer shows its summary again once the
   // symbol is closed.
   if ("symbol" in t) set({ expanded, symbol: t.symbol, scrollTo: t.symbol });
-  else if (t.path === "" || t.path === ".") set({ expanded, place: undefined, symbol: undefined });
-  else set({ expanded, place: t, symbol: undefined, scrollTo: `${t.folder ? "#dir:" : "#file:"}${t.path}` });
+  else if (t.path === "" || t.path === ".") set({ expanded, places: pick(undefined), symbol: undefined });
+  else set({ expanded, places: pick(t), symbol: undefined, scrollTo: `${t.folder ? "#dir:" : "#file:"}${t.path}` });
 }
 
 const SYNC_KEY = "codeithax.filesSync";
@@ -111,11 +127,12 @@ export function useFilesSync(): [boolean, (on: boolean) => void] {
 export function useFollow(ws: string | undefined, target: Target | undefined) {
   useFilesState(ws ?? ""); // its workspace first, so a reveal is not undone by the switch
   const [sync] = useFilesSync();
+  const screen = useScreen();
   const key = target ? JSON.stringify(target) : "";
   // Not before the workspace is known: its arrival starts the tree afresh, which would undo the reveal.
   // biome-ignore lint/correctness/useExhaustiveDependencies: the key stands for the target
   useEffect(() => {
-    if (ws && sync && target) reveal(target);
+    if (ws && sync && target) reveal(target, screen);
   }, [key, sync, ws]);
 }
 
@@ -127,7 +144,15 @@ function useScrollTo(id: string | undefined, drawn: boolean) {
     if (!id || !drawn) return;
     const find = () => document.querySelector<HTMLElement>(`.cx-side [data-key="${CSS.escape(id)}"]`);
     const go = (el: HTMLElement) => {
-      el.scrollIntoView?.({ block: "nearest" });
+      const list = el.closest(".cx-side-body");
+      // With the panes stacked the page scrolls too: move the list only, not the page off what was picked.
+      if (list && isStacked()) {
+        const row = el.getBoundingClientRect();
+        const box = list.getBoundingClientRect();
+        // As block "nearest" does: a row in view stays where it is.
+        if (row.top < box.top) list.scrollTop += row.top - box.top;
+        else if (row.bottom > box.bottom) list.scrollTop += row.bottom - box.bottom;
+      } else el.scrollIntoView?.({ block: "nearest" });
       set({ scrollTo: undefined });
     };
     const now = find();
@@ -181,15 +206,28 @@ function SyncToggle() {
 
 /** The Files pane for any screen (Panes `side`): the project's folders, files and symbols, following what
  * the screen picks while Sync is on. A symbol row opens it in the Explorer unless the screen says
- * otherwise; a folder or file row goes to `onPath`, where the screen has a use for it. */
+ * otherwise; a folder or file row goes to `onPath`, and on a screen with no use for it is not picked. The
+ * picked row is this screen's own and goes with it, as its filter does; `keepPlace` (the Explorer, which
+ * shows a summary of it) keeps it for when the person comes back. */
 export function useFilesSide(
   ws: string | undefined,
-  opts: { onPath?: (p: Place) => void; onSymbol?: (id: string) => void; filters?: Filters; selected?: string } = {},
+  opts: {
+    onPath?: (p: Place) => void;
+    onSymbol?: (id: string) => void;
+    filters?: Filters;
+    selected?: string;
+    keepPlace?: boolean;
+  } = {},
 ): { label: string; content: ReactNode; tools: ReactNode } | undefined {
   const files = useFiles(ws);
   const s = useFilesState(ws ?? "");
   const [sync] = useFilesSync();
   const navigate = useNavigate();
+  const screen = useScreen();
+  const { keepPlace = false, onPath } = opts;
+  useEffect(() => {
+    if (!keepPlace) return () => setPlace(screen, undefined);
+  }, [keepPlace, screen]);
   useScrollTo(s.scrollTo, Boolean(ws && files.data));
   if (!ws || !files.data) return undefined;
   return {
@@ -209,11 +247,15 @@ export function useFilesSide(
         onSelectSymbol={(id) =>
           opts.onSymbol ? opts.onSymbol(id) : navigate({ to: "/explorer", search: { symbol: id } })
         }
-        selectedPath={s.place}
-        onSelectPath={(path, folder) => {
-          setPlace({ path, folder });
-          opts.onPath?.({ path, folder });
-        }}
+        selectedPath={s.places[screen]}
+        onSelectPath={
+          onPath || keepPlace
+            ? (path, folder) => {
+                setPlace(screen, { path, folder });
+                onPath?.({ path, folder });
+              }
+            : undefined
+        }
       />
     ),
   };

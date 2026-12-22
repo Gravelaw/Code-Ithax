@@ -29,6 +29,9 @@
   margin: 0 0 var(--space-2);
 }
 /* A note's Markdown (markdown.tsx): compact, as a note is short. */
+.cx-md {
+  overflow-wrap: anywhere;
+}
 .cx-md > :first-child {
   margin-top: 0;
 }

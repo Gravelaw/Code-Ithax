@@ -5,7 +5,7 @@ import { useState } from "react";
 import { Button, Input, SearchField, ToggleButton, ToggleButtonGroup } from "react-aria-components";
 import { must, useApi } from "../api.tsx";
 import { useWorkspace } from "../workspace.ts";
-import { useFilesSide, useFollow } from "./files/FilesPane.tsx";
+import { useClearPlace, useFilesSide, useFollow } from "./files/FilesPane.tsx";
 import { ANCHOR, type Note, type NoteFilters, NoteView, symbolName, useNotes } from "./notes/NoteParts.tsx";
 import "./notes/notes.css";
 import { Panes } from "./Panes.tsx";
@@ -178,9 +178,11 @@ export function NotesScreen() {
   // picked there lists the notes in it.
   const anchor = chosen?.anchor_symbol ?? undefined;
   useFollow(ws, anchor ? { symbol: anchor } : undefined);
+  const clearPlace = useClearPlace();
   const side = useFilesSide(ws, { selected: anchor, onPath: (p) => setPrefix(p.path) });
   return (
     <Panes
+      picked={selected}
       title="Notes"
       side={side}
       meta={notes.data ? `${notes.data.total} notes` : undefined}
@@ -198,7 +200,7 @@ export function NotesScreen() {
                 ws={ws}
                 note={chosen}
                 showSymbol
-                onDeleted={() => navigate({ to: "/notes", search: {} })}
+                onDeleted={() => navigate({ to: "/notes", resetScroll: false, search: {} })}
               />
             </>
           ) : selected && one.isError && !gone ? (
@@ -236,7 +238,13 @@ export function NotesScreen() {
         {prefix && (
           <span className="cx-note-fields">
             <span className="cx-tag cx-mono">{`In ${prefix}`}</span>
-            <Button className="cx-button" onPress={() => setPrefix("")}>
+            <Button
+              className="cx-button"
+              onPress={() => {
+                setPrefix("");
+                clearPlace();
+              }}
+            >
               All folders
             </Button>
           </span>
@@ -257,7 +265,7 @@ export function NotesScreen() {
               type="button"
               className="cx-note-card"
               aria-current={n.id === selected ? "true" : undefined}
-              onClick={() => navigate({ to: "/notes", search: { note: n.id } })}
+              onClick={() => navigate({ to: "/notes", resetScroll: false, search: { note: n.id } })}
             >
               <NoteCard n={n} />
             </button>

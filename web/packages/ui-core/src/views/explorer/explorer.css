@@ -268,7 +268,11 @@ textarea.cx-input {
   color: var(--text);
   font: inherit;
   text-align: left;
+  overflow-wrap: anywhere;
   cursor: pointer;
+}
+.cx-edge-row > * {
+  min-width: 0;
 }
 .cx-edge-row:hover {
   background: var(--hover);
@@ -445,6 +449,7 @@ textarea.cx-input {
 }
 .cx-snippets {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-3);
   margin: 0;
   padding: 0;
@@ -636,6 +641,7 @@ textarea.cx-input {
 /* Code and Split views: the symbol's own code with coverage marks, then where it is used. */
 .cx-code-pane {
   display: grid;
+  grid-template-columns: minmax(0, 1fr); /* a long line scrolls in its code box, not the whole pane */
   gap: var(--space-4);
   min-width: 0;
 }
