@@ -209,9 +209,13 @@ def test_an_import_by_the_path_from_the_workspace_stands_beside_the_files_own_pa
     assert got == {(f"py:one/calc/a.py:{n}", "high") for n in ("Cart", "price", "Cart.total")}
 
 
-def test_an_import_by_both_names_does_not_lift_the_check_for_the_short_one(tmp_path: Path, store: Store) -> None:
+@pytest.mark.parametrize("short", ["calc.a", "calc"])  # the module, or its package, which exports the names
+def test_an_import_by_both_names_does_not_lift_the_check_for_the_short_one(
+    tmp_path: Path, store: Store, short: str
+) -> None:
     files = {"one/calc/__init__.py": "", "one/calc/a.py": SHOP, "two/calc/__init__.py": "", "two/calc/b.py": THING}
-    user = "from one.calc.a import Cart as Other\n" + PAY.replace("shopx.a", "calc.a")  # two/calc has no `a`
+    files["one/calc/__init__.py"] = "from .a import Cart, price\n"
+    user = "from one.calc.a import Cart as Other\n" + PAY.replace("shopx.a", short)  # two/calc offers neither
     root = _write(tmp_path / "p", {**files, "two/main.py": user})
     index_workspace(root, store)
     upgrade_calls(root, store, threading.Lock())

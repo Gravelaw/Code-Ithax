@@ -165,6 +165,8 @@ def _rebound(node: Node) -> list[tuple[str, Node | None]]:
         target, value = node.child_by_field_name("name"), node.child_by_field_name("value")
     else:
         target, value = node.child_by_field_name("left"), node.child_by_field_name("right")
+    while value is not None and value.type in {"assignment", "named_expression", "parenthesized_expression"}:
+        value = value.child_by_field_name("right") or value.named_children[-1]  # a = b = ..., a = (b := ...)
     if target is None:
         return []
     if target.type in {"identifier", "attribute"}:

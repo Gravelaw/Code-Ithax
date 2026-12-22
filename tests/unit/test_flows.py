@@ -522,7 +522,7 @@ def shared(s, /, *, t: object = None):
 def unknown():
     s.set_defaults(func=index)
 def rebound(sub, others):
-    a = b = sub.add_parser("a")
+    a = sub.add_parser("a")
     for a in others:
         a.set_defaults(func=index)
     c = sub.add_parser("c")
@@ -533,6 +533,8 @@ def rebound(sub, others):
     d.set_defaults(func=index)
     if (f := sub.add_parser("f")):
         f.set_defaults(func=index)
+    g = h = (i := sub.add_parser("g"))
+    g.set_defaults(func=index)
 """
     assert [
         (e.kind, e.framework, e.detail, e.line, e.ref_col) for e in PythonAdapter().extract("m.py", src).entries
@@ -542,6 +544,7 @@ def rebound(sub, others):
         ("cli", "argparse", "clean", 12, 44),
         ("cli", "argparse", "late", 17, 28),
         ("cli", "argparse", "f", 34, 28),
+        ("cli", "argparse", "g", 36, 24),
     ]
     assert PythonAdapter().extract("m.py", src.replace(b"import argparse", b"import other")).entries == []
 
@@ -550,13 +553,20 @@ def test_an_argparse_command_is_listed_and_its_flow_starts_at_its_function(tmp_p
     cli = (
         "import argparse\nfrom tool.build import build\n\n\ndef main():\n    sub = argparse.ArgumentParser()"
         '.add_subparsers()\n    b = sub.add_parser("build")\n    b.set_defaults(func=build, run=LIMIT)\n'
+        '    sub.add_parser("serve").set_defaults(func=Serve)\n\n\nclass Serve:\n    pass\n'
         "\n\nLIMIT = 3\n"  # a constant is no command
     )
     code = "def build(args):\n    compile_all()\n\n\ndef compile_all():\n    pass\n"
     services, wid = _open(tmp_path, {"tool/__init__.py": "", "tool/cli.py": cli, "tool/build.py": code})
     try:
         found = services.entry_points(wid, "cli")["entries"]
-        assert [(e["name"], e["detail"], e["declared_at"]["line"]) for e in found] == [("build", "build", 8)]
+        assert [(e["name"], e["detail"], e["declared_at"]["line"]) for e in found] == [
+            ("build", "build", 8),
+            ("Serve", "serve", 9),
+        ]
+        sql = "SELECT id, detail FROM v_entry_points WHERE framework = 'argparse' ORDER BY detail"
+        rows = services.workspaces.get(wid).store.query(sql)["rows"]  # the documented view says the same
+        assert [tuple(r) for r in rows] == [("py:tool/build.py:build", "build"), ("py:tool/cli.py:Serve", "serve")]
         flow = services.trace_flow(wid, entry_id="py:tool/build.py:build")["flows"][0]
         assert [_short(s["id"]) for s in flow["steps"]] == ["tool/build.py:build", "tool/build.py:compile_all"]
     finally:
