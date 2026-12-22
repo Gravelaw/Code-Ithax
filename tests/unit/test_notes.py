@@ -701,7 +701,7 @@ def test_note_files_in_another_form_failed_writes_and_events(
     def fail(*_: object) -> None:
         raise OSError("read-only")
 
-    monkeypatch.setattr(notes_share, "_write", fail)
+    monkeypatch.setattr(notes_share.repo_files, "write", fail)
     note = services.add_note(wid, weigh, "Saved anyway")["id"]
     assert not (folder / f"{note}.json").exists()
     monkeypatch.undo()

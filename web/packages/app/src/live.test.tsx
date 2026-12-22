@@ -469,6 +469,29 @@ describe("node style events", () => {
   });
 });
 
+describe("saved view events", () => {
+  it("marks the workspace's saved views stale when another window saves or deletes one (VIEW-09)", () => {
+    const client = new QueryClient();
+    const [mine, other] = [
+      ["views", "w1"],
+      ["views", "w2"],
+    ];
+    client.setQueryData(mine, { items: [], skipped: 0 });
+    client.setQueryData(other, { items: [], skipped: 0 });
+    applyEvent(client, {
+      seq: 1,
+      at: "2026-12-22T00:00:00Z",
+      type: "view.changed",
+      workspace: "w1",
+      data: { view: "mine" },
+    });
+    expect([client.getQueryState(mine)?.isInvalidated, client.getQueryState(other)?.isInvalidated]).toEqual([
+      true,
+      false,
+    ]);
+  });
+});
+
 describe("bookmark events", () => {
   it("marks the workspace's bookmarks stale when one follows its code or loses it (ADPT-08)", () => {
     const client = new QueryClient();

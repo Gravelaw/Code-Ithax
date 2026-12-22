@@ -3343,3 +3343,31 @@ helper in `benchmarks/` with any other name. Ruled out: reading `asv.conf.json` 
   stems only. Two things with one name are one concept. Decisions stay on this computer, as bookmarks do; a
   shared glossary would need files in the repository, as notes have (ADR-46). Ruled out: an LLM that writes
   meanings unasked, and an ontology language (OWL, RDF), which adds a second model beside the index.
+
+## ADR-85 Named views are files in the project
+
+- Status: accepted (2026-12-22, leftovers lane). Implements VIEW-09 (Must); 82 to 84 belong to the graph lane.
+- Problem: the spec asks for named views (filters, layout, selection) saved and shared as files in the
+  repository. The first schema gave them a `saved_views` table in `state.db`, which git does not carry.
+- Decision: a view is one JSON file, `.codeithax/views/<id>.json`, beside the shared notes (ADR-46), and the
+  file is the only copy. It holds a format version, the name, the screen (Explorer or Overview) and that
+  screen's state: for the Explorer the symbol, zoom level, Graph, Code or Split, and the filter bar; for
+  the Overview the folder, level, confidence, table or graph, and the hidden boxes. Symbols are text IDs
+  and folders are paths in the project, so a view opens on another machine. The ID comes from the name
+  (ASCII letters and digits, with a short hash where others were left out). `GET`, `POST` and
+  `DELETE /ws/{ws}/views` read and write them; a taken name (compared without case) is a 409 unless
+  `replace` is set, which writes that view's own file. No other file is written over: a name whose file is
+  taken by another view, a link or anything else gets one with a hash. At most 500 files are listed.
+- Safety: a cloned repository chooses these files, so they are data only. A link at `.codeithax`,
+  `views` or a file is never followed (`services/repo_files.py`, now shared with the notes); each field is
+  checked for its type, its allowed values and its length, on reading as on writing; a file that is not a
+  view of this format is left alone and counted as skipped.
+- Consequences: no sync step and no deletion rules, unlike notes: a pull brings views and takes them away.
+  Saving writes to the project, only when a person presses Save. A project whose `.gitignore` lists
+  `.codeithax` keeps its views local, and the panel says so. A view names a symbol by ID, so it opens on
+  "not found" after a rename; notes follow a symbol (NOTE-02), views do not yet. An opened cluster is
+  saved as the Clusters level, because cluster IDs are local to one index; for the same reason hidden
+  clusters are not saved, and opening a view leaves the ones hidden in this browser as they are. Not saved:
+  the box picked on the Overview, pane widths, zoom percentage, folded boxes, the number of steps of the
+  focus graph. The `saved_views` table stays empty:
+  dropping it would need a migration for nothing. Node styles (ADR-48) stay local for now.

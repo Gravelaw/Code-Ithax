@@ -44,6 +44,7 @@ from codeithax.index.indexer import index_workspace
 from codeithax.store.repo import Store
 
 QUERY_RUNS = 7
+CHANGES = 3  # changed files timed, of each kind
 # The spec's targets (NFR-01 to NFR-03), checked with --check on a project of 100,000 lines or more.
 BUDGETS = {"full": 60.0, "one_change": 1.0, "one_saved": 1.0, "search": 50.0, "focus2": 200.0, "stats": 300.0}
 BUDGET_LINES = 100_000
@@ -223,12 +224,17 @@ def age(root: Path) -> None:
             os.utime(f, ns=(old, old))
 
 
+def _left_out(folder: str, names: list[str]) -> set[str]:
+    """What a copied project leaves behind: links too, because writing to one changes the file it names."""
+    return {n for n in names if n in (".git", "node_modules") or (Path(folder) / n).is_symlink()}
+
+
 def bench_real(source: Path) -> dict[str, float]:
     """The same measures on a copy of a real project: its hub is the function with the most callers, and
     the file saved is the hub's own, the one the most other files depend on. Nothing of the project runs."""
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp) / source.name
-        shutil.copytree(source, root, symlinks=True, ignore=shutil.ignore_patterns(".git", "node_modules"))
+        shutil.copytree(source, root, ignore=_left_out)
         age(root)
         store = Store(Path(tmp) / "data")
         with TreeSampler() as mem:
@@ -238,6 +244,13 @@ def bench_real(source: Path) -> dict[str, float]:
         counts = store.counts()
         called = Counter(e[1] for e in store.edge_snapshot() if e[2] == "calls")
         by_calls = [s for s, _ in called.most_common()]
+        lines = 0
+        for path in store.indexed_paths():
+            lines += (root / path).read_bytes().count(b"\n") + 1
+        if not by_calls:
+            store.close()
+            print(f"{source.name}: files={counts.get('files', 0)} lines={lines} full={full:.2f}s (no calls to measure)")
+            return {"lines": lines, "full": full}
         hub, middle = by_calls[0], by_calls[len(by_calls) // 2]
         rel = hub.split(":")[1]
         target = root / rel
@@ -249,9 +262,6 @@ def bench_real(source: Path) -> dict[str, float]:
             t0 = time.perf_counter()
             index_workspace(root, store, paths=paths)
             took.append(time.perf_counter() - t0)
-        lines = 0
-        for path in store.indexed_paths():
-            lines += (root / path).read_bytes().count(b"\n") + 1
         store.close()
         names = (middle, hub, hub.rsplit(".", 1)[-1].rsplit(":", 1)[-1])
         search, focus, stats = queries(root, Path(tmp) / "home", *names)
@@ -281,23 +291,20 @@ def bench(n: int, cpp: bool = False) -> dict[str, float]:
         rss = mem.peak_mb
         edges = store.counts().get("edges", 0)
         kinds = {k: sum(1 for e in store.edge_snapshot() if e[2] == k) for k in ("calls", "imports")}
-        if cpp:
-            target = root / "src" / f"m{n // 4}.cpp"
-            target.write_text(target.read_text() + "int extra() { return 1; }\n")
-        else:
-            target = root / "pkg" / f"m{n // 2}.py"
-            target.write_text(target.read_text() + "\n\ndef extra():\n    return 1\n")
-        t0 = time.perf_counter()
-        index_workspace(root, store)
-        one = time.perf_counter() - t0
-        # as the watcher re-indexes a saved file (NFR-02): only that path, no walk of the tree
+        target = root / "src" / f"m{n // 4}.cpp" if cpp else root / "pkg" / f"m{n // 2}.py"
         rel = target.relative_to(root).as_posix()
-        target.write_text(
-            target.read_text() + ("int extra2() { return 2; }\n" if cpp else "\n\ndef extra2():\n    return 2\n")
-        )
-        t0 = time.perf_counter()
-        index_workspace(root, store, paths=[rel])
-        saved = time.perf_counter() - t0
+        added = "int extra{}() {{ return 1; }}\n" if cpp else "\n\ndef extra{}():\n    return 1\n"
+        # A pass that walks the tree, then one as the watcher re-indexes a saved file (NFR-02: only that
+        # path). The median of three changes each: timed once, one stall of a shared runner failed CI.
+        walks: list[float] = []
+        saves: list[float] = []
+        for i in range(2 * CHANGES):
+            with target.open("a") as f:
+                f.write(added.format(i))
+            t0 = time.perf_counter()
+            index_workspace(root, store, paths=[rel] if i % 2 else None)
+            (saves if i % 2 else walks).append(time.perf_counter() - t0)
+        one, saved = statistics.median(walks), statistics.median(saves)
         store.close()
         lines = sum(f.read_text().count("\n") + 1 for f in root.rglob("*") if f.is_file())
         search, focus, stats = queries(root, Path(tmp) / "home", *generated_names(n, cpp))
@@ -320,7 +327,7 @@ def over_budget(result: dict[str, float]) -> list[str]:
     if result["lines"] < BUDGET_LINES:
         return []
     if result["lines"] < MEMORY_LINES:
-        return [f"{k}={result[k]:.3f} > {b}" for k, b in BUDGETS.items() if result[k] > b]
+        return [f"{k}={result[k]:.3f} > {b}" for k, b in BUDGETS.items() if result.get(k, 0) > b]
     rss = result.get("rss_mb")
     return [f"rss_mb={rss:.0f} > {MEMORY_BUDGET_MB:.0f}"] if rss is not None and rss > MEMORY_BUDGET_MB else []
 

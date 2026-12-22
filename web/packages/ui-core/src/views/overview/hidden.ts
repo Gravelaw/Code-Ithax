@@ -48,5 +48,5 @@ export function useHidden(ws: string) {
   );
   const show = useCallback((id: string) => save(now.current.filter((h) => h !== id)), [save]);
   const showAll = useCallback(() => save([]), [save]);
-  return { hidden, hide, show, showAll };
+  return { hidden, hide, show, showAll, setAll: save };
 }

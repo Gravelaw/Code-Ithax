@@ -81,10 +81,11 @@ combined graph and code view in the browser app (ADPT-06, #97).
    sampling in its 2026-07-28 spec, SEP-2577); outside beta users. Seen in the beta but not planned: ava
    tests (ky's) are not recognized; a new test framework needs a spec change first.
 8. Leftovers (2026-12-22). Done (#352): 400% zoom and reflow (NFR-11); a picked folder or file row in
-   Files is each screen's own (the open minors of #338 and #349). Done (this PR): the other open minors (README links
+   Files is each screen's own (the open minors of #338 and #349). Done (#356): the other open minors (README links
    for PyPI, git log encoding, corepack on Node 25, the licence policy for build tools), and the speed
    targets measured on real projects (`scripts/bench_index.py --real`, item "Performance pass" under
-   Phase 6). Next: saved views (VIEW-09), then graph overlays (VIEW-07).
+   Phase 6). Done (this PR): saved views (VIEW-09, ADR-85). Next: graph overlays
+   (VIEW-07).
 
 **Backend lane**
 
@@ -477,7 +478,7 @@ graph lane (concepts, guided exploring), keep their own lists.
    Edges changed leaves out calls to names outside the project (HIST-06).
 6. Mid-level: a web client's call to a path (`api.GET("/api/v1/...")`) linked to the route that serves it,
    and never to an unrelated constant called `GET` (IDX-05). Needs a spec line first.
-7. Staff: colour overlays and saved views on the graph (VIEW-07, VIEW-09: Must in the spec, not built);
+7. Staff: colour overlays on the graph (VIEW-07: Must in the spec, not built; saved views, VIEW-09, are done);
    dependency rules that say which folders may use which, checked on each index pass (needs a spec line);
    cluster names a person can recognise, and one-file clusters folded together (ADPT-01).
 8. Principal: a warning when shared notes are written to a folder git ignores (NOTE-04); a project trend

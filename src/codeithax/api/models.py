@@ -613,6 +613,50 @@ class NodeStylesOut(BaseModel):
     total: int
 
 
+class ExplorerView(BaseModel):
+    """What the Explorer shows: the open symbol, its zoom and layout, and the filter bar."""
+
+    symbol: str
+    zoom: Literal["project", "file", "function"]
+    mode: Literal["graph", "code", "split"]
+    kinds: list[str]
+    min_confidence: Literal["high", "medium", "low"]
+    symbols: list[str]
+    hide_langs: list[str]
+    disputed: bool
+    tests: list[str]
+
+
+class OverviewView(BaseModel):
+    """What the Overview shows: the folder, the level, and the boxes hidden from it."""
+
+    prefix: str
+    level: Literal["folder", "file", "cluster"]
+    direct: bool  # the folder's own files only, as after opening its box
+    min_confidence: Literal["high", "medium", "low"]
+    table: bool
+    hidden: list[str]
+
+
+class ViewIn(BaseModel):
+    name: str  # 1 to 80 characters
+    screen: Literal["explorer", "overview"]
+    state: ExplorerView | OverviewView
+    replace: bool = False  # save over a view of this name
+
+
+class ViewOut(BaseModel):
+    id: str  # the file's name without .json
+    name: str
+    screen: Literal["explorer", "overview"]
+    state: ExplorerView | OverviewView
+
+
+class ViewsOut(BaseModel):
+    items: list[ViewOut]
+    skipped: int  # files in the folder that are not shown: no view this version reads, or past the 500 it lists
+
+
 class SymbolBlockOut(BaseModel):
     path: str  # e.g. "if[2]/for[1]"; the note's symbol_id is the symbol's ID, "/", then this
     kind: str  # if | for | while | do | try | with | match | switch
