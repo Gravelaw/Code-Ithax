@@ -204,6 +204,7 @@ export function IndexStatusScreen() {
   const items = pages.data?.pages.flatMap((p) => p.items) ?? [];
   return (
     <Panes
+      picked={selected}
       title="Index status"
       meta={
         counts ? (

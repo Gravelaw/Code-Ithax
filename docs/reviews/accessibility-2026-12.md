@@ -29,10 +29,29 @@ audit against that requirement: what was checked, how, what it found and what wa
 
 After the fixes, axe reports no violations on any screen listed above, in either colour scheme.
 
+## Zoom to 400% and reflow (2026-12-22)
+
+1.4.10 asks that content reads without scrolling both ways at 320 by 256 CSS pixels, a 1280 by 1024
+window at 400%. `scripts/reflow_check.mjs` opens every screen, the inspector's daily tabs, the zoom levels
+and the palette at that size, with tests, a note, a bookmark, a traced error and a change to show, picks a row
+in seven lists, and fails on what breaks it. (Summaries has no draft there, since writing one needs a model.) It failed on every screen that has the shell:
+
+| What | Before | Fix |
+|---|---|---|
+| The panes stacked but still shared one window's height | The main pane was 48 px tall, all padding, and the inspector 40 px | At 900 px and under the page scrolls and each pane is as tall as its content; Files keeps a scroll bar of its own |
+| Top bar and status line | One row, 359 px wide, cut off | Both wrap |
+| Choices such as Tests' views, the Overview's path field, long paths in Flows, long words in notes, the uses under Split | Ran past the right edge | They wrap |
+| Split's code | The whole pane was as wide as the longest line, at any window size | The code scrolls in its own box |
+| The palette | Ran past the bottom of the window | Its list takes the height that is left |
+
+Data tables, code and the graph drawings still scroll sideways in their own boxes, which the criterion
+allows. With the panes stacked, picking a row scrolls to the inspector it fills. axe at this
+size found two more, on the Explorer: the Function level's cards were named "function area in app/area.py"
+while they show "fn area app/area.py" (2.5.3; now named by what they show), and Split's code, now a box
+that scrolls, took no focus (2.1.1; it does now). After both, axe reports no violation at 320 by 256.
+
 ## Not covered
 
 - Screen reader runs (NVDA, VoiceOver) by a person. The rules above check names and roles, not how the
   screens read aloud.
-- Zoom to 400% and reflow at 320 CSS pixels (1.4.10) were not measured. The shell has a narrow layout
-  that hides the inspector edge and stacks the panes.
 - The VS Code and JupyterLab panels (Phase 5) are not in this audit.

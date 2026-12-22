@@ -237,12 +237,12 @@ describe("Explorer zoom levels", () => {
     // Every card names its file; a call card shows the line of the call and the arguments it passes.
     const callers = within(level).getByRole("region", { name: "Called by · 10" });
     const first = within(callers).getByRole("button", {
-      name: "function checkout_view in api/checkout.py, line 44, passing (cart.invoice, region=r)",
+      name: "fn checkout_view api/checkout.py line 44 · (cart.invoice, region=r) high · Jedi",
     });
     expect(within(first).getByText("line 44 · (cart.invoice, region=r)")).toBeTruthy();
-    expect(within(callers).getAllByRole("button", { name: /^function / })).toHaveLength(CARDS_SHOWN);
+    expect(within(callers).getAllByRole("button", { name: /^fn / })).toHaveLength(CARDS_SHOWN);
     await user.click(within(callers).getByRole("button", { name: "Show 2 more" }));
-    expect(within(callers).getAllByRole("button", { name: /^function / })).toHaveLength(10);
+    expect(within(callers).getAllByRole("button", { name: /^fn / })).toHaveLength(10);
     const calls = within(level).getByRole("region", { name: "Calls · 2" });
     expect(within(calls).getByText("line 121 · (invoice, subtotal)")).toBeTruthy();
     // Calls the index could not follow are said under the list they may belong to, and only there.
@@ -255,7 +255,7 @@ describe("Explorer zoom levels", () => {
     // Covered by lists the tests the inspector's Tests tab lists (tutorial run: 0 beside Tests 2).
     // The second test reaches it through its module, so no edge of its own leads here.
     const covered = await within(level).findByRole("region", { name: "Covered by · 2" });
-    expect(within(covered).getByRole("button", { name: "test test_total in tests/test_invoice.py" })).toBeTruthy();
+    expect(within(covered).getByRole("button", { name: /^test test_total tests\/test_invoice\.py / })).toBeTruthy();
     expect(within(covered).getByText("high · coverage")).toBeTruthy();
     expect(within(covered).getByText("medium · parse tree")).toBeTruthy();
     expect(within(level).getByText("def compute_total(invoice, *, region)")).toBeTruthy();
@@ -363,6 +363,7 @@ describe("Explorer code view and inspector sections", () => {
     await user.click(screen.getByRole("radio", { name: "Code" }));
     const own = await screen.findByRole("region", { name: "Its code" });
     const code = await within(own).findByRole("list", { name: "billing/invoice.py, lines 118 to 128" });
+    expect(code.tabIndex).toBe(0); // it scrolls sideways, also by keys
     await waitFor(() => expect(within(code).getAllByRole("img")).toHaveLength(3));
     expect(
       within(code)

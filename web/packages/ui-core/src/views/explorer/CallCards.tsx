@@ -61,23 +61,18 @@ function Card({ edge: e, onSelect }: { edge: Edge; onSelect: (id: string) => voi
   const tag = KIND_TAG[e.other_kind] ?? e.other_kind;
   return (
     <li>
-      <button
-        type="button"
-        className="cx-callcard"
-        disabled={!e.other_id}
-        aria-label={`${e.other_kind} ${e.other_name} in ${e.other_path}${e.line ? `, line ${e.line}` : ""}${e.args ? `, passing ${e.args}` : ""}`}
-        onClick={() => onSelect(e.other_id)}
-      >
+      {/* Named by what it shows (2.5.3): kind, name, file, line, arguments and confidence. */}
+      <button type="button" className="cx-callcard" disabled={!e.other_id} onClick={() => onSelect(e.other_id)}>
         <span className="cx-callcard-name">
           <span className="cx-kind-tag">{tag}</span> <span className="cx-mono">{e.other_name}</span>
-        </span>
-        <span className="cx-faint cx-callcard-path">{e.other_path}</span>
+        </span>{" "}
+        <span className="cx-faint cx-callcard-path">{e.other_path}</span>{" "}
         {e.line != null && (
           <span className="cx-faint cx-mono cx-callcard-call" title={e.args ?? undefined}>
             line {e.line}
             {e.args ? ` · ${e.args}` : ""}
           </span>
-        )}
+        )}{" "}
         <Evidence confidence={e.confidence} resolver={e.resolver} disputed={e.disputed} />
       </button>
     </li>

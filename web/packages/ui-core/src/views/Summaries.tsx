@@ -55,9 +55,13 @@ export function SummariesScreen() {
       ),
   });
   const items = list.data?.items ?? [];
-  const open = useCallback((summary: string) => navigate({ to: "/summaries", search: { summary } }), [navigate]);
+  const open = useCallback(
+    (summary: string) => navigate({ to: "/summaries", resetScroll: false, search: { summary } }),
+    [navigate],
+  );
   return (
     <Panes
+      picked={selected}
       title="Summaries"
       meta="Drafts of README summaries, written by an agent or by the model you set up. Nothing is written to a README until you accept a draft."
       inspector={
