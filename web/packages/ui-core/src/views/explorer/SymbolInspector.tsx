@@ -17,6 +17,7 @@ import { StatusDot, testName } from "../Tests.tsx";
 import { noTestsText, useTestsFound } from "../testsFound.ts";
 import { CallSuggestions } from "./CallSuggestions.tsx";
 import { CallTree } from "./CallTree.tsx";
+import { DisputedNote, hiddenCalls } from "./disputed.tsx";
 import { ConfidenceLegend, Evidence } from "./Evidence.tsx";
 import { disputedParam, type Filters, isNarrowed, passes, showsSymbol } from "./FocusFilters.tsx";
 import { History } from "./History.tsx";
@@ -91,13 +92,23 @@ function Relations({
       if (!next.delete(label)) next.add(label);
       return next;
     });
+  // Said beside a list too: a test or an import alone would read as "nothing calls it".
+  const doubted = (
+    <>
+      <DisputedNote count={hiddenCalls(detail, filters, "in")} direction="in" />
+      <DisputedNote count={hiddenCalls(detail, filters, "out")} direction="out" />
+    </>
+  );
   if (groups.length === 0)
     return (
-      <p className="cx-empty">
-        {isNarrowed(filters)
-          ? "No relations match these filters. Clear filters to see them all."
-          : "No relations found by the index yet."}
-      </p>
+      <>
+        <p className="cx-empty">
+          {isNarrowed(filters)
+            ? "No relations match these filters. Clear filters to see them all."
+            : "No confirmed relations found by the index yet."}
+        </p>
+        {doubted}
+      </>
     );
   return (
     <>
@@ -128,6 +139,7 @@ function Relations({
           )}
         </section>
       ))}
+      {doubted}
       <ConfidenceLegend items={groups.flatMap((g) => g.edges)} />
     </>
   );
@@ -578,7 +590,7 @@ export function SymbolInspector({
           <LinkedTests ws={ws} id={s.id} isTest={s.is_test} />
         </TabPanel>
         <TabPanel id="flows">
-          <SymbolFlows key={s.id} ws={ws} id={s.id} />
+          <SymbolFlows key={s.id} ws={ws} id={s.id} filters={filters} />
         </TabPanel>
         {canRun && (
           <TabPanel id="run">

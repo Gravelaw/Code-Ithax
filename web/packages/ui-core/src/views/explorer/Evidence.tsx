@@ -25,7 +25,7 @@ const MEANS: Record<Confidence, string> = {
 };
 
 /** What "disputed" means, in the words every view uses. */
-export const DISPUTED = "Disputed: Jedi checked this call and could not confirm its target.";
+export const DISPUTED = "Disputed: a closer check of this call could not confirm its target.";
 
 /** What a confidence level means for this edge: high edges from the parse tree are its structure
  * (a module or class containing what it defines), not a confirmed guess. */
@@ -73,7 +73,7 @@ export function ConfidenceLegend({ items }: { items: { confidence: Confidence; d
   return (
     <p className="cx-faint cx-legend">
       ~ medium: bound in the same file, through self. or through imports. ? low: matched by name only.
-      {items.some((e) => e.disputed) && " Dashed or marked disputed: Jedi checked the call and could not confirm it."}
+      {items.some((e) => e.disputed) && " Dashed or marked disputed: a closer check of the call could not confirm it."}
       {hello.data?.capabilities?.includes("index.precise") && " The Jedi check on Index status confirms Python calls."}
     </p>
   );

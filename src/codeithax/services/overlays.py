@@ -61,7 +61,7 @@ def compute(ws: Workspace, kind: str, files: Iterable[str]) -> Overlay:
         return Overlay(kind, dict.fromkeys(of, 1), dict.fromkeys(files, 1), groups, links)
     functions = ws.store.code_functions("")
     if kind == "unused":
-        found = health.unused(ws)
+        found, _only_disputed = health.unused(ws)
     else:
         tested = testing.status_map(ws)["symbols"]
         found = [s for s in functions if s.id not in tested]

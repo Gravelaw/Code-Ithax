@@ -12,6 +12,7 @@ from test_history import ADD, SUB, Repo
 
 from codeithax.core.errors import CodeIthaxError
 from codeithax.history import source
+from codeithax.mcp.lean import unpack
 from codeithax.services import history
 from codeithax.services.core import Services
 
@@ -136,14 +137,14 @@ async def test_rest_and_mcp_for_changes_and_diffs(tmp_path: Path, services: Serv
         res = await mcp.call_tool(name, {"workspace": wid, **args})
         assert not getattr(res, "isError", False), res
         sc = getattr(res, "structuredContent", None)
-        out = sc.get("result", sc) if sc else json.loads(res.content[0].text)
+        out = sc.get("result", sc) if sc else unpack(json.loads(res.content[0].text))
         assert isinstance(out, dict)
         return out
 
     changes = await tool("uncommitted_changes", {"path_prefix": "calc"})
     assert [(i["symbol_id"], i["change"]) for i in changes["items"]] == [("py:calc.py:add", "modified")]
     d = await tool("diff_symbol", {"symbol_id": "py:calc.py:add"})
-    assert "+    total = a - b" in d["diff"] and d["new"]["rev"] is None
+    assert "+    total = a - b" in d["diff"] and "rev" not in d["new"]
     r = await remote.client.get(f"/api/v1/ws/{wid}/history/diff", params={"id": "py:calc.py:add", "from_rev": "-x"})
     assert r.status_code == 400
     await remote.client.aclose()
@@ -247,6 +248,6 @@ async def test_a_rename_not_yet_committed_is_diffed_with_old_ids(tmp_path: Path,
         "diff_symbol", {"workspace": wid, "symbol_id": "py:math2.py:add", "old_ids": ["py:calc.py:add"]}
     )
     sc = getattr(res, "structuredContent", None)
-    out = sc.get("result", sc) if sc else json.loads(res.content[0].text)
+    out = sc.get("result", sc) if sc else unpack(json.loads(res.content[0].text))
     assert out["old"]["path"] == "calc.py"
     await remote.client.aclose()

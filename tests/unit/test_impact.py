@@ -12,6 +12,7 @@ import pytest
 
 from codeithax.core.errors import CodeIthaxError
 from codeithax.index.indexer import index_workspace
+from codeithax.mcp.lean import unpack
 from codeithax.mcp.server import RemoteBackend
 from codeithax.services import impact as impact_mod
 from codeithax.services.core import Services
@@ -161,6 +162,35 @@ def test_a_change_reaches_the_code_that_reads_it(tmp_path: Path) -> None:
         services.close()
 
 
+def _mark(services: Services, wid: str, src: str, dst: str, state: int, confidence: int) -> None:
+    with services.workspaces.get(wid).store.tx() as c:
+        done = c.execute(
+            "UPDATE idx.edges SET state=?, confidence=? WHERE kind=3 AND src=(SELECT id FROM idx.strs WHERE s=?) "
+            "AND dst=(SELECT id FROM idx.strs WHERE s=?)",
+            (state, confidence, src, dst),
+        )
+        assert done.rowcount == 1
+
+
+def test_impact_counts_the_callers_it_left_out_and_follows_them_when_asked(proj: tuple[Services, str]) -> None:
+    services, wid = proj
+    save, write = "py:app/store.py:save", "py:app/store.py:write"
+    assert services.impact(wid, symbol_id=save)["hidden"] == {"disputed": 0, "low_confidence": 0}
+    _mark(services, wid, "py:app/service.py:handle", save, 1, 1)
+    _mark(services, wid, "py:tests/test_store.py:test_save", save, 0, 1)
+    out = services.impact(wid, symbol_id=save)
+    assert out["affected"] == [] and out["hidden"] == {"disputed": 1, "low_confidence": 1}
+    # One call up from write there is only save: its own callers are past the depth, not left out.
+    assert services.impact(wid, symbol_id=write, depth=1)["hidden"] == {"disputed": 0, "low_confidence": 0}
+    assert services.impact(wid, symbol_id=write, depth=2)["hidden"] == {"disputed": 1, "low_confidence": 1}
+    low = services.impact(wid, symbol_id=save, min_confidence="low")
+    assert [_short(a["id"]) for a in low["affected"]] == ["tests/test_store.py:test_save"]
+    assert low["hidden"] == {"disputed": 1, "low_confidence": 0}
+    every = services.impact(wid, symbol_id=save, min_confidence="low", include_disputed=True)
+    assert "app/service.py:handle" in {_short(a["id"]) for a in every["affected"]}
+    assert every["hidden"] == {"disputed": 0, "low_confidence": 0}
+
+
 def test_coverage_measured_before_the_change_still_names_the_test(proj: tuple[Services, str]) -> None:
     services, wid = proj
     ws = services.workspaces.get(wid)
@@ -204,7 +234,7 @@ async def test_mcp_rest_and_the_stdio_proxy_serve_impact(proj: tuple[Services, s
     services, wid = proj
     res = await build_mcp(LocalBackend(services)).call_tool("impact", {"workspace": wid, "diff": DIFF})
     sc = getattr(res, "structuredContent", None)
-    out = sc.get("result", sc) if sc else json.loads(res.content[0].text)
+    out = sc.get("result", sc) if sc else unpack(json.loads(res.content[0].text))
     assert out["unindexed"] == ["gone.py"]
     token, port = "t" * 40, 47152
     h = {"Authorization": f"Bearer {token}"}
@@ -212,6 +242,17 @@ async def test_mcp_rest_and_the_stdio_proxy_serve_impact(proj: tuple[Services, s
         got = c.post(f"/api/v1/ws/{wid}/impact", json={"diff": DIFF, "depth": 1}, headers=h)
         assert got.status_code == 200 and [a["name"] for a in got.json()["affected"]] == ["save"]
         assert c.post(f"/api/v1/ws/{wid}/impact", json={}, headers=h).status_code == 400
+        # A disputed caller is counted, and followed only when asked, over REST and MCP alike.
+        save = "py:app/store.py:save"
+        _mark(services, wid, "py:app/service.py:handle", save, 1, 1)
+        for asked, disputed in ((False, 1), (True, 0)):
+            args = {"symbol_id": save, "depth": 1, "min_confidence": "low", "include_disputed": asked}
+            rest = c.post(f"/api/v1/ws/{wid}/impact", json=args, headers=h).json()
+            res = await build_mcp(LocalBackend(services)).call_tool("impact", {"workspace": wid, **args})
+            sc = getattr(res, "structuredContent", None)
+            for got_ in (rest, sc.get("result", sc) if sc else json.loads(res.content[0].text)):
+                assert got_["hidden"]["disputed"] == disputed
+                assert ("handle" in [a["name"] for a in got_["affected"]]) is asked
 
     seen: list[httpx.Request] = []
 

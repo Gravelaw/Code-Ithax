@@ -17,6 +17,7 @@ from codeithax.api.app import create_app
 from codeithax.core.errors import CodeIthaxError
 from codeithax.core.ids import make_id
 from codeithax.core.policy import set_policy
+from codeithax.mcp.lean import unpack
 from codeithax.mcp.server import LocalBackend, RemoteBackend, build_mcp
 from codeithax.services.core import Services
 
@@ -197,7 +198,7 @@ async def test_agents_save_summaries_under_the_folder_policy(tmp_path: Path, ser
     async def tool(name: str, **args: object) -> dict[str, Any]:
         res = await mcp.call_tool(name, {"workspace": wid, **args})
         sc = getattr(res, "structuredContent", None)
-        out = sc.get("result", sc) if sc else json.loads(res.content[0].text)
+        out = sc.get("result", sc) if sc else unpack(json.loads(res.content[0].text))
         assert isinstance(out, dict), res
         return out
 

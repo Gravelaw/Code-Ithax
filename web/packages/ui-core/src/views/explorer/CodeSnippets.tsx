@@ -5,6 +5,7 @@ import { Button } from "react-aria-components";
 import { must, useApi } from "../../api.tsx";
 import { SyntaxText } from "../Syntax.tsx";
 import { highlight, langOf } from "../syntax.ts";
+import { DisputedNote, useHiddenCalls } from "./disputed.tsx";
 import { Evidence } from "./Evidence.tsx";
 import { type Filters, isNarrowed } from "./FocusFilters.tsx";
 import { useReferences } from "./References.tsx";
@@ -130,6 +131,7 @@ export function CodeSnippets({
   onSelect: (id: string) => void;
 }) {
   const { pages, noLanguage } = useReferences(ws, id, filters, langs);
+  const disputed = useHiddenCalls(ws, id, filters, "in", !noLanguage);
   const [shown, setShown] = useState<{ id: string; n: number }>({ id, n: STEP });
   const limit = shown.id === id ? shown.n : STEP;
   const body = (() => {
@@ -140,11 +142,16 @@ export function CodeSnippets({
     const total = pages.data.pages[0]?.total ?? 0;
     if (total === 0)
       return (
-        <p className="cx-empty">
-          {isNarrowed(filters)
-            ? "No uses match these filters. Clear filters to see them all."
-            : "Nothing in the index uses this symbol, so there is no calling code to show. Its own code is in the inspector."}
-        </p>
+        <>
+          <p className="cx-empty">
+            {isNarrowed(filters)
+              ? "No uses match these filters. Clear filters to see them all."
+              : disputed > 0
+                ? "No confirmed use, so there is no calling code to show."
+                : "Nothing in the index uses this symbol, so there is no calling code to show. Its own code is in the inspector."}
+          </p>
+          <DisputedNote count={disputed} />
+        </>
       );
     const snippets = snippetWindows(sites);
     const noLine = sites.filter((s) => s.line == null).length;
@@ -157,6 +164,7 @@ export function CodeSnippets({
             : `${total} ${total === 1 ? "use" : "uses"}`}
           {noLine > 0 && ` · ${noLine} without a line, listed under References`}
         </p>
+        <DisputedNote count={disputed} />
         <ul className="cx-snippets">
           {snippets.slice(0, limit).map((s) => (
             <SnippetView key={`${s.path}:${s.start}`} ws={ws} snippet={s} onSelect={onSelect} />

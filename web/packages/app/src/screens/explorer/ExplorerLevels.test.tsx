@@ -43,8 +43,9 @@ const CALLEES = [
   edge("TAX_RATES", "billing/tax.py", "reads", 124, null),
 ];
 
+// doubted: its only callers and callees are disputed calls; "beside": it also has a test and a read, no call.
 // isTest: the symbol is a test, and nothing links a test to it; testsFound: what GET /tests totals.
-function setup(path: string, opts: { isTest?: boolean; testsFound?: number } = {}) {
+function setup(path: string, opts: { isTest?: boolean; testsFound?: number; doubted?: boolean | "beside" } = {}) {
   const requests: URL[] = [];
   const fetch = (async (req: Request) => {
     const url = new URL(req.url);
@@ -72,14 +73,49 @@ function setup(path: string, opts: { isTest?: boolean; testsFound?: number } = {
               parent_id: null,
               is_test: Boolean(opts.isTest),
               children: [],
-              callers:
-                opts.isTest || opts.testsFound === 0
+              callers: opts.doubted
+                ? url.searchParams.get("include_disputed")
+                  ? [
+                      edge("checkout_view", "api/checkout.py", "calls", 44, "(r)", {
+                        confidence: "low",
+                        disputed: true,
+                      }),
+                    ]
+                  : opts.doubted === "beside"
+                    ? [edge("test_total", "tests/test_invoice.py", "tests", 3, null)]
+                    : []
+                : opts.isTest || opts.testsFound === 0
                   ? CALLERS.filter((e) => e.kind !== "tests" && e.kind !== "covers")
                   : CALLERS,
-              callees: CALLEES,
-              unfollowed: { calls_in: 106, calls_out: 0 },
+              callees: opts.doubted ? [] : CALLEES,
+              disputed: { calls_in: opts.doubted ? 1 : 0, calls_out: opts.doubted ? 2 : 0 },
+              unfollowed: { calls_in: opts.doubted ? 0 : 106, calls_out: 0 },
             },
           ];
+        case "/api/v1/ws/w1/references": {
+          const items =
+            opts.doubted === "beside"
+              ? [
+                  {
+                    user_id: "py:tests/test_invoice.py:test_total",
+                    user_name: "test_total",
+                    user_kind: "test",
+                    path: "tests/test_invoice.py",
+                    lang: "py",
+                    line: 3,
+                    kind: "tests",
+                    confidence: "high",
+                    resolver: "jedi",
+                    disputed: false,
+                  },
+                ]
+              : [];
+          return [200, { items, total: items.length, limit: 50, offset: 0 }];
+        }
+        case "/api/v1/ws/w1/flows/trace":
+          return [200, { root: ID, depth: 3, flows: [], truncated: false }];
+        case "/api/v1/ws/w1/symbol/calls":
+          return [200, { root: ID, direction: url.searchParams.get("dir"), nodes: [], edges: [], truncated: false }];
         case "/api/v1/ws/w1/graph/focus":
           return [
             200,
@@ -551,6 +587,108 @@ describe("call cards", () => {
     expect(unfollowedNote(0, "in", "mean")).toBeUndefined();
     expect(unfollowedNote(1, "in", "mean")).toBe("1 call named mean could not be followed; some may call it.");
     expect(unfollowedNote(1200, "out", "mean")).toBe("1,200 calls it makes could not be followed to their target.");
+  });
+
+  it("says a caller is hidden as disputed, never that nothing calls it, and shows it when asked", async () => {
+    const user = userEvent.setup();
+    setup(`/explorer?symbol=${encodeURIComponent(ID)}`, { doubted: true });
+    expect(await screen.findByText("No confirmed caller.")).toBeTruthy();
+    expect(screen.queryByText("Nothing calls it.")).toBeNull();
+    const level = screen.getByRole("region", { name: "Function level" });
+    expect(within(level).getByText(/^1 possible caller is hidden/)).toBeTruthy();
+    expect(within(level).getByText("No confirmed call into the project.")).toBeTruthy();
+    expect(within(level).getByText(/^2 possible calls are hidden/)).toBeTruthy();
+    // The File level's graph has no link either, and says why.
+    await user.click(screen.getByRole("radio", { name: "File" }));
+    expect(await screen.findByText("No confirmed link to this symbol.")).toBeTruthy();
+    expect(screen.queryByText("Nothing calls, reads or tests this symbol.")).toBeNull();
+    await user.click(screen.getByRole("radio", { name: "Function" }));
+    const again = await screen.findByRole("region", { name: "Function level" });
+    await user.click(within(again).getByRole("button", { name: "Show it" }));
+    expect(await screen.findByRole("region", { name: "Called by · 1" })).toBeTruthy();
+    expect(screen.queryByText(/possible caller is hidden/)).toBeNull();
+    expect(screen.getByRole("button", { name: /with disputed/ })).toBeTruthy();
+  });
+
+  it("says so in the inspector's lists and the code of each use too, both ways", async () => {
+    const user = userEvent.setup();
+    setup(`/explorer?symbol=${encodeURIComponent(ID)}`, { doubted: true });
+    const inspector = await screen.findByRole("complementary", { name: "Inspector" });
+    await openTab(user, inspector, /^Relations/);
+    expect(await within(inspector).findByText("No confirmed relations found by the index yet.")).toBeTruthy();
+    expect(within(inspector).getByText(/^1 possible caller is hidden/)).toBeTruthy();
+    expect(within(inspector).getByText(/^2 possible calls are hidden/)).toBeTruthy();
+    await openTab(user, inspector, "References");
+    expect(await within(inspector).findByText("No confirmed use.")).toBeTruthy();
+    expect(within(inspector).getByText(/^1 possible caller is hidden/)).toBeTruthy();
+    await openTab(user, inspector, "Call tree");
+    expect(await within(inspector).findByText("No confirmed call.")).toBeTruthy();
+    expect(within(inspector).getByText(/^1 possible caller is hidden/)).toBeTruthy();
+    await user.click(within(inspector).getByRole("radio", { name: "Callees" }));
+    expect(await within(inspector).findByText(/^2 possible calls are hidden/)).toBeTruthy();
+    expect(within(inspector).queryByText(/possible caller/)).toBeNull();
+    await user.click(screen.getByRole("radio", { name: "Code" }));
+    const code = await screen.findByRole("region", { name: "Where it is used" });
+    expect(await within(code).findByText("No confirmed use, so there is no calling code to show.")).toBeTruthy();
+    expect(within(code).getByText(/^1 possible caller is hidden/)).toBeTruthy();
+  });
+
+  it("says so beside a list that is only short: a test alone does not read as no caller", async () => {
+    const user = userEvent.setup();
+    setup(`/explorer?symbol=${encodeURIComponent(ID)}`, { doubted: "beside" });
+    const inspector = await screen.findByRole("complementary", { name: "Inspector" });
+    await openTab(user, inspector, /^Relations/);
+    expect(await within(inspector).findByRole("button", { name: /test_total/ })).toBeTruthy();
+    expect(within(inspector).getByText(/^1 possible caller is hidden/)).toBeTruthy();
+    expect(within(inspector).getByText(/^2 possible calls are hidden/)).toBeTruthy();
+    await openTab(user, inspector, "References");
+    expect(await within(inspector).findByText("1 use")).toBeTruthy();
+    expect(within(inspector).getByText(/^1 possible caller is hidden/)).toBeTruthy();
+    await user.click(screen.getByRole("radio", { name: "Code" }));
+    const code = await screen.findByRole("region", { name: "Where it is used" });
+    expect(await within(code).findByText("1 use")).toBeTruthy();
+    expect(within(code).getByText(/^1 possible caller is hidden/)).toBeTruthy();
+  });
+
+  it("says so in Flows, and follows disputed calls there once they are shown", async () => {
+    const user = userEvent.setup();
+    const { requests } = setup(`/explorer?symbol=${encodeURIComponent(ID)}`, { doubted: true });
+    const inspector = await screen.findByRole("complementary", { name: "Inspector" });
+    await openTab(user, inspector, "Flows");
+    const panel = await within(inspector).findByRole("region", { name: "Flows through this symbol" });
+    expect(
+      await within(panel).findByText("No confirmed flow from an entry point reaches this symbol within 3 calls."),
+    ).toBeTruthy();
+    const asked = () => requests.filter((u) => u.pathname.endsWith("/flows/trace")).at(-1)?.searchParams;
+    expect(asked()?.get("include_disputed")).toBeNull();
+    await user.click(within(panel).getByRole("button", { name: "Show it" }));
+    await waitFor(() => expect(asked()?.get("include_disputed")).toBe("true"));
+    expect(asked()?.get("min_confidence")).toBe("low");
+    expect(await within(panel).findByText("No entry point reaches this symbol within 3 calls.")).toBeTruthy();
+    expect(within(panel).queryByText(/possible caller/)).toBeNull();
+  });
+
+  it("says the filters hide disputed callers when Edges has calls off", async () => {
+    const user = userEvent.setup();
+    setup(`/explorer?symbol=${encodeURIComponent(ID)}`, { doubted: true });
+    await screen.findByText("No confirmed caller.");
+    await user.keyboard("f");
+    await user.click(await screen.findByRole("button", { name: /^Edges/ }));
+    await user.click(await screen.findByRole("checkbox", { name: /^Calls/ }));
+    expect(await screen.findByText("The filters hide its callers.")).toBeTruthy();
+    expect(screen.getByText("The filters hide what it calls.")).toBeTruthy();
+    expect(screen.queryByText("Nothing calls it.")).toBeNull();
+  });
+
+  it("says the filters hide the callers when they emptied the list", async () => {
+    const user = userEvent.setup();
+    setup(`/explorer?symbol=${encodeURIComponent(ID)}`);
+    await screen.findByRole("region", { name: /^Called by/ });
+    await user.keyboard("f");
+    await user.click(await screen.findByRole("button", { name: /^Symbols/ }));
+    await user.click(await screen.findByRole("checkbox", { name: "Functions" }));
+    expect(await screen.findByText("The filters hide its callers.")).toBeTruthy();
+    expect(screen.queryByText("No caller found.")).toBeNull();
   });
 
   it("zooms one level at a time and stops at the ends", () => {

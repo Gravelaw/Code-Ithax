@@ -708,7 +708,7 @@ class Services:
         """A symbol, its children, and its relations both ways: ``callers`` are the edges into it, of every
         kind but ``contains`` (calls, references, reads and writes, tests and covers, inherits, overrides,
         imports), ``callees`` the edges out of it; calls a precise indexer disputed (IDX-07) only with
-        ``include_disputed``. Its children stand for its ``contains`` edges."""
+        ``include_disputed``, but always counted in ``disputed``. Its children stand for its ``contains`` edges."""
         self._check_id(symbol_id)
         store = self.workspaces.get(wid).store
         # Every kind: the inspector's Relations groups and the Explorer's Reads and Covered by read them here
@@ -724,6 +724,9 @@ class Services:
                 "callers": [asdict(e) for e in store.edges(symbol_id, "in", kinds, include_disputed=include_disputed)],
                 "callees": [asdict(e) for e in store.edges(symbol_id, "out", kinds, include_disputed=include_disputed)],
                 "unfollowed": dict(zip(("calls_in", "calls_out"), store.unfollowed_calls([symbol_id]), strict=True)),
+                "disputed": {
+                    f"calls_{d}": store.disputed_calls([symbol_id], d).get(symbol_id, 0) for d in ("in", "out")
+                },
             }
 
     def symbol_edges(
@@ -1237,12 +1240,13 @@ class Services:
         depth: int = 3,
         min_confidence: str = "medium",
         limit: int = 500,
+        include_disputed: bool = False,
     ) -> dict[str, Any]:
         """Symbols, callers, flows and tests a symbol or a unified diff affects (ADPT-03, UC-09)."""
         if symbol_id:
             self._check_id(symbol_id)
         floor = self._confidence(min_confidence)
-        return impact.impact(self.workspaces.get(wid), symbol_id, diff, depth, floor, limit)
+        return impact.impact(self.workspaces.get(wid), symbol_id, diff, depth, floor, limit, include_disputed)
 
     QUERY_VIEWS = query_views.VIEWS  # documented views and their columns, for the MCP tool text
 
@@ -1589,7 +1593,7 @@ class Services:
         aliases: list[str] | None = None,
     ) -> dict[str, Any]:  # fmt: skip
         """Approve a word with a meaning and other words for it, or hide it (ADR-83)."""
-        return concepts.put(self.workspaces.get(wid), term, status, meaning, aliases or [])
+        return concepts.put(self.workspaces.get(wid), term, status, meaning, aliases)
 
     def forget_concept(self, wid: str, term: str) -> None:
         concepts.forget(self.workspaces.get(wid), term)

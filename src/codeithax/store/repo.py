@@ -3150,6 +3150,17 @@ class Store:
                 {**concept, "aliases": json.dumps(concept["aliases"])},
             )
 
+    def move_concepts(self, keys: dict[str, str]) -> None:
+        """Give decisions other keys, all at once: a new key can be the old one of another decision."""
+        with self.tx() as c:
+            held = [dict(r) for r in c.execute("SELECT * FROM concepts") if r["key"] in keys]
+            c.executemany("DELETE FROM concepts WHERE key=?", [(r["key"],) for r in held])
+            c.executemany(
+                """INSERT INTO concepts(key, term, status, meaning, aliases, updated_at)
+                   VALUES (:key, :term, :status, :meaning, :aliases, :updated_at)""",
+                [{**r, "key": keys[r["key"]]} for r in held],
+            )
+
     def delete_concept(self, key: str) -> bool:
         with self.tx() as c:
             return c.execute("DELETE FROM concepts WHERE key=?", (key,)).rowcount > 0
@@ -3410,6 +3421,21 @@ class Store:
             (*params, limit, offset),
         )
         return [self._entry(r) for r in rows], counts
+
+    def disputed_calls(self, symbol_ids: Collection[str], direction: str) -> dict[str, int]:
+        """Symbol ID -> how many symbols call it (``in``) or it calls (``out``) only by a disputed edge
+        (IDX-07), which reads leave out by default; a symbol with none is not listed. An empty list beside
+        such a count is not "nothing calls it"."""
+        if not symbol_ids:
+            return {}
+        mine = "src" if direction == "out" else "dst"
+        rows = self._read(
+            f"""SELECT ms.s, COUNT(*) FROM idx.strs ms JOIN idx.edges e ON e.{mine}=ms.id
+                WHERE ms.s IN (SELECT value FROM json_each(?)) AND e.kind=? AND e.state=1
+                GROUP BY ms.id""",
+            (json.dumps(sorted(symbol_ids)), int(EdgeKind.CALLS)),
+        )
+        return {str(s): int(n) for s, n in rows}
 
     def unfollowed_calls(self, symbol_ids: Collection[str]) -> tuple[int, int]:
         """Calls the index could not follow, for a graph that would otherwise read as complete:

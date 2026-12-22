@@ -103,8 +103,9 @@ def import_links(ws: Workspace, prefix: str = "") -> list[tuple[str, str]]:
     ]
 
 
-def unused(ws: Workspace, prefix: str = "") -> list[SymbolRow]:
-    """The functions and methods under ``prefix`` that nothing in the project seems to use (ADR-44)."""
+def unused(ws: Workspace, prefix: str = "") -> tuple[list[SymbolRow], list[SymbolRow]]:
+    """The functions and methods under ``prefix`` that nothing in the project seems to use (ADR-44), and
+    those that only disputed calls reach."""
     lines: dict[str, list[str]] = {}
 
     def decorated(path: str, line: int) -> bool:
@@ -118,7 +119,7 @@ def unused(ws: Workspace, prefix: str = "") -> list[SymbolRow]:
         text = lines[path]
         return 0 < line <= len(text) and text[line - 1].lstrip().startswith("@")
 
-    return [
+    found = [
         s
         for s in ws.store.unused_functions(prefix)
         if s.name not in _ENTRY
@@ -128,6 +129,9 @@ def unused(ws: Workspace, prefix: str = "") -> list[SymbolRow]:
         and not (s.lang == "py" and decorated(s.path, s.start_line))
         and not _asv_benchmark(s.lang, s.path, s.name)
     ]
+    # One that only disputed calls reach (IDX-07) is not known to be unused, so it is kept apart.
+    doubted = ws.store.disputed_calls([s.id for s in found], "in")
+    return [s for s in found if s.id not in doubted], [s for s in found if s.id in doubted]
 
 
 def health(ws: Workspace, path_prefix: str, limit: int) -> dict[str, Any]:
@@ -138,7 +142,7 @@ def health(ws: Workspace, path_prefix: str, limit: int) -> dict[str, Any]:
     prefix = path_prefix.strip("/")
     store = ws.store
     groups = cycles(import_links(ws, prefix))
-    possibly = unused(ws, prefix)
+    possibly, only_doubted = unused(ws, prefix)
     unreadable = store.unreadable_files(prefix)
     return {
         "path_prefix": prefix,
@@ -147,7 +151,12 @@ def health(ws: Workspace, path_prefix: str, limit: int) -> dict[str, Any]:
             "files": sum(len(g) for g in groups),
             "items": [{"files": g} for g in groups[:limit]],
         },
-        "unused": {"count": len(possibly), "items": [asdict(s) for s in possibly[:limit]]},
+        "unused": {
+            "count": len(possibly),
+            "items": [asdict(s) for s in possibly[:limit]],
+            "disputed": len(only_doubted),
+            "disputed_items": [asdict(s) for s in only_doubted[:limit]],
+        },
         "unreadable": {
             "count": len(unreadable),
             "failed": sum(1 for _p, state, _n in unreadable if state == "failed"),

@@ -40,6 +40,12 @@ export function callsOf(detail: SymbolDetail): Pick<SymbolDetail, "callers" | "c
   return { callers: detail.callers.filter(calls), callees: detail.callees.filter(calls) };
 }
 
+/** "2 callers", and how many more are known only by a call a precise indexer could not confirm (left out of
+ * the count), so that "0 callers" never stands for hidden ones. An older server counts none. */
+export function callsText(n: number, one: string, disputed: number | undefined): string {
+  return `${plural(n, one)}${disputed ? ` (${disputed} more not confirmed)` : ""}`;
+}
+
 /** The words for a set of linked tests' last results: "2 tests, 1 failing". */
 export function testsSummary(tests: readonly LinkedTest[]): string {
   if (tests.length === 0) return "no tests";
@@ -62,8 +68,14 @@ export function symbolLenses(detail: SymbolDetail, tests: readonly LinkedTest[],
     self ? { path: detail.path, line: e.line ?? detail.start_line } : { path: e.other_path, line: e.line ?? 1 };
   const { callers, callees } = callsOf(detail);
   const lenses: LensInfo[] = [
-    { title: plural(callers.length, "caller"), places: callers.map((e) => site(e, false)) },
-    { title: plural(callees.length, "callee"), places: callees.map((e) => site(e, true)) },
+    {
+      title: callsText(callers.length, "caller", detail.disputed?.calls_in),
+      places: callers.map((e) => site(e, false)),
+    },
+    {
+      title: callsText(callees.length, "callee", detail.disputed?.calls_out),
+      places: callees.map((e) => site(e, true)),
+    },
     {
       title: testsSummary(tests),
       places: tests.flatMap((t) => (t.file ? [{ path: t.file, line: t.line ?? 1 }] : [])),

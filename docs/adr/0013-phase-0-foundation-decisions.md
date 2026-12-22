@@ -1289,6 +1289,11 @@ named `benchmarks` (asv's default `benchmark_dir`, at any depth) is left out whe
 rule needs both the folder and the name: a `time_it` or a `setup` elsewhere is still listed, and so is a
 helper in `benchmarks/` with any other name. Ruled out: reading `asv.conf.json` for another
 `benchmark_dir` (a later change may), and leaving every function in a `benchmarks` folder out.
+- Addendum (2026-12-22, disputed callers): a function that only disputed calls reach (IDX-07: a precise
+  indexer looked at the call and could not confirm its target) is not known to be unused, nor to be used. Until now
+  it was listed as unused; it now leaves `unused.count` and `unused.items` for a list of its own
+  (`unused.disputed`, `unused.disputed_items`), which the Health block shows apart. The price is a second list
+  to read, some of it really unused. Rules out taking a disputed call as proof either way.
 
 ## ADR-45 Notes on symbols are kept on them by ID, fingerprint and text likeness after every pass
 
@@ -1744,6 +1749,13 @@ helper in `benchmarks/` with any other name. Ruled out: reading `asv.conf.json` 
   it on. A read of a class or a module is not followed: `isinstance(x, Store)` or an import would make
   most of a project "affected". A name used only as a call's receiver (`PATTERN.sub(...)`) has no `reads`
   edge, so that use is still missed.
+- Addendum 6 (2026-12-22, what an answer left out): disputed calls stay hidden by default (IDX-07), but no
+  answer may read as "nothing calls it" because of that. `GET /symbol` always counts the callers and
+  callees known only by a disputed call (`disputed`). `impact` counts the callers within its depth that it
+  left out (`hidden`: `disputed`, and `low_confidence` for those below `min_confidence`), and follows
+  disputed ones with `include_disputed`. The web app says the count wherever a list is empty or short for
+  that reason, with a button that shows them; the Flows tab counts the symbol's own callers, not those
+  further up. Rules out turning disputed calls on by default.
 
 ## ADR-52 Suspects of an error are ranked on request from coverage, distance, changes, writes and tests
 
@@ -3316,7 +3328,8 @@ helper in `benchmarks/` with any other name. Ruled out: reading `asv.conf.json` 
      else the file, else the function. The home is shown with it, so a wrong draft can be traced.
   3. A person approves a word (with the drafted meaning or their own, and other words for it), hides it, or
      adds one the code does not have. Only these decisions are kept, in `concepts` (state.db version 20), by
-     the stems of the word, so they outlast an index rebuild.
+     the stems of the word, so they outlast an index rebuild. Letters of other alphabets and the signs of C++
+     and C# count. A field left out of a decision keeps what was written before.
   4. `explore` uses approved concepts only. A question that has the word, or another word for it, also looks
      for the rest of its words at nine tenths of the weight, and the answer starts with what the word means.
   5. Agents read concepts (MCP `concepts`), drafts marked as drafts. No tool lets an agent approve one.
@@ -3331,6 +3344,38 @@ helper in `benchmarks/` with any other name. Ruled out: reading `asv.conf.json` 
   stems only. Two things with one name are one concept. Decisions stay on this computer, as bookmarks do; a
   shared glossary would need files in the repository, as notes have (ADR-46). Ruled out: an LLM that writes
   meanings unasked, and an ontology language (OWL, RDF), which adds a second model beside the index.
+
+## ADR-84 Agents get lean answers, and what was cut on request
+
+- Status: accepted (2026-12-22, Graph lane). Adds NAV-07; applies the spec's "Rules for every tool".
+- Problem: an agent pays for every token of an answer, and keeps paying while it stays in its context. The
+  MCP SDK wrote answers as indented JSON and, for tools that return text, sent them a second time as
+  structured content. `focus_graph` two steps around a busy class was 43,000 tokens. The descriptions of
+  the tools alone are over 9,000, before the first question.
+- Decision (`mcp/lean.py`, one place for every tool):
+  1. Answers are JSON without spaces, line breaks or null fields. A list of three objects or more is a
+     table, `{"columns": [...], "rows": [...]}`, with the fields of an object inside an object named by
+     path (`symbol.id`). Text answers go out as they are, once. What a function of the project returned
+     (`json`) keeps its nulls: they are its result.
+  2. An answer is at most about 4,000 tokens. The list that is longest, not counting the lists inside it,
+     is cut first, so a class with 200 methods loses methods, not its name. `cut` says which list, how much
+     of it was sent and a handle; the tool `more` takes the handle and sends the next part. A table is cut
+     at whole rows, also one that the tool itself wrote (`query_graph`).
+  3. The newest 64 cut lists are kept in memory by the MCP server, as they were when the tool answered.
+     An older handle is refused with a message that says to ask again.
+  4. Schemas go out without the titles the SDK adds. `codeithax mcp --tools core` offers 15 tools of 49,
+     for clients that load every description at the start. The default stays all of them, because many
+     clients now load descriptions only when needed.
+- REST is unchanged: the app needs whole answers and pays no tokens. The service layer is shared as before.
+- Measured on this repository with 16 sample calls: 152,000 tokens before, 83,000 with the format alone,
+  27,000 with the cap. The eleven that needed no cut went from 16,800 to 9,700.
+  Tool definitions: 9,300 for all 49, 2,700 for the core 15 (10,900 before, for 48).
+- Consequences: an answer reads less well to a person, who has the app. A client that parsed the JSON must
+  read tables and take a missing field as null. Token counts are the estimate of ADR-82. One long text (a
+  diff) is not cut, as it is what was asked for and has its own limits; the lists beside it then still get
+  a quarter of the cap, so such an answer can be longer. The lines of a file are a list, so they are cut
+  and read on with `more`. Ruled out: compression that
+  drops facts it guesses to be unimportant, and a new text format, which models know less well than JSON.
 
 ## ADR-85 Named views are files in the project
 

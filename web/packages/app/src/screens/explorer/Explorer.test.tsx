@@ -1897,7 +1897,7 @@ describe("focus graph", () => {
     expect(asked("/graph/focus").at(-1)?.searchParams.get("include_disputed")).toBe("true");
     expect(asked("/symbol").at(-1)?.searchParams.get("include_disputed")).toBe("true");
     // The legend under the graph says what a dashed call means, without hovering.
-    expect(screen.getAllByText(/Dashed or marked disputed: Jedi checked the call/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/Dashed or marked disputed: a closer check of the call/).length).toBeGreaterThan(0);
     expect(
       screen.getAllByText(/~ medium: bound in the same file, through self\. or through imports\./).length,
     ).toBeGreaterThan(0);

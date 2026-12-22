@@ -23,6 +23,10 @@ run the local server (UI, REST, WebSocket, MCP over HTTP)
 
 MCP over stdio (proxies to the server, starting it if needed)
 
+| Argument | What it does |
+|---|---|
+| `--tools` `TOOLS` | core: only the 15 tools for most work, for a client that loads every tool description at the start One of: `all`, `core`. Default: `all`. |
+
 ## `codeithax index`
 
 index a folder once and print counts

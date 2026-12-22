@@ -180,7 +180,7 @@ def cmd_mcp(args: argparse.Namespace) -> int:
         here: Path | None = Path.cwd()  # the agent's project: the workspace a call that names none uses
     except OSError:  # a folder deleted under the agent
         here = None
-    mcp = build_mcp(RemoteBackend(f"http://127.0.0.1:{info['port']}", info["token"], here))
+    mcp = build_mcp(RemoteBackend(f"http://127.0.0.1:{info['port']}", info["token"], here), args.tools)
     mcp.run("stdio")
     return 0
 
@@ -402,6 +402,12 @@ def build_parser() -> argparse.ArgumentParser:
     s.set_defaults(fn=cmd_serve)
 
     m = sub.add_parser("mcp", help="MCP over stdio (proxies to the server, starting it if needed)")
+    m.add_argument(
+        "--tools",
+        choices=("all", "core"),
+        default="all",
+        help="core: only the 15 tools for most work, for a client that loads every tool description at the start",
+    )
     m.set_defaults(fn=cmd_mcp)
 
     i = sub.add_parser("index", help="index a folder once and print counts")
