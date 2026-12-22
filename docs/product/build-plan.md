@@ -72,7 +72,9 @@ combined graph and code view in the browser app (ADPT-06, #97).
    that follow the cursor (done, #336, #339, the graph and code view as the panel's graph), with a Run block command (done, #337); test-to-code links in the Testing view (done, #337); the
    JupyterLab frontend (side panel, cell toolbar, note markers, ui-core panels; done, #340 and this PR); remote setups (SSH,
    WSL, containers, Codespaces) checked end to end (in progress: VS Code's remote extension host checked with `code serve-web`, which found and fixed Testing view IDs VS Code refused; `docs/guides/remote.md` says what to install where and lists the checks; a run on a real SSH host, WSL and a codespace needs a person); the extensions' end-to-end tests (done for both, #343 and this PR; running them in CI is the owner's `.github` change).
-7. Waiting on the owner: merging PR 320 and setting Pages to GitHub Actions; pre-release builds on the
+7. The design and frontend review of 2026-12-22 (owner's ask): the report is done
+   (`docs/reviews/design-frontend-2026-12.md`); its fixes are the "Design and frontend review lane" below.
+8. Waiting on the owner: merging PR 320 and setting Pages to GitHub Actions; pre-release builds on the
    VS Code Marketplace, Open VSX and PyPI (the `codeithax` package is ready for PyPI: metadata, a README
    with absolute links, checks; `docs/guides/release.md` lists the owner's one-time setup, a trusted
    publisher and the upload job in `release.yml`, and the release steps); the subscription route for LLM features (MCP deprecated
@@ -420,6 +422,31 @@ graph that people and agents can both walk; `docs/clean-room/nav-05-explore.md`)
    descriptions sent up front (about 9,500 tokens for the 46 tools before `explore`).
 4. Then: an Ask screen for NAV-05 and the concepts.
 
+**Design and frontend review lane** (owner, 2026-12-22: review the design and the frontend of the
+application, then fix what it finds). IDs such as D1 and C1 are findings in
+`docs/reviews/design-frontend-2026-12.md`. Windows of 900 px or less, 400% zoom and reflow belong to the
+Phase 6 accessibility item, not here.
+
+1. D1: never say "nothing calls it" while disputed callers are hidden. `GET /symbol`, `POST /impact` and
+   `GET /stats/health` count them; Explorer, Reading mode, Impact and Health say the number and offer to
+   show them (VIEW-02, ADPT-03, STATS-07, IDX-07).
+2. Small clear bugs in one PR: the rail scrolls (D2), base link style (D11), buttons that do not wrap
+   (D12), page titles (D13), Summaries in the rail (D10), the wrong Show as table hint (first half of
+   D14), a skip link (D16), the toolbar row (D17), status hints only where they work (D18) (NAV-04, NFR-11).
+3. Room for the content: no empty inspectors (D6), one side pane at a time on narrower windows, Split view
+   side by side (D3), an error's facts shown once (D15) (VIEW-02, TEST-05, TRACE-10).
+4. The Tests screen: one table that draws only visible rows, foldable files, views apart from filters (D4),
+   within the 100 ms of NFR-15 (TEST-05, TEST-06, TEST-07).
+5. Filters, tabs and the open folder in the URL, so Back and reload keep them (D5) (NAV-04).
+6. Shared frontend code: query-key module with a coverage test (C2), one copy of `Segmented`, `plural`,
+   language and kind names (C3, D19, D20), helpers out of screen files (C5).
+7. Screens loaded when first opened (C1), and Not found and error pages in the app's own style (D23).
+8. Overview toolbar on one row (D7), one folder filter from the Files pane (D9), Project stats layout (D8),
+   the Project level's table and labels (rest of D14) (VIEW-01, STATS-03).
+9. The remaining low findings (D21, D22, D24), and unknown request fields refused (C6).
+
+C4 (large components) has no task of its own: split each file in the task that changes it.
+
 **Journeys by career level** (owner, 2026-12-22: user journey maps from a beginner to a principal
 software developer). Each level was walked through the browser app on Code-Ithax's own repository
 (491 files, 1,420 tests); the map with screenshots is the "Six developer journeys" artifact. Wrong answers
@@ -668,6 +695,8 @@ A plain `[ ]` is not started. A pull request that finishes or advances a task up
 - [ ] *In progress.* Performance pass against all NFR targets on benchmark repos (NFR-01 to NFR-03 at 100,000 lines and NFR-05 at a million lines measured by `scripts/bench_index.py`; CI checks the first). A saved file at a million lines re-indexes in 0.02 s (#300). NFR-04 measured in the browser by `scripts/overview_fps.mjs` (#327): 23 frames per second while pointing at the 2,000-box Overview, 42 to 48 once its boxes and lines were memoised.
 
 - [ ] *In progress.* Accessibility audit (WCAG 2.1 AA) and the list-based graph alternative (table views beside the Overview and Focus graphs). Automated audit and keyboard pass done (#328, `docs/reviews/accessibility-2026-12.md`). 400% zoom and reflow done (`scripts/reflow_check.mjs`). Open: screen reader runs by a person
+
+- [ ] *In progress.* Design and frontend review of the application, and its fixes. Review done (`docs/reviews/design-frontend-2026-12.md`). Open: the nine tasks of the Design and frontend review lane
 
 - [x] Security review of the sandbox, token flow, MCP approval paths and LLM data handling (redaction, what is sent). Done: #301, #303, #306, #308; report in `docs/security/review-2026-12.md`
 
