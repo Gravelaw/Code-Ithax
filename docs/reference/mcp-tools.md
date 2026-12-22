@@ -63,6 +63,18 @@ The suspects of a traced error (its id from trace_error): the symbols likeliest 
 | `error_id` | yes |  |
 | `limit` |  |  |
 
+## `explore`
+
+Start here. Ask how something works, or where it is, in plain words ('how are redirects followed?'); names from the code help. One answer in about `budget` tokens (300 to 20000): the symbols that matter in reading order, callers first, the best with source, the rest as an excerpt or one line, and the links between them by step number (? marks a low-confidence one). An ID is the `##` heading joined to the name under it. expand=[ids] reads symbols whole; known=[ids] names code you already have, so it is not sent again.
+
+| Parameter | Required | Description |
+|---|---|---|
+| `workspace` |  |  |
+| `question` |  |  |
+| `budget` |  |  |
+| `expand` |  |  |
+| `known` |  |  |
+
 ## `export_graph`
 
 The focus graph of a symbol (view 'focus', symbol_id, hops, kinds) or the module graph (view 'modules', path_prefix, level, cluster) as a file's text: format 'mermaid' (to show in Markdown), 'dot' (Graphviz), 'graphml' (Gephi, yEd) or 'json'. Returns text, a suggested filename and media_type, node and edge counts, and truncated when the limit cut the graph short.

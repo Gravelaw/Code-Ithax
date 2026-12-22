@@ -97,7 +97,16 @@ codeithax policy path/to/project default              # back to the default
 
 Running anything also needs `codeithax trust path/to/project`.
 
+## Asking with fewer tokens
+
+`explore` takes a question in plain words and answers in one call: the code that matters, in reading
+order, in about 2,000 tokens (set `budget` for more or less). The agent then reads any symbol whole with
+`expand`, and names the code it already has in `known`, so that code is not sent twice. The other tools
+are for exact follow-ups: every caller of one function, the tests to run for a change.
+
 ## Good first questions
+
+- "Use code-ithax explore: how does a request get from the route to the database?"
 
 - "Use code-ithax: what calls `save` in this project, and which tests cover it?"
 - "Show the module graph of `src/` as Mermaid." (`export_graph`)

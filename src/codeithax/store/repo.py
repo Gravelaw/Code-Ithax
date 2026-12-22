@@ -1813,6 +1813,66 @@ class Store:
         )
         return [self._symbol(r) for r in rows]
 
+    def match_word(
+        self, forms: Sequence[str], prefix: bool, limit: int, side_first: bool = False
+    ) -> list[tuple[SymbolRow, float, bool]]:
+        """Symbols with one of these words (or, with ``prefix``, a word starting with one) in their name,
+        signature or docstring, best first, as
+        (symbol, text rank, side): the rank is higher for a better match and for a rarer word, and ``side``
+        marks tests, generated files and type stubs, which a question about the code rarely means (ADR-82):
+        they come after every other match, or before with ``side_first``."""
+        forms = [w for w in forms if w and all(ch.isalnum() or ch == "_" for ch in w)]
+        if not forms:
+            return []
+        rank = "bm25(symbols_fts, 10.0, 4.0, 0.5, 1.5, 8.0)"
+        rows = self._read(
+            self._SYMBOL_SELECT.replace(
+                "SELECT", f"SELECT {rank} AS rank, (f.is_test_file OR f.is_generated OR {_STUB_FILE}) AS side,", 1
+            )
+            + " JOIN idx.symbols_fts fts ON fts.rowid=sy.sid WHERE symbols_fts MATCH ? AND NOT "
+            + _FOLDED_OVERLOAD
+            + f" ORDER BY side{' DESC' * side_first}, rank LIMIT ?",
+            (" OR ".join(f'"{w}"' + "*" * prefix for w in forms), limit),
+        )
+        return [(self._symbol(r), -float(r["rank"]), bool(r["side"]) or bool(r["is_test"])) for r in rows]
+
+    def paths_with(self, text: str, limit: int) -> tuple[list[str], int]:
+        """Application files with facts whose path holds ``text`` (any case), shortest first, and how many
+        files the index holds: a rare word in a path says more (ADR-82)."""
+        rows = self._read(
+            f"""SELECT fp.s AS path FROM idx.files f JOIN idx.strs fp ON fp.id=f.path_sid
+               WHERE instr(lower(fp.s), ?) AND NOT f.is_test_file AND NOT f.is_generated AND NOT {_STUB_FILE}
+                 AND f.state='indexed' ORDER BY length(fp.s), fp.s LIMIT ?""",
+            (text.lower(), limit),
+        )
+        total = _first(self._read("SELECT COUNT(*) AS n FROM idx.files"))
+        return [r["path"] for r in rows], int(total["n"]) if total else 0
+
+    def side_files(self, paths: Collection[str]) -> set[str]:
+        """Those of ``paths`` that are test files, generated files or type stubs."""
+        rows = self._read(
+            f"""SELECT fp.s AS path FROM idx.files f JOIN idx.strs fp ON fp.id=f.path_sid
+                WHERE fp.s IN (SELECT value FROM json_each(?))
+                  AND (f.is_test_file OR f.is_generated OR {_STUB_FILE})""",
+            (json.dumps(sorted(paths)),),
+        )
+        return {r["path"] for r in rows}
+
+    def used_by_counts(self, symbol_ids: Collection[str]) -> dict[str, int]:
+        """How many symbols call or extend each of these (undisputed edges): a hub is used by many."""
+        out: dict[str, int] = {}
+        ids = list(symbol_ids)
+        for i in range(0, len(ids), 500):  # stay under SQLite's bound-parameter limit
+            chunk = ids[i : i + 500]
+            rows = self._read(
+                f"""SELECT s.s AS id, COUNT(*) AS n FROM idx.strs s JOIN idx.edges e ON e.dst=s.id
+                    WHERE s.s IN ({",".join("?" * len(chunk))}) AND e.state=0
+                      AND e.kind IN ({int(EdgeKind.CALLS)}, {int(EdgeKind.INHERITS)}) GROUP BY s.s""",
+                chunk,
+            )
+            out.update({r["id"]: int(r["n"]) for r in rows})
+        return out
+
     def symbols_named(self, name: str, lang: str) -> list[SymbolRow]:
         """Every symbol of one language with exactly this name, in any file (no ranking, no page)."""
         rows = self._read(self._SYMBOL_SELECT + " WHERE n.s=? AND f.lang=?", (name, lang))
