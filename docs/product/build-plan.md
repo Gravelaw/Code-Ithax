@@ -434,7 +434,7 @@ Phase 6 accessibility item, not here.
    `POST /impact` and `GET /stats/health` count them; Explorer, Reading mode, Impact and Health say the
    number, and Explorer and Impact offer to show them (VIEW-02, ADPT-03, STATS-07, IDX-07; ADR-44 addendum,
    ADR-51 addendum 6).
-2. Done: the small clear bugs. The rail scrolls (D2), one base link style (D11), buttons that do
+2. Done (this PR): the small clear bugs. The rail scrolls (D2), one base link style (D11), buttons that do
    not wrap (D12), page titles (D13), Summaries in the rail and the breadcrumb, without its
    "Write one above" when no model is set up (D10), no Show as table hint where there is no table (first
    half of D14), Skip to content (D16), the toolbar row (D17), status hints only where they work (D18), and
