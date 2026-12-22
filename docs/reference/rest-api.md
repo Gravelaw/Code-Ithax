@@ -114,4 +114,7 @@ schema is `web/packages/api-client/openapi.json` in the repository.
 | GET | `/api/v1/ws/{ws}/tests/status` | Test status of each code symbol a test is linked to: failing, passing or not_run. A symbol left out has no linked test (untested). |
 | GET | `/api/v1/ws/{ws}/tests/summary` | Test stats under a folder or file (STATS-04, STATS-05): tests by state, last result and flaky (also per framework, language or folder with group_by), the share of functions a test is linked to, and the share of measured statement lines some test reaches. |
 | GET | `/api/v1/ws/{ws}/tests/unreached` | Lines no test reaches (TEST-07, ADR-39): statement lines of each measured application file under a folder or file that no test's fresh coverage holds, grouped by the function around them. |
+| GET | `/api/v1/ws/{ws}/views` | The named views saved in the project as `.codeithax/views/<id>.json` files (VIEW-09). |
+| POST | `/api/v1/ws/{ws}/views` | Save what a screen shows under a name; 409 when the name is taken, unless `replace` is set. |
+| DELETE | `/api/v1/ws/{ws}/views/{view_id}` | Delete View |
 | GET | `/launch` | The UI is opened with ?token=…; move it into a cookie and drop it from the URL. ``next`` is the app's page to open (an editor's "Show in graph", ADR-60 addendum): a path on this server only, so the redirect can never leave it. |
