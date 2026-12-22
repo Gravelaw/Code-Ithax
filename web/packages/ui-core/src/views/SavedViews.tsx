@@ -55,6 +55,18 @@ export function SavedViews({ ws, shown }: { ws: string; shown?: Shown }) {
     enabled: open && Boolean(ws),
     queryFn: async () => must((await api.GET("/api/v1/ws/{ws}/views", { params: { path: { ws } } })).data),
   });
+  const items = views.data?.items ?? [];
+  // A deleted view's row goes with the button that had focus: it moves to the row now in its place, else the
+  // last one, else what comes after the list.
+  const panelRef = useRef<HTMLElement>(null);
+  const focusAfter = useRef<{ gone: string; at: number }>(undefined);
+  useEffect(() => {
+    const f = focusAfter.current;
+    if (!f || items.some((v) => v.id === f.gone)) return;
+    focusAfter.current = undefined;
+    const rows = panelRef.current?.querySelectorAll<HTMLElement>(".cx-saved-view > .cx-button") ?? [];
+    (rows[Math.min(f.at, rows.length - 1)] ?? panelRef.current)?.focus();
+  }, [items]);
   const done = () => client.invalidateQueries({ queryKey: ["views", ws] });
   const save = useMutation({
     mutationFn: async (v: { name: string; shown: Shown; replace: boolean }) =>
@@ -72,8 +84,12 @@ export function SavedViews({ ws, shown }: { ws: string; shown?: Shown }) {
     },
   });
   const remove = useMutation({
-    mutationFn: async (id: string) => {
-      await api.DELETE("/api/v1/ws/{ws}/views/{view_id}", { params: { path: { ws, view_id: id } } });
+    mutationFn: async (v: SavedView) => {
+      await api.DELETE("/api/v1/ws/{ws}/views/{view_id}", { params: { path: { ws, view_id: v.id } } });
+      return v;
+    },
+    onSuccess: (v) => {
+      focusAfter.current = { gone: v.id, at: items.findIndex((i) => i.id === v.id) };
     },
     onSettled: () => {
       setAsked(undefined);
@@ -81,21 +97,28 @@ export function SavedViews({ ws, shown }: { ws: string; shown?: Shown }) {
     },
   });
   const show = (v: SavedView) => {
+    setAsked(undefined);
     setOpening(v);
     if (v.screen === "overview") navigate({ to: "/overview", search: {} });
     else navigate({ to: "/explorer", search: { symbol: (v.state as ExplorerState).symbol } });
   };
-  const items = views.data?.items ?? [];
   const wanted = name.trim().replace(/\s+/g, " ");
   const taken = items.some((v) => v.name.toLowerCase() === wanted.toLowerCase());
   const error = save.error ?? remove.error ?? views.error;
   return (
     <>
-      <ToggleButton isSelected={open} onChange={setOpen} className="cx-button">
+      <ToggleButton
+        isSelected={open}
+        onChange={(on) => {
+          setOpen(on);
+          setAsked(undefined);
+        }}
+        className="cx-button"
+      >
         Saved views {open ? "▾" : "▸"}
       </ToggleButton>
       {open && (
-        <section className="cx-saved-views" aria-label="Saved views">
+        <section ref={panelRef} tabIndex={-1} className="cx-saved-views" aria-label="Saved views">
           {items.length > 0 && (
             <ul className="cx-rel-list" aria-label="Views in this project">
               {items.map((v) => (
@@ -110,7 +133,7 @@ export function SavedViews({ ws, shown }: { ws: string; shown?: Shown }) {
                     onPress={() => {
                       if (asked !== v.id) return setAsked(v.id);
                       save.reset();
-                      remove.mutate(v.id);
+                      remove.mutate(v);
                     }}
                   >
                     {asked === v.id ? "Delete it?" : "Delete"}
@@ -132,6 +155,7 @@ export function SavedViews({ ws, shown }: { ws: string; shown?: Shown }) {
               onSubmit={(e) => {
                 e.preventDefault();
                 if (!wanted) return;
+                setAsked(undefined);
                 remove.reset(); // the status line tells of the last change only
                 save.mutate({ name: wanted, shown, replace: taken });
               }}
@@ -164,6 +188,7 @@ export function SavedViews({ ws, shown }: { ws: string; shown?: Shown }) {
               ? `Could not ${save.error ? "save" : remove.error ? "delete" : "load"} the view. ${error.message}`
               : ""}
             {save.data && !error ? `Saved “${save.data.name}”.` : ""}
+            {remove.data && !error ? `Deleted “${remove.data.name}”.` : ""}
           </p>
         </section>
       )}

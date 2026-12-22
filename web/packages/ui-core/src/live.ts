@@ -145,6 +145,8 @@ export function applyEvent(
       void client.invalidateQueries({ queryKey: ["outline", ws] });
       void client.invalidateQueries({ queryKey: ["source", ws] });
     }
+    // Every view of edges, whether or not a precise check follows this pass.
+    for (const key of EDGE_KEYS) void client.invalidateQueries({ queryKey: ws ? [key, ws] : [key] });
     // A whole pass may also take the commit's stats snapshot (ADR-42), so the stats read again too.
     for (const key of [
       "files",
@@ -160,6 +162,8 @@ export function applyEvent(
       "notes",
       "clusters",
       "bookmarks",
+      // A pull can bring saved views with the code; one that brings only views is read on the window's next focus.
+      "views",
       // A summary turns stale when the code it describes changes (DOC-05).
       "summaries",
       "summary",
@@ -299,6 +303,9 @@ export function applyEvent(
         "jobs",
       ])
         void client.invalidateQueries({ queryKey: [key] });
+    // The Overview's "No test" marks follow discovery and coverage; its other graphs do not (VIEW-07).
+    if (ENDED.has(ev.type) && type.startsWith("tests."))
+      void client.invalidateQueries({ queryKey: ["modules", ws], predicate: (q) => q.queryKey.at(-1) === "untested" });
     // A precise check confirms, disputes or rebinds edges: every view of edges reads again, wherever
     // the check was started and whether or not the view that started it is still open (IDX-07).
     if (ENDED.has(ev.type) && EDGE_JOBS.has(type))

@@ -508,6 +508,15 @@ def test_a_flow_goes_through_a_property_read_on_the_way_to_a_call(tmp_path: Path
         ("self.p += 1", 1),
         ("self.p.a += 1", 1),
         ("self.p = 1", 0),
+        ("with box as self.p: pass", 0),
+        ("with box as self.p.a: pass", 1),
+        ("for self.p in box: pass", 0),
+        ("for self.p, x in box: pass", 0),
+        ("[1 for self.p in box]", 0),
+        ("del self.p", 0),
+        ("del box, (self.p, box)", 0),
+        ("del self.p.a", 1),
+        ("del self.p[0]", 1),
         ("self.other.go()", 0),
         ("box.p.go()", 0),
         ("f = lambda self: self.p.go()", 0),
@@ -521,6 +530,23 @@ def test_a_property_read_through_self_is_a_read_in_every_form(line: str, reads: 
     src = f"class C:\n    @property\n    def p(self): pass\n    def go(self, box, cls):\n        {line}\n"
     refs = PythonAdapter().extract("m.py", src.encode()).references
     assert sum(r.local_target == "C.p" and not r.hidden for r in refs if r.kind == EdgeKind.READS) == reads
+
+
+def test_a_handler_reached_through_a_property_is_the_entry_point(tmp_path: Path) -> None:
+    code = (
+        "import argparse\n\n\nclass T:\n    def run(self):\n        pass\n\n\nclass C:\n    @property\n"
+        "    def tools(self):\n        return T()\n\n    def build(self):\n"
+        "        sub = argparse.ArgumentParser().add_subparsers()\n"
+        '        s = sub.add_parser("index")\n        s.set_defaults(func=self.tools.run)\n'
+    )
+    services, wid = _open(tmp_path, {"m.py": code})
+    try:
+        ws = services.workspaces.get(wid)
+        upgrade_calls(ws.root, ws.store, threading.Lock())
+        found = services.entry_points(wid, "cli")["entries"]
+        assert [(e["id"], e["detail"]) for e in found] == [("py:m.py:T.run", "index")]
+    finally:
+        services.close()
 
 
 def test_what_a_call_is_handed_through_a_local_name_is_a_read() -> None:

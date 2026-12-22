@@ -274,6 +274,14 @@ def _is_target(node: Node) -> bool:
     )
 
 
+def _is_deleted(node: Node) -> bool:
+    """Whether ``del`` removes this name or attribute, alone or in a list."""
+    p = node.parent
+    while p is not None and (p.type in _PATTERNS or p.type == "expression_list"):
+        p = p.parent
+    return p is not None and p.type == "delete_statement"
+
+
 _GETTERS = frozenset({"property", "cached_property", "abstractproperty"})
 
 
@@ -623,15 +631,15 @@ class _Extractor:
             """A function handed to a call through a local name: a nested function, a method of ``self`` or an
             attribute of a parameter (`call(services.list_tests)`). The first two bind here; the third is
             stored hidden, so only the precise tier says what it is."""
-            name, argument = of_self(dotted, hidden), _is_argument(target)
-            if name is not None and (not argument or dotted.count(".") > 1):
+            name, argument, on_the_way = of_self(dotted, hidden), _is_argument(target), dotted.count(".") > 1
+            if argument and ("." in dotted or dotted not in glob):
+                ref(EdgeKind.READS, target, dotted)
+                refs[-1].passed = True
+                if name is not None and not on_the_way:
+                    refs[-1].local_target = f"__member__:{self_q}:{name}"
+            # After the whole name: an entry point's handler is the first reference at its place.
+            if on_the_way or not (argument or _is_target(target) or _is_deleted(target)):
                 read_of_self(target, dotted, hidden)
-            if not argument or ("." not in dotted and dotted in glob):
-                return
-            ref(EdgeKind.READS, target, dotted)
-            refs[-1].passed = True
-            if name is not None and dotted.count(".") == 1:
-                refs[-1].local_target = f"__member__:{self_q}:{name}"
 
         def write(target: Node, hidden: frozenset[str]) -> None:
             """An assignment target: a global name, an attribute or a subscript, or a tuple of them."""

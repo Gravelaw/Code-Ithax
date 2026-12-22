@@ -8,11 +8,15 @@ from pathlib import Path
 
 import httpx
 import pytest
+from fastapi.testclient import TestClient
 
+from codeithax.api.app import create_app
 from codeithax.core.errors import CodeIthaxError
 from codeithax.index.indexer import index_workspace
 from codeithax.mcp.server import RemoteBackend
 from codeithax.services.core import Services
+from codeithax.services.overlays import Overlay
+from codeithax.store.repo import TestRow as Row
 
 FILES = {
     "app/__init__.py": "",
@@ -167,3 +171,80 @@ async def test_remote_backend_routes() -> None:
     assert seen[1].path == "/api/v1/ws/w/graph/modules" and seen[1].params["prefix"] == "src"
     assert seen[2].path == "/api/v1/ws/w/graph/focus" and seen[2].params["id"] == "py:a.py:f"
     assert seen[2].params["kinds"] == "calls"
+
+
+def test_an_overlay_marks_nodes_over_the_whole_project(graph: tuple[Services, str]) -> None:
+    services, wid = graph
+    root = services.workspaces.get(wid).root
+    # app/service.py -> lib/store.py -> lib/back.py -> app/service.py is a cycle through both folders;
+    # tools/late.py imports a file that imports it back inside a function, which is not one (ADR-44).
+    (root / "lib/store.py").write_text(
+        "import lib.back\n\n\ndef save():\n    write_rows()\n\n\ndef write_rows():\n    pass\n"
+    )
+    (root / "lib/back.py").write_text("import app.service\n\n\ndef lonely():\n    pass\n")
+    (root / "tools/late.py").write_text("import tools.report\n")
+    (root / "tools/report.py").write_text("def report():\n    import tools.late\n    write_rows()\n")
+    (root / "test_store.py").write_text("from lib.store import save\n\n\ndef test_save():\n    save()\n")
+    ws = services.workspaces.get(wid)
+    index_workspace(ws.root, ws.store)
+
+    def marks(out: dict[str, object]) -> dict[str, tuple[int, int]]:
+        return {m["id"]: (m["marked"], m["total"]) for m in out["overlay"]["marks"]}  # type: ignore[index]
+
+    assert services.module_graph(wid)["overlay"] is None
+    ring = ["app/service.py", "lib/back.py", "lib/store.py"]
+    out = services.module_graph(wid, overlay="cycles")
+    assert marks(out) == {".": (0, 1), "app": (1, 3), "lib": (2, 3), "tools": (0, 2)}
+    assert out["overlay"]["links"] == [{"src": "app", "dst": "lib"}, {"src": "lib", "dst": "app"}]
+    assert out["overlay"]["cycles"] == [{"files": ring, "nodes": ["app", "lib"]}]
+    # Under a folder the cycle that leaves it still counts, with only the links between files shown.
+    inside = services.module_graph(wid, path_prefix="lib", level="file", overlay="cycles")
+    assert marks(inside) == {"lib/__init__.py": (0, 1), "lib/back.py": (1, 1), "lib/store.py": (1, 1)}
+    assert inside["overlay"]["links"] == [{"src": "lib/store.py", "dst": "lib/back.py"}]
+    assert inside["overlay"]["cycles"] == [{"files": ring, "nodes": ring[1:]}]
+    assert services.module_graph(wid, path_prefix="tools", overlay="cycles")["overlay"]["cycles"] == []
+
+    # lonely and report are used by nothing; main is an entry point. Files with no function have no mark.
+    unused = services.module_graph(wid, level="file", overlay="unused")
+    assert marks(unused) == {
+        "app/main.py": (0, 1),
+        "app/service.py": (0, 2),
+        "lib/back.py": (1, 1),
+        "lib/store.py": (0, 2),
+        "tools/report.py": (1, 1),
+    }
+    # No test was looked for yet: every function is without one.
+    assert marks(services.module_graph(wid, path_prefix="lib", overlay="untested")) == {"lib": (3, 3)}
+    # A discovered test of save() takes it and write_rows, which it calls, off the list; lonely stays, as
+    # Tests' gaps say (TEST-07).
+    row = Row(
+        "pytest:test_store.py::test_save", "py:test_store.py:test_save", "test_save", "test_store.py", 4, {}, "runnable"
+    )
+    ws.store.replace_tests("pytest", "", [row])
+    ws.store.relink_tests()
+    untested = marks(services.module_graph(wid, path_prefix="lib", level="file", overlay="untested"))
+    assert untested == {"lib/back.py": (1, 1), "lib/store.py": (0, 2)}
+    assert [i["qualname"] for i in services.coverage_gaps(wid, "lib")["items"]] == ["lonely"]
+    # Clusters roll up the files in them.
+    by_cluster = services.module_graph(wid, level="cluster", overlay="unused")
+    assert sum(m["marked"] for m in by_cluster["overlay"]["marks"]) == 2
+    for wrong in ("", "cycle"):
+        with pytest.raises(CodeIthaxError):
+            services.module_graph(wid, overlay=wrong)
+    # The route passes the overlay on, and refuses one it does not know.
+    token, port, url = "t" * 40, 47126, f"/api/v1/ws/{wid}/graph/modules"
+    with TestClient(create_app(services, token, port), base_url=f"http://127.0.0.1:{port}") as c:
+        c.headers["Authorization"] = f"Bearer {token}"
+        assert c.get(url).json()["overlay"] is None
+        for kind in ("cycles", "unused", "untested"):
+            sent = c.get(url, params={"overlay": kind}).json()["overlay"]
+            assert sent["kind"] == kind and sent == services.module_graph(wid, overlay=kind)["overlay"]
+        assert c.get(url, params={"overlay": "galaxy"}).status_code == 400
+
+
+def test_every_cycle_with_a_marked_file_is_sent() -> None:
+    """However many there are: a list cut short would say "none" about a file that its box marks."""
+    groups = [[f"g{i}/a.py", f"g{i}/b.py"] for i in range(150)]
+    files = [f for g in groups for f in g]
+    out = Overlay("cycles", dict.fromkeys(files, 1), dict.fromkeys(files, 1), groups).on(set(files), lambda f: f)
+    assert {n for c in out["cycles"] for n in c["nodes"]} == {m["id"] for m in out["marks"] if m["marked"]}

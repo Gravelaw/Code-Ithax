@@ -978,10 +978,14 @@ def create_app(services: Services, token: str, port: int, webui: Path = WEBUI) -
         limit: int = 200,
         include_disputed: bool = False,
         cluster: str | None = None,
+        overlay: str | None = None,
     ) -> dict[str, Any]:
         """Folders, files or module clusters under a path prefix and the dependencies between them;
-        ``cluster`` keeps the files of one cluster."""
-        return await call(services.module_graph, ws, prefix, level, min_confidence, limit, include_disputed, cluster)
+        ``cluster`` keeps the files of one cluster, ``overlay`` (cycles, unused or untested) counts on each
+        node what is marked of its total."""
+        return await call(
+            services.module_graph, ws, prefix, level, min_confidence, limit, include_disputed, cluster, overlay
+        )
 
     @app.get("/api/v1/ws/{ws}/graph/export", response_model=m.GraphExportOut)
     async def export_graph(
