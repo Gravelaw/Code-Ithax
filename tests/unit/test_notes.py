@@ -12,6 +12,7 @@ import pytest
 
 from codeithax.core.errors import CodeIthaxError
 from codeithax.core.ids import make_id
+from codeithax.mcp.lean import unpack
 from codeithax.services.core import Services
 
 BODY = "    total = 0\n    for x in items:\n        total += x * weight\n    return total\n"
@@ -252,14 +253,14 @@ async def test_notes_over_rest_and_mcp(tmp_path: Path, services: Services) -> No
     services.add_note(wid, weigh, "For agents", ["a"])
     res = await build_mcp(LocalBackend(services)).call_tool("list_notes", {"workspace": wid, "tag": "a"})
     sc = getattr(res, "structuredContent", None)
-    out = sc.get("result", sc) if sc else json.loads(res.content[0].text)
+    out = sc.get("result", sc) if sc else unpack(json.loads(res.content[0].text))
     assert [n["body"] for n in out["items"]] == ["For agents"]
     services.add_note(wid, f"{weigh}/for[1]", "On the loop", ["b"])
     res = await build_mcp(LocalBackend(services)).call_tool(
         "list_notes", {"workspace": wid, "symbol_id": f"{weigh}/for[1]"}
     )
     sc = getattr(res, "structuredContent", None)
-    out = sc.get("result", sc) if sc else json.loads(res.content[0].text)
+    out = sc.get("result", sc) if sc else unpack(json.loads(res.content[0].text))
     assert [(n["body"], n["block_path"], n["block_lines"]) for n in out["items"]] == [("On the loop", "for[1]", [3, 4])]
 
 
@@ -579,7 +580,7 @@ async def test_agent_notes_follow_the_folder_policy(tmp_path: Path, services: Se
     async def add(**args: object) -> dict[str, object]:
         res = await mcp.call_tool("add_note", {"workspace": wid, "symbol_id": weigh, **args})
         sc = getattr(res, "structuredContent", None)
-        out = sc.get("result", sc) if sc else json.loads(res.content[0].text)
+        out = sc.get("result", sc) if sc else unpack(json.loads(res.content[0].text))
         assert isinstance(out, dict), res
         return out
 

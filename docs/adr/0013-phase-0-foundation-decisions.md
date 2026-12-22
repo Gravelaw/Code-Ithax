@@ -3319,3 +3319,31 @@ helper in `benchmarks/` with any other name. Ruled out: reading `asv.conf.json` 
   stems only. Two things with one name are one concept. Decisions stay on this computer, as bookmarks do; a
   shared glossary would need files in the repository, as notes have (ADR-46). Ruled out: an LLM that writes
   meanings unasked, and an ontology language (OWL, RDF), which adds a second model beside the index.
+
+## ADR-84 Agents get lean answers, and what was cut on request
+
+- Status: accepted (2026-12-22, Graph lane). Adds NAV-07; applies the spec's "Rules for every tool".
+- Problem: an agent pays for every token of an answer, and keeps paying while it stays in its context. The
+  MCP SDK wrote answers as indented JSON and, for tools that return text, sent them a second time as
+  structured content. `focus_graph` two steps around a busy class was 43,000 tokens. The descriptions of
+  the tools alone are over 9,000, before the first question.
+- Decision (`mcp/lean.py`, one place for every tool):
+  1. Answers are JSON without spaces, line breaks or null fields. A list of three objects or more is a
+     table, `{"columns": [...], "rows": [...]}`, with the fields of an object inside an object named by
+     path (`symbol.id`). Text answers go out as they are, once.
+  2. An answer is at most about 4,000 tokens. The list that is longest, not counting the lists inside it,
+     is cut first, so a class with 200 methods loses methods, not its name. `cut` says which list, how much
+     of it was sent and a handle; the tool `more` takes the handle and sends the next part.
+  3. The newest 64 cut lists are kept in memory by the MCP server, as they were when the tool answered.
+     An older handle is refused with a message that says to ask again.
+  4. Schemas go out without the titles the SDK adds. `codeithax mcp --tools core` offers 15 tools of 49,
+     for clients that load every description at the start. The default stays all of them, because many
+     clients now load descriptions only when needed.
+- REST is unchanged: the app needs whole answers and pays no tokens. The service layer is shared as before.
+- Measured on this repository with 16 sample calls: 152,000 tokens before, 83,000 with the format alone,
+  27,000 with the cap. The eleven that needed no cut went from 16,800 to 9,700.
+  Tool definitions: 9,300 for all 49, 2,700 for the core 15 (10,900 before, for 48).
+- Consequences: an answer reads less well to a person, who has the app. A client that parsed the JSON must
+  read tables and take a missing field as null. Token counts are the estimate of ADR-82. One long text (a
+  file, a diff) is not cut, as it is what was asked for and has its own limits. Ruled out: compression that
+  drops facts it guesses to be unimportant, and a new text format, which models know less well than JSON.

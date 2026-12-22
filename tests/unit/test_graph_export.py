@@ -18,6 +18,7 @@ from codeithax.api.app import create_app
 from codeithax.core.errors import CodeIthaxError
 from codeithax.graph import export
 from codeithax.index.indexer import index_workspace
+from codeithax.mcp.lean import unpack
 from codeithax.mcp.server import LocalBackend, RemoteBackend, build_mcp
 from codeithax.services.core import Services
 
@@ -165,7 +166,7 @@ async def test_rest_and_mcp(graph: tuple[Services, str]) -> None:
     )
     assert not getattr(res, "isError", getattr(res, "is_error", False)), res
     sc = getattr(res, "structuredContent", None)
-    out = sc.get("result", sc) if sc else json.loads(res.content[0].text)
+    out = sc.get("result", sc) if sc else unpack(json.loads(res.content[0].text))
     assert out["format"] == "mermaid" and out["text"].startswith("flowchart LR\n") and out["edges"] == 1
 
 

@@ -14,6 +14,7 @@ from test_history import Repo
 
 from codeithax.core.errors import CodeIthaxError
 from codeithax.history import source
+from codeithax.mcp.lean import unpack
 from codeithax.services import history
 from codeithax.services.core import Services
 
@@ -135,7 +136,7 @@ async def test_graph_changes_over_rest_and_mcp(tmp_path: Path, services: Service
     res = await build_mcp(remote).call_tool("graph_changes", {"workspace": wid, "path_prefix": "calc"})
     assert not getattr(res, "isError", False), res
     sc = getattr(res, "structuredContent", None)
-    out = sc.get("result", sc) if sc else json.loads(res.content[0].text)
+    out = sc.get("result", sc) if sc else unpack(json.loads(res.content[0].text))
     assert [(e["source"], e["target"]) for e in out["removed"]] == [("py:calc.py:total", "py:lib.py:helper")]
     bad = await remote.client.get(f"/api/v1/ws/{wid}/history/graph", params={"from_rev": "-x"})
     assert bad.status_code == 400
