@@ -650,6 +650,19 @@ describe("call cards", () => {
     expect(within(code).getByText(/^1 possible caller is hidden/)).toBeTruthy();
   });
 
+  it("shows a disputed caller even when the Symbols filter would still hide it", async () => {
+    const user = userEvent.setup();
+    setup(`/explorer?symbol=${encodeURIComponent(ID)}`, { doubted: true });
+    await screen.findByText("No confirmed caller.");
+    await user.keyboard("f");
+    await user.click(await screen.findByRole("button", { name: /^Symbols/ }));
+    await user.click(await screen.findByRole("checkbox", { name: "Functions" }));
+    await user.keyboard("{Escape}");
+    const level = screen.getByRole("region", { name: "Function level" });
+    await user.click(await within(level).findByRole("button", { name: "Show it" }));
+    expect(await screen.findByRole("region", { name: "Called by · 1" })).toBeTruthy();
+  });
+
   it("says so in Flows, and follows disputed calls there once they are shown", async () => {
     const user = userEvent.setup();
     const { requests } = setup(`/explorer?symbol=${encodeURIComponent(ID)}`, { doubted: true });
