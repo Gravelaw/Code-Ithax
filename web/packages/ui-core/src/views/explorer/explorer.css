@@ -273,6 +273,7 @@ textarea.cx-input {
 }
 .cx-edge-row > * {
   min-width: 0;
+  overflow-wrap: anywhere; /* a name longer than the pane wraps inside it */
 }
 .cx-edge-row:hover {
   background: var(--hover);

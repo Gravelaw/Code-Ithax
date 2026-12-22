@@ -100,9 +100,7 @@ export function JobsScreen() {
           ) : jobs.data ? (
             <p className="cx-empty">This job is not among the 50 newest jobs.</p>
           ) : null
-        ) : (
-          <p className="cx-faint">Select a job to see its result.</p>
-        )
+        ) : undefined
       }
     >
       {jobs.isError && <p className="cx-empty">Could not load the jobs. {jobs.error.message}</p>}

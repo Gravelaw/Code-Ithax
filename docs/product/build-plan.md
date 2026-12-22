@@ -434,14 +434,16 @@ Phase 6 accessibility item, not here.
    `POST /impact` and `GET /stats/health` count them; Explorer, Reading mode, Impact and Health say the
    number, and Explorer and Impact offer to show them (VIEW-02, ADPT-03, STATS-07, IDX-07; ADR-44 addendum,
    ADR-51 addendum 6).
-2. Done (this PR): the small clear bugs. The rail scrolls (D2), one base link style (D11), buttons that do
+2. Done: the small clear bugs. The rail scrolls (D2), one base link style (D11), buttons that do
    not wrap (D12), page titles (D13), Summaries in the rail and the breadcrumb, without its
    "Write one above" when no model is set up (D10), no Show as table hint where there is no table (first
    half of D14), Skip to content (D16), the toolbar row (D17), status hints only where they work (D18), and
    no notes request before the workspace is known (D26) (NAV-04, NFR-11).
-3. Room for the content: no empty inspectors (D6), one side pane at a time on narrower windows, Split view
-   side by side (D3), an error's facts shown once (D15) and its long
-   names kept inside the pane (D25) (VIEW-02, TEST-05, TRACE-10).
+3. Done (this PR): room for the content. No inspector until something is selected (D6); Split folds the
+   inspector, so graph and code are side by side at 1440 px (D3); an error's facts are said once, in the
+   headline (D15), and its long names and messages stay inside their pane (D25) (VIEW-02, TRACE-10). Files
+   is not folded for the person on narrower windows, as D3 suggested: the owner asked for it on every screen
+   (2026-12-14), and its fold button is one click.
 4. The Tests screen: one table that draws only visible rows, foldable files, views apart from filters (D4),
    within the 100 ms of NFR-15 (TEST-05, TEST-06, TEST-07).
 5. Filters, tabs and the open folder in the URL, so Back and reload keep them (D5) (NAV-04).
@@ -704,7 +706,7 @@ A plain `[ ]` is not started. A pull request that finishes or advances a task up
 
 - [ ] *In progress.* Accessibility audit (WCAG 2.1 AA) and the list-based graph alternative (table views beside the Overview and Focus graphs). Automated audit and keyboard pass done (#328, `docs/reviews/accessibility-2026-12.md`). 400% zoom and reflow done (`scripts/reflow_check.mjs`). Open: screen reader runs by a person
 
-- [ ] *In progress.* Design and frontend review of the application, and its fixes. Review done (`docs/reviews/design-frontend-2026-12.md`). Tasks 1 and 2 done. Open: tasks 3 to 9 of the Design and frontend review lane
+- [ ] *In progress.* Design and frontend review of the application, and its fixes. Review done (`docs/reviews/design-frontend-2026-12.md`). Tasks 1 to 3 done. Open: tasks 4 to 9 of the Design and frontend review lane
 
 - [x] Security review of the sandbox, token flow, MCP approval paths and LLM data handling (redaction, what is sent). Done: #301, #303, #306, #308; report in `docs/security/review-2026-12.md`
 

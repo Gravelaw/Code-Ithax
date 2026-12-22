@@ -67,13 +67,7 @@ export function SummariesScreen() {
       picked={selected}
       title="Summaries"
       meta="Drafts of README summaries, written by an agent or by the model you set up. Nothing is written to a README until you accept a draft."
-      inspector={
-        selected ? (
-          <SummaryReview key={selected} ws={ws} id={selected} />
-        ) : (
-          <p className="cx-faint">Select a summary to review it against the README it would replace.</p>
-        )
-      }
+      inspector={selected ? <SummaryReview key={selected} ws={ws} id={selected} /> : undefined}
     >
       {ws && <WriteSummary key={ws} ws={ws} onWritten={open} />}
       <ToggleButtonGroup

@@ -1831,6 +1831,32 @@ describe("focus graph", () => {
     expect(screen.getByRole("radio", { name: "Split" }).getAttribute("aria-checked")).toBe("true");
   });
 
+  it("folds the inspector in Split until it or a tab is asked for, and keeps the other views' fold", async () => {
+    const user = userEvent.setup();
+    const at = "/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area";
+    const history = createMemoryHistory({ initialEntries: [at] });
+    setup(at, { history });
+    const toggle = (words: string) => screen.findByRole("button", { name: words });
+    await toggle("Hide inspector");
+    await user.click(screen.getByRole("radio", { name: "Split" }));
+    await user.click(await toggle("Show inspector"));
+    await toggle("Hide inspector");
+    // Folded again for Split, and open as before in Graph.
+    await user.click(screen.getByRole("radio", { name: "Graph" }));
+    await toggle("Hide inspector");
+    await user.click(screen.getByRole("radio", { name: "Split" }));
+    await toggle("Show inspector");
+    // Another symbol does not open it; a link to a tab does.
+    act(() => history.push("/explorer?symbol=py%3Amain.py%3Asetup"));
+    await waitFor(() => expect(document.title).toContain("setup"));
+    await toggle("Show inspector");
+    act(() => history.push("/explorer?symbol=py%3Amain.py%3Asetup&tab=tests"));
+    await toggle("Hide inspector");
+    cleanup();
+    setup(`${at}&view=split&tab=run`);
+    await toggle("Hide inspector");
+  });
+
   it("shows each use as code in Split and Code views, loads more on request, and hides it in Graph", async () => {
     const user = userEvent.setup();
     const requests = setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area&zoom=file");

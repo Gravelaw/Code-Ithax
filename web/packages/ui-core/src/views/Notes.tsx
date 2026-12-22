@@ -207,12 +207,8 @@ export function NotesScreen() {
             <p className="cx-empty" role="alert">
               Could not read this note. {one.error.message}
             </p>
-          ) : (
-            <p className="cx-empty">
-              Select a note to read it, edit it or resolve it. Add notes from a symbol's Notes tab.
-            </p>
-          )
-        ) : null
+          ) : undefined
+        ) : undefined
       }
     >
       {ws && <Sharing ws={ws} />}

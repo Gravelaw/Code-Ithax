@@ -200,7 +200,10 @@ export function ExplorerScreen() {
         title="Explorer"
         // With a symbol open the location bar names it, so the graph gets the heading's room.
         quietTitle={Boolean(symbol)}
-        inspectorFor={symbol ? `${symbol}\n${tab ?? ""}` : undefined}
+        // Split needs the width for the graph beside the code, and the graph shows what Relations lists, so
+        // there only a tab that is asked for opens the inspector.
+        foldInspector={Boolean(symbol) && mode === "split"}
+        inspectorFor={!symbol ? undefined : mode !== "split" ? `${symbol}\n${tab ?? ""}` : tab && `${symbol}\n${tab}`}
         meta={files.data ? `${files.data.length} files indexed` : undefined}
         // No inspector until a symbol is open (Screens.md "Explorer"): the search and summaries get the width.
         inspector={

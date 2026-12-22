@@ -417,6 +417,21 @@ describe("shell chrome", () => {
     );
   });
 
+  it.each([
+    ["/tests", "Tests"],
+    ["/changes", "Changes"],
+    ["/notes", "Notes"],
+    ["/bookmarks", "Bookmarks"],
+    ["/errors", "Errors"],
+    ["/jobs", "Jobs"],
+    ["/summaries", "Summaries"],
+  ])("gives the inspector's room to the list on %s while nothing is selected", async (path, title) => {
+    renderApp(CHROME, path);
+    await screen.findByRole("heading", { level: 1, name: title });
+    await screen.findByText("billing");
+    expect(screen.queryByRole("complementary", { name: "Inspector" })).toBeNull();
+  });
+
   it("asks for no workspace's notes before the workspaces are known", async () => {
     renderApp(CHROME, "/overview");
     await screen.findByRole("heading", { level: 1, name: "Overview" });
