@@ -6331,6 +6331,9 @@
             },
             "type": "array"
           },
+          "elsewhere_total": {
+            "type": "integer"
+          },
           "files": {
             "type": "integer"
           },
@@ -6363,7 +6366,8 @@
           "total",
           "truncated",
           "items",
-          "elsewhere"
+          "elsewhere",
+          "elsewhere_total"
         ],
         "type": "object"
       },

@@ -105,9 +105,30 @@ def test_source_roots_leave_out_a_name_two_projects_share() -> None:
 
     paths = ["src/app/__init__.py", "src/app/m.py", "one/calc/__init__.py", "two/calc/__init__.py", "scripts/json.py"]
     roots = SourceRoots([*paths, "lib/tool.py", "top/__init__.py"])
-    assert roots.of("scripts/json.py") == ("lib", "src")  # a plain folder is no root
-    assert roots.of("top/__init__.py") == ("lib", "src")  # the workspace itself is on the path anyway
-    assert roots.of("two/calc/__init__.py") == ("two", "lib", "src")  # its own calc, never one's
+    uses = "import os\nfrom calc.a import price\n"
+    assert roots.of("scripts/json.py", uses) == ("lib", "src")  # a plain folder is no root
+    assert roots.of("top/__init__.py", uses) == ("lib", "src")  # the workspace itself is on the path anyway
+    assert roots.of("two/calc/__init__.py", uses) == ("two", "lib", "src")  # its own calc, never one's
+    assert roots.of("one/main.py", uses) == ("one", "lib", "src")  # a script beside the package it imports
+    assert roots.of("top/__init__.py", "import app.m\n") == ("lib", "one", "src", "two")  # no calc: no guess
+
+
+@pytest.mark.parametrize(
+    ("user", "files"),
+    [
+        ("tests/test_r.py", {"tests/__init__.py": "", "backend/tests/__init__.py": ""}),  # both have tests
+        ("backend/main.py", {"two/shopx/__init__.py": "", "two/shopx/a.py": SHOP}),  # both have shopx
+    ],
+)
+def test_a_name_two_projects_share_hides_no_call_it_does_not_decide(
+    tmp_path: Path, store: Store, user: str, files: dict[str, str]
+) -> None:
+    both = {"backend/shopx/__init__.py": "", "backend/shopx/a.py": SHOP, user: PAY, **files}
+    root = _write(tmp_path / "p", both)
+    index_workspace(root, store)
+    assert upgrade_calls(root, store, threading.Lock()).disputed == 0
+    got = {(d.split(":")[1], c) for s, d, k, c in store.edge_snapshot() if k == "calls" and s.endswith(":pay")}
+    assert got == {("backend/shopx/a.py", "high")}
 
 
 def test_a_file_changed_since_indexing_is_left_alone(tmp_path: Path, store: Store) -> None:

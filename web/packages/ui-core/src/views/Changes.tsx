@@ -329,7 +329,7 @@ export function ChangesScreen() {
             : c.items.length === 0
               ? `No uncommitted changes since HEAD (${c.head.slice(0, 8)}).`
               : `Changed since HEAD (${c.head.slice(0, 8)}), staged or not.`}
-          {c.truncated &&
+          {c.total > c.items.length &&
             ` Only the first ${c.items.length} of ${c.total} are listed: choose a folder to see the rest.`}
         </p>
       )}
@@ -343,6 +343,11 @@ export function ChangesScreen() {
               </li>
             ))}
           </ul>
+          {c.elsewhere_total > c.elsewhere.length && (
+            <p className="cx-faint">
+              {`Only the first ${c.elsewhere.length} of ${c.elsewhere_total} are listed: choose a folder to see the rest.`}
+            </p>
+          )}
         </section>
       )}
       {/* Grouped by file, each a table: Symbol, Change, What changed (the mockup's Changes board). */}

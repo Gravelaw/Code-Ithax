@@ -143,6 +143,7 @@ def test_a_change_reaches_the_code_that_reads_it(tmp_path: Path) -> None:
         "def show(row):\n    return isinstance(row, Row)\n\n\n"
         "def main():\n    return clean('x')\n"
     )
+    (root / "c.ts").write_text("export enum Color { Red }\n\nexport function pick() {\n  return Color.Red;\n}\n")
     services = Services(workers=1)
     try:
         wid = str(services.open_workspace(root)["id"])
@@ -154,6 +155,8 @@ def test_a_change_reaches_the_code_that_reads_it(tmp_path: Path) -> None:
             out = services.impact(wid, symbol_id=f"py:a.py:{name}")
             assert [(a["id"], a["depth"]) for a in out["affected"]] == [("py:a.py:clean", 1), ("py:a.py:main", 2)]
         assert services.impact(wid, symbol_id="py:a.py:Row")["affected"] == []
+        color = services.impact(wid, symbol_id="ts:c.ts:Color")["affected"]  # an enum carries its values
+        assert [a["id"] for a in color] == ["ts:c.ts:pick"]
     finally:
         services.close()
 

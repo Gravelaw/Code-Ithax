@@ -96,7 +96,7 @@ def _check_files(
         if hashlib.blake2b(data, digest_size=16).digest() != content_hash:
             continue  # changed since it was indexed; the next index pass asks again
         calls = [CallSite(r, line, col, name, kind == EdgeKind.READS) for r, line, col, name, kind in refs]
-        answer = resolver.resolve(path, data, calls, roots.of(path))
+        answer = resolver.resolve(path, data, calls, roots.of(path, data.decode("utf-8", "replace")))
         if answer is None:  # not checked: its edges keep their state
             if resolver.refused:
                 report.refused = True

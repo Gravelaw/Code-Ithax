@@ -176,13 +176,13 @@ def uncommitted(ws: Workspace, path_prefix: str = "", limit: int = 1000) -> dict
             then = source.blob(oid, blob_limit(rel)) if oid is not None else b""
             if then is None or (now_ is not None and _same(then, now_)):
                 continue  # HEAD's side cannot be read (too large, binary), or only line endings differ
-            changed_files.add(rel)
             ad = adapter_for(Path(rel).name, adapters)
             assert ad is not None
             old_syms = symbols_of(rel, then, ad) if oid is not None else {}
             new_syms = symbols_of(rel, now_, ad) if now_ is not None else {}
             if old_syms is None or new_syms is None:
                 continue
+            changed_files.add(rel)
             before.update(old_syms)
             after.update(new_syms)
         # all changed files at once, as the walker compares a commit: a symbol moved to another file pairs
@@ -205,13 +205,15 @@ def uncommitted(ws: Workspace, path_prefix: str = "", limit: int = 1000) -> dict
         raise CodeIthaxError("bad_request", str(e)) from e
     finally:
         source.close()
+    elsewhere = sorted(changed_files - with_symbols)
     return {
         "head": head,
         "files": len(with_symbols),
         "total": len(items),
-        "truncated": len(items) > limit,
+        "truncated": len(items) > limit or len(elsewhere) > limit,
         "items": items[:limit],
-        "elsewhere": sorted(changed_files - with_symbols),
+        "elsewhere": elsewhere[:limit],
+        "elsewhere_total": len(elsewhere),
     }
 
 

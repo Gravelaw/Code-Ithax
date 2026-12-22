@@ -1732,7 +1732,7 @@ helper in `benchmarks/` with any other name. Ruled out: reading `asv.conf.json` 
   entry, and one with nothing to run has none. Index schema 41 (42: comments before the docstring are skipped). Rules out treating any other file's
   module-level code as an entry point: it runs on import, not from outside.
 - Addendum 5 (2026-12-22, change detection follows reads): `impact` walks `reads` edges beside `calls`
-  when the thing read is a constant, variable, attribute, function or method, so a change to a constant
+  when the thing read is a constant, enum, variable, attribute, function or method, so a change to a constant
   reaches the code that uses it, and a function handed on by name (a callback) reaches the code that hands
   it on. A read of a class or a module is not followed: `isinstance(x, Store)` or an import would make
   most of a project "affected". A name used only as a call's receiver (`PATTERN.sub(...)`) has no `reads`
@@ -1866,7 +1866,8 @@ helper in `benchmarks/` with any other name. Ruled out: reading `asv.conf.json` 
 - Addendum (2026-12-22, HIST-02): a changed file in which no function or class changed (an edited
   constant, import or other module-level line) had no row, so the screen said nothing was uncommitted.
   `GET /history/uncommitted` and MCP `uncommitted_changes` list such files as `elsewhere`. Module-level
-  symbols are still not compared one by one, as in the walker (ADR-38).
+  symbols are still not compared one by one, as in the walker (ADR-38). `limit` cuts the list as it cuts
+  `items` (`elsewhere_total` counts them), and a file that could not be parsed is not listed.
 
 ## ADR-55 Hotspots score a symbol's changes in a window of walked commits times its size now
 
@@ -3232,9 +3233,10 @@ helper in `benchmarks/` with any other name. Ruled out: reading `asv.conf.json` 
   there after the installed packages. In a project whose packages sit in `src/` or a subfolder, an import
   was not found, or was found in an installed copy, so correct calls were never confirmed and method calls
   were disputed, which hides them. Each file is now sent with its import roots: its own source root (the
-  folder above its top package), then the workspace's other source roots whose top-level names no other
-  root shares, so two sample projects that both have an `app.py` never answer for each other. They are
+  folder above its top package, or the nearest one a script lies in), then the workspace's other source
+  roots. A root with a top-level name that another root has too is left out for files whose imports use
+  that name, so two sample projects that both have an `app.py` never answer for each other. They are
   placed after the standard library and before the first `site-packages`; the workspace folder stays last.
   The roots only say where Jedi reads source: the guards on compiled modules and trust are unchanged. On
   Code-Ithax's own repository, confirmed calls went from 3,002 to 7,715 and disputed ones from 1,357 to
-  393. `INDEX_SCHEMA_VERSION` is 43, so existing indexes are built and checked again.
+  393. `INDEX_SCHEMA_VERSION` is 43 (44 with the per-file rule for shared names), so existing indexes are built and checked again.
