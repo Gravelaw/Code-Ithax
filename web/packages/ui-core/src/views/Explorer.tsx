@@ -1,10 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
 import { getRouteApi, Link, useNavigate } from "@tanstack/react-router";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { must, useApi } from "../api.tsx";
 import { useWorkspace } from "../workspace.ts";
 import { CallCards } from "./explorer/CallCards.tsx";
 import { CodeSnippets } from "./explorer/CodeSnippets.tsx";
+import { ShowDisputed } from "./explorer/disputed.tsx";
 import { EdgeLegend, ExplorerToolbar, type ViewMode, type Zoom, zoomed } from "./explorer/ExplorerToolbar.tsx";
 import {
   disputedParam,
@@ -154,75 +155,79 @@ export function ExplorerScreen() {
     navigate({ to: "/explorer", search: {} });
     pick({ path, folder: false });
   };
+  // A note that disputed calls are hidden can turn them on; they are all low confidence, so that shows too.
+  const showDisputed = useCallback(() => setFilters((f) => ({ ...f, disputed: true, minConfidence: "low" })), []);
   return (
-    <Panes
-      title="Explorer"
-      // With a symbol open the location bar names it, so the graph gets the heading's room.
-      quietTitle={Boolean(symbol)}
-      inspectorFor={symbol ? `${symbol}\n${tab ?? ""}` : undefined}
-      meta={files.data ? `${files.data.length} files indexed` : undefined}
-      // No inspector until a symbol is open (Screens.md "Explorer"): the search and summaries get the width.
-      inspector={
-        ws && symbol ? (
-          <SymbolInspector ws={ws} id={symbol} tab={tab} filters={applied} langs={langs} onSelect={select} />
-        ) : undefined
-      }
-      // The files beside the search and the graph, not under the screens' list (owner, 2026-12-14).
-      side={side}
-    >
-      {ws ? (
-        <>
-          {!symbol && <SymbolSearch ws={ws} langs={langs} selected={symbol} onSelect={select} />}
-          {!symbol && filterBar && <FocusFilters value={filters} langs={langCounts} onChange={setFilters} />}
-          {status.isError && testsNarrowed(filters) && (
-            <p className="cx-empty" role="alert">
-              Could not load the test states, so the Tests filter hides nothing. {status.error.message}
-            </p>
-          )}
-          {!symbol && !place && <WaysIn />}
-          {!symbol && place && files.data && (
-            <PlaceSummary ws={ws} place={place} files={files.data} onPick={pick} onSelect={select} />
-          )}
-          {symbol && (
-            <>
-              <ExplorerToolbar
-                mode={mode}
-                onMode={setMode}
-                zoom={zoom}
-                onZoom={setZoom}
-                legend={legend}
-                onLegend={setLegend}
-                filters={filtersOpen}
-                onFilters={setFiltersOpen}
-                narrowed={narrowedCount(filters)}
-                disputed={"include_disputed" in disputedParam(filters)}
-              />
-              {filterBar && <FocusFilters value={filters} langs={langCounts} onChange={setFilters} />}
-              {legend && <EdgeLegend />}
-              <div className={mode === "split" ? "cx-graph-code" : undefined}>
-                {mode !== "code" &&
-                  (zoom === "function" ? (
-                    <CallCards key={symbol} ws={ws} id={symbol} filters={applied} onSelect={select} />
-                  ) : zoom === "file" || symbolPath === undefined ? (
-                    <FocusGraph ws={ws} id={symbol} filters={applied} onSelect={select} />
-                  ) : (
-                    <ProjectLevel ws={ws} path={symbolPath} onOpen={openFile} />
-                  ))}
-                {mode !== "graph" && (
-                  <div className="cx-code-pane">
-                    <SymbolCode ws={ws} id={symbol} filters={applied} />
-                    <CodeSnippets ws={ws} id={symbol} filters={applied} langs={langs} onSelect={select} />
-                  </div>
-                )}
-              </div>
-            </>
-          )}
-        </>
-      ) : failed ? (
-        <p className="cx-empty">Could not load the workspace list. Reload to try again.</p>
-      ) : loaded ? (
-        <p className="cx-empty">No workspace is open. Run `codeithax serve --open FOLDER`.</p>
-      ) : null}
-    </Panes>
+    <ShowDisputed value={showDisputed}>
+      <Panes
+        title="Explorer"
+        // With a symbol open the location bar names it, so the graph gets the heading's room.
+        quietTitle={Boolean(symbol)}
+        inspectorFor={symbol ? `${symbol}\n${tab ?? ""}` : undefined}
+        meta={files.data ? `${files.data.length} files indexed` : undefined}
+        // No inspector until a symbol is open (Screens.md "Explorer"): the search and summaries get the width.
+        inspector={
+          ws && symbol ? (
+            <SymbolInspector ws={ws} id={symbol} tab={tab} filters={applied} langs={langs} onSelect={select} />
+          ) : undefined
+        }
+        // The files beside the search and the graph, not under the screens' list (owner, 2026-12-14).
+        side={side}
+      >
+        {ws ? (
+          <>
+            {!symbol && <SymbolSearch ws={ws} langs={langs} selected={symbol} onSelect={select} />}
+            {!symbol && filterBar && <FocusFilters value={filters} langs={langCounts} onChange={setFilters} />}
+            {status.isError && testsNarrowed(filters) && (
+              <p className="cx-empty" role="alert">
+                Could not load the test states, so the Tests filter hides nothing. {status.error.message}
+              </p>
+            )}
+            {!symbol && !place && <WaysIn />}
+            {!symbol && place && files.data && (
+              <PlaceSummary ws={ws} place={place} files={files.data} onPick={pick} onSelect={select} />
+            )}
+            {symbol && (
+              <>
+                <ExplorerToolbar
+                  mode={mode}
+                  onMode={setMode}
+                  zoom={zoom}
+                  onZoom={setZoom}
+                  legend={legend}
+                  onLegend={setLegend}
+                  filters={filtersOpen}
+                  onFilters={setFiltersOpen}
+                  narrowed={narrowedCount(filters)}
+                  disputed={"include_disputed" in disputedParam(filters)}
+                />
+                {filterBar && <FocusFilters value={filters} langs={langCounts} onChange={setFilters} />}
+                {legend && <EdgeLegend />}
+                <div className={mode === "split" ? "cx-graph-code" : undefined}>
+                  {mode !== "code" &&
+                    (zoom === "function" ? (
+                      <CallCards key={symbol} ws={ws} id={symbol} filters={applied} onSelect={select} />
+                    ) : zoom === "file" || symbolPath === undefined ? (
+                      <FocusGraph ws={ws} id={symbol} filters={applied} onSelect={select} />
+                    ) : (
+                      <ProjectLevel ws={ws} path={symbolPath} onOpen={openFile} />
+                    ))}
+                  {mode !== "graph" && (
+                    <div className="cx-code-pane">
+                      <SymbolCode ws={ws} id={symbol} filters={applied} />
+                      <CodeSnippets ws={ws} id={symbol} filters={applied} langs={langs} onSelect={select} />
+                    </div>
+                  )}
+                </div>
+              </>
+            )}
+          </>
+        ) : failed ? (
+          <p className="cx-empty">Could not load the workspace list. Reload to try again.</p>
+        ) : loaded ? (
+          <p className="cx-empty">No workspace is open. Run `codeithax serve --open FOLDER`.</p>
+        ) : null}
+      </Panes>
+    </ShowDisputed>
   );
 }

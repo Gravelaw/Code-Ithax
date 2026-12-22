@@ -44,7 +44,7 @@ const CALLEES = [
 ];
 
 // isTest: the symbol is a test, and nothing links a test to it; testsFound: what GET /tests totals.
-function setup(path: string, opts: { isTest?: boolean; testsFound?: number } = {}) {
+function setup(path: string, opts: { isTest?: boolean; testsFound?: number; doubted?: boolean } = {}) {
   const requests: URL[] = [];
   const fetch = (async (req: Request) => {
     const url = new URL(req.url);
@@ -72,12 +72,21 @@ function setup(path: string, opts: { isTest?: boolean; testsFound?: number } = {
               parent_id: null,
               is_test: Boolean(opts.isTest),
               children: [],
-              callers:
-                opts.isTest || opts.testsFound === 0
+              callers: opts.doubted
+                ? url.searchParams.get("include_disputed")
+                  ? [
+                      edge("checkout_view", "api/checkout.py", "calls", 44, "(r)", {
+                        confidence: "low",
+                        disputed: true,
+                      }),
+                    ]
+                  : []
+                : opts.isTest || opts.testsFound === 0
                   ? CALLERS.filter((e) => e.kind !== "tests" && e.kind !== "covers")
                   : CALLERS,
-              callees: CALLEES,
-              unfollowed: { calls_in: 106, calls_out: 0 },
+              callees: opts.doubted ? [] : CALLEES,
+              disputed: { calls_in: opts.doubted ? 1 : 0, calls_out: 0 },
+              unfollowed: { calls_in: opts.doubted ? 0 : 106, calls_out: 0 },
             },
           ];
         case "/api/v1/ws/w1/graph/focus":
@@ -551,6 +560,37 @@ describe("call cards", () => {
     expect(unfollowedNote(0, "in", "mean")).toBeUndefined();
     expect(unfollowedNote(1, "in", "mean")).toBe("1 call named mean could not be followed; some may call it.");
     expect(unfollowedNote(1200, "out", "mean")).toBe("1,200 calls it makes could not be followed to their target.");
+  });
+
+  it("says a caller is hidden as disputed, never that nothing calls it, and shows it when asked", async () => {
+    const user = userEvent.setup();
+    setup(`/explorer?symbol=${encodeURIComponent(ID)}`, { doubted: true });
+    expect(await screen.findByText("No confirmed caller.")).toBeTruthy();
+    expect(screen.queryByText("Nothing calls it.")).toBeNull();
+    const level = screen.getByRole("region", { name: "Function level" });
+    expect(within(level).getByText(/^1 possible caller is hidden/)).toBeTruthy();
+    expect(within(level).queryByText(/possible call is hidden/)).toBeNull(); // it calls nothing disputed
+    // The File level's graph has no link either, and says why.
+    await user.click(screen.getByRole("radio", { name: "File" }));
+    expect(await screen.findByText("No confirmed link to this symbol.")).toBeTruthy();
+    expect(screen.queryByText("Nothing calls, reads or tests this symbol.")).toBeNull();
+    await user.click(screen.getByRole("radio", { name: "Function" }));
+    const again = await screen.findByRole("region", { name: "Function level" });
+    await user.click(within(again).getByRole("button", { name: "Show it" }));
+    expect(await screen.findByRole("region", { name: "Called by · 1" })).toBeTruthy();
+    expect(screen.queryByText(/possible caller is hidden/)).toBeNull();
+    expect(screen.getByRole("button", { name: /with disputed/ })).toBeTruthy();
+  });
+
+  it("says the filters hide the callers when they emptied the list", async () => {
+    const user = userEvent.setup();
+    setup(`/explorer?symbol=${encodeURIComponent(ID)}`);
+    await screen.findByRole("region", { name: /^Called by/ });
+    await user.keyboard("f");
+    await user.click(await screen.findByRole("button", { name: /^Symbols/ }));
+    await user.click(await screen.findByRole("checkbox", { name: "Functions" }));
+    expect(await screen.findByText("The filters hide its callers.")).toBeTruthy();
+    expect(screen.queryByText("No caller found.")).toBeNull();
   });
 
   it("zooms one level at a time and stops at the ends", () => {

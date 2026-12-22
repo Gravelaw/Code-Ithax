@@ -15,6 +15,7 @@ import { Panes } from "./Panes.tsx";
 import { MAX_IDS, testName } from "./Tests.tsx";
 import { distanceText, noTestsText, useTestsFound } from "./testsFound.ts";
 import "./explorer/explorer.css";
+import "./overview/overview.css";
 import "./impact.css";
 
 export type ImpactResult = components["schemas"]["ImpactOut"];
@@ -44,6 +45,8 @@ export function ImpactScreen() {
   const symbol = route.useSearch().symbol ?? "";
   const [draft, setDraft] = useState("");
   const [diff, setDiff] = useState("");
+  // Low-confidence and disputed callers are left out, and counted, until the person asks for them.
+  const [unsure, setUnsure] = useState(false);
   const [depth, setDepth] = useState(3);
   // A diff belongs to the workspace it was pasted in.
   const [diffOf, setDiffOf] = useState(ws);
@@ -55,19 +58,27 @@ export function ImpactScreen() {
   // A symbol in the address wins over a pasted diff, so a link always shows what it names.
   const asked = symbol ? { symbol_id: symbol } : diff ? { diff } : undefined;
   const impact = useQuery({
-    queryKey: ["impact", ws, asked, depth],
+    queryKey: ["impact", ws, asked, depth, unsure],
     enabled: Boolean(ws && asked),
     queryFn: async () =>
       must(
         (
           await api.POST("/api/v1/ws/{ws}/impact", {
             params: { path: { ws } },
-            body: { symbol_id: symbol, diff: symbol ? "" : diff, depth, limit: 500, min_confidence: "medium" },
+            body: {
+              symbol_id: symbol,
+              diff: symbol ? "" : diff,
+              depth,
+              limit: 500,
+              min_confidence: unsure ? "low" : "medium",
+              include_disputed: unsure,
+            },
           })
         ).data,
       ),
   });
   const r = impact.data;
+  const hidden = (r?.hidden?.disputed ?? 0) + (r?.hidden?.low_confidence ?? 0); // an older server counts none
   const found = useTestsFound(ws || undefined);
   const tests = (r?.tests ?? []).slice(0, MAX_IDS);
   const run = useJobRun(
@@ -234,7 +245,29 @@ export function ImpactScreen() {
             <h3>Callers</h3>
             {r.affected.length === 0 && (
               <p className="cx-empty">
-                {(r.unfollowed ?? 0) > 0 ? "No caller found." : "Nothing calls or reads the changed code."}
+                {hidden > 0
+                  ? "No confirmed caller."
+                  : (r.unfollowed ?? 0) > 0
+                    ? "No caller found."
+                    : "Nothing calls or reads the changed code."}
+              </p>
+            )}
+            {hidden > 0 && (
+              <p className="cx-warn-note">
+                {hidden === 1 ? "1 possible caller is" : `${hidden.toLocaleString("en")} possible callers are`} left
+                out, because the index is not sure of {hidden === 1 ? "it" : "them"}. Entry points and tests may be
+                missing too.{" "}
+                <button type="button" className="cx-link" onClick={() => setUnsure(true)}>
+                  Include {hidden === 1 ? "it" : "them"}
+                </button>
+              </p>
+            )}
+            {unsure && (
+              <p className="cx-faint">
+                Callers the index is not sure of are included.{" "}
+                <button type="button" className="cx-link" onClick={() => setUnsure(false)}>
+                  Leave them out
+                </button>
               </p>
             )}
             {(r.unfollowed ?? 0) > 0 && (

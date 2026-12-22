@@ -129,6 +129,9 @@ def health(ws: Workspace, path_prefix: str, limit: int) -> dict[str, Any]:
         and not (s.lang == "py" and decorated(s.path, s.start_line))
         and not _asv_benchmark(s.lang, s.path, s.name)
     ]
+    # One that only disputed calls reach (IDX-07) is not known to be unused, so it is counted apart.
+    doubted = store.disputed_calls([s.id for s in unused], "in")
+    unused = [s for s in unused if s.id not in doubted]
     unreadable = store.unreadable_files(prefix)
     return {
         "path_prefix": prefix,
@@ -137,7 +140,7 @@ def health(ws: Workspace, path_prefix: str, limit: int) -> dict[str, Any]:
             "files": sum(len(g) for g in groups),
             "items": [{"files": g} for g in groups[:limit]],
         },
-        "unused": {"count": len(unused), "items": [asdict(s) for s in unused[:limit]]},
+        "unused": {"count": len(unused), "disputed": len(doubted), "items": [asdict(s) for s in unused[:limit]]},
         "unreadable": {
             "count": len(unreadable),
             "failed": sum(1 for _p, state, _n in unreadable if state == "failed"),

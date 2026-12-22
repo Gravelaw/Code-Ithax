@@ -25,6 +25,7 @@ const detail: Detail = {
   callees: [],
   children: [],
   unfollowed: { calls_in: 0, calls_out: 0 },
+  disputed: { calls_in: 0, calls_out: 0 },
 };
 const def = (match: Def["match"], extra: Partial<Def> = {}): Def => ({
   path: "pkg/a.py",

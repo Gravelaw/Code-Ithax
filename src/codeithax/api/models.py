@@ -103,11 +103,17 @@ class UnfollowedOut(BaseModel):
     calls_out: int  # unbound calls this symbol makes
 
 
+class DisputedOut(BaseModel):
+    calls_in: int  # symbols that call this one only by an edge a precise indexer disputed (IDX-07)
+    calls_out: int  # symbols this one calls only by such an edge
+
+
 class SymbolDetailOut(SymbolOut):
     children: list[SymbolOut]
     callers: list[EdgeOut]
     callees: list[EdgeOut]
     unfollowed: UnfollowedOut
+    disputed: DisputedOut  # counted whether or not the lists include them
 
 
 class EdgesOut(BaseModel):
@@ -407,6 +413,7 @@ class CyclesOut(BaseModel):
 
 class UnusedOut(BaseModel):
     count: int  # functions and methods of application code that nothing in the project uses
+    disputed: int  # more of them that only disputed calls reach, so not counted as unused
     items: list[SymbolOut]
 
 
@@ -1101,6 +1108,11 @@ class ImpactTestOut(BaseModel):
     stale: bool
 
 
+class HiddenCallersOut(BaseModel):
+    disputed: int  # callers a precise indexer looked at and did not confirm (IDX-07)
+    low_confidence: int  # callers below the min_confidence asked for
+
+
 class ImpactOut(BaseModel):
     changed: list[ChangedOut]
     unindexed: list[str]
@@ -1111,6 +1123,7 @@ class ImpactOut(BaseModel):
     tests: list[ImpactTestOut]
     truncated: bool
     unfollowed: int  # unbound calls named like a changed or affected symbol: callers this may miss
+    hidden: HiddenCallersOut  # callers the index has within depth that this answer left out
 
 
 class QueryOut(BaseModel):

@@ -158,6 +158,35 @@ def test_a_change_reaches_the_code_that_reads_it(tmp_path: Path) -> None:
         services.close()
 
 
+def _mark(services: Services, wid: str, src: str, dst: str, state: int, confidence: int) -> None:
+    with services.workspaces.get(wid).store.tx() as c:
+        done = c.execute(
+            "UPDATE idx.edges SET state=?, confidence=? WHERE kind=3 AND src=(SELECT id FROM idx.strs WHERE s=?) "
+            "AND dst=(SELECT id FROM idx.strs WHERE s=?)",
+            (state, confidence, src, dst),
+        )
+        assert done.rowcount == 1
+
+
+def test_impact_counts_the_callers_it_left_out_and_follows_them_when_asked(proj: tuple[Services, str]) -> None:
+    services, wid = proj
+    save, write = "py:app/store.py:save", "py:app/store.py:write"
+    assert services.impact(wid, symbol_id=save)["hidden"] == {"disputed": 0, "low_confidence": 0}
+    _mark(services, wid, "py:app/service.py:handle", save, 1, 1)
+    _mark(services, wid, "py:tests/test_store.py:test_save", save, 0, 1)
+    out = services.impact(wid, symbol_id=save)
+    assert out["affected"] == [] and out["hidden"] == {"disputed": 1, "low_confidence": 1}
+    # One call up from write there is only save: its own callers are past the depth, not left out.
+    assert services.impact(wid, symbol_id=write, depth=1)["hidden"] == {"disputed": 0, "low_confidence": 0}
+    assert services.impact(wid, symbol_id=write, depth=2)["hidden"] == {"disputed": 1, "low_confidence": 1}
+    low = services.impact(wid, symbol_id=save, min_confidence="low")
+    assert [_short(a["id"]) for a in low["affected"]] == ["tests/test_store.py:test_save"]
+    assert low["hidden"] == {"disputed": 1, "low_confidence": 0}
+    every = services.impact(wid, symbol_id=save, min_confidence="low", include_disputed=True)
+    assert "app/service.py:handle" in {_short(a["id"]) for a in every["affected"]}
+    assert every["hidden"] == {"disputed": 0, "low_confidence": 0}
+
+
 def test_coverage_measured_before_the_change_still_names_the_test(proj: tuple[Services, str]) -> None:
     services, wid = proj
     ws = services.workspaces.get(wid)

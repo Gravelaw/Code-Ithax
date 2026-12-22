@@ -75,6 +75,7 @@ const RESULT: ImpactResult = {
   ],
   truncated: true,
   unfollowed: 0,
+  hidden: { disputed: 0, low_confidence: 0 },
 };
 
 type Seen = { url: URL; method: string; body: unknown };
@@ -142,6 +143,7 @@ describe("impact", () => {
       depth: 3,
       limit: 500,
       min_confidence: "medium",
+      include_disputed: false,
     });
     expect(rows("Changed")).toEqual(["function area app/area.py:3"]);
     // A removed symbol is listed, not a link: it is gone from the index.
@@ -198,6 +200,7 @@ describe("impact", () => {
       tests: [],
       truncated: false,
       unfollowed: 0,
+      hidden: { disputed: 0, low_confidence: 0 },
     };
     const { history, impacts } = app("/impact?symbol=py%3Aapp%2Farea.py%3Aarea", { result: none });
     expect(await screen.findByText("No test is linked to this change or its callers.")).toBeTruthy();
@@ -226,6 +229,7 @@ describe("impact", () => {
       tests: [],
       truncated: false,
       unfollowed: 0,
+      hidden: { disputed: 0, low_confidence: 0 },
     };
     app("/impact?symbol=py%3Aapp%2Farea.py%3Aarea", { result: none, testsFound: 0 });
     expect(
@@ -245,6 +249,7 @@ describe("impact", () => {
       tests: [],
       truncated: false,
       unfollowed: 106,
+      hidden: { disputed: 0, low_confidence: 0 },
     };
     app("/impact?symbol=py%3Aapp%2Farea.py%3Aarea", { result: unsure });
     expect(await screen.findByText("No caller found.")).toBeTruthy();
@@ -252,6 +257,23 @@ describe("impact", () => {
     expect(
       screen.getByText(/^106 calls named like the changed code or its callers could not be followed/),
     ).toBeTruthy();
+  });
+
+  it("says callers were left out because the index is not sure of them, and includes them when asked", async () => {
+    const user = userEvent.setup();
+    const left: ImpactResult = { ...RESULT, affected: [], unfollowed: 0, hidden: { disputed: 8, low_confidence: 1 } };
+    const { impacts } = app("/impact?symbol=py%3Aapp%2Farea.py%3Aarea", { result: left });
+    expect(await screen.findByText("No confirmed caller.")).toBeTruthy();
+    expect(screen.queryByText(/^Nothing calls/)).toBeNull();
+    expect(screen.getByText(/^9 possible callers are left out/)).toBeTruthy();
+    expect(impacts().at(-1)?.body).toMatchObject({ min_confidence: "medium", include_disputed: false });
+    await user.click(screen.getByRole("button", { name: "Include them" }));
+    await waitFor(() =>
+      expect(impacts().at(-1)?.body).toMatchObject({ min_confidence: "low", include_disputed: true }),
+    );
+    await user.click(await screen.findByRole("button", { name: "Leave them out" }));
+    expect(await screen.findByText(/^9 possible callers are left out/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Leave them out" })).toBeNull();
   });
 
   it("says when the symbol is gone, or the impact could not be worked out", async () => {

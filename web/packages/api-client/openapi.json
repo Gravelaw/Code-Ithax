@@ -1262,6 +1262,21 @@
         ],
         "type": "object"
       },
+      "DisputedOut": {
+        "properties": {
+          "calls_in": {
+            "type": "integer"
+          },
+          "calls_out": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "calls_in",
+          "calls_out"
+        ],
+        "type": "object"
+      },
       "EdgeOut": {
         "properties": {
           "args": {
@@ -2462,6 +2477,21 @@
         },
         "type": "object"
       },
+      "HiddenCallersOut": {
+        "properties": {
+          "disputed": {
+            "type": "integer"
+          },
+          "low_confidence": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "disputed",
+          "low_confidence"
+        ],
+        "type": "object"
+      },
       "HistoryChangeOut": {
         "properties": {
           "author": {
@@ -2834,6 +2864,10 @@
             "default": "",
             "type": "string"
           },
+          "include_disputed": {
+            "default": false,
+            "type": "boolean"
+          },
           "limit": {
             "default": 500,
             "type": "integer"
@@ -2868,6 +2902,9 @@
               "$ref": "#/components/schemas/ImpactFlowOut"
             },
             "type": "array"
+          },
+          "hidden": {
+            "$ref": "#/components/schemas/HiddenCallersOut"
           },
           "removed": {
             "items": {
@@ -2909,7 +2946,8 @@
           "flows",
           "tests",
           "truncated",
-          "unfollowed"
+          "unfollowed",
+          "hidden"
         ],
         "type": "object"
       },
@@ -5247,6 +5285,9 @@
             },
             "type": "array"
           },
+          "disputed": {
+            "$ref": "#/components/schemas/DisputedOut"
+          },
           "docstring": {
             "anyOf": [
               {
@@ -5324,7 +5365,8 @@
           "children",
           "callers",
           "callees",
-          "unfollowed"
+          "unfollowed",
+          "disputed"
         ],
         "type": "object"
       },
@@ -6529,6 +6571,9 @@
           "count": {
             "type": "integer"
           },
+          "disputed": {
+            "type": "integer"
+          },
           "items": {
             "items": {
               "$ref": "#/components/schemas/SymbolOut"
@@ -6538,6 +6583,7 @@
         },
         "required": [
           "count",
+          "disputed",
           "items"
         ],
         "type": "object"

@@ -653,7 +653,9 @@ def build_mcp(backend: Backend) -> MCPServer:
         "changed symbol; stale when "
         "measured before the file last changed), static and naming (linked to a changed symbol), reachable "
         "(linked to an affected caller). unindexed lists diff paths the index does not hold. unfollowed counts "
-        "unbound calls named like a changed or affected symbol: callers the answer may be missing."
+        "unbound calls named like a changed or affected symbol: callers the answer may be missing. "
+        "hidden counts callers left out: disputed (a precise indexer did not confirm them; include_disputed "
+        "follows them, with min_confidence low) and low_confidence (below min_confidence)."
     )
     async def impact(
         *,
@@ -663,10 +665,11 @@ def build_mcp(backend: Backend) -> MCPServer:
         depth: int = 3,
         min_confidence: str = "medium",
         limit: int = 500,
+        include_disputed: bool = False,
     ) -> Any:
         return await backend.call(
             "impact", workspace=workspace, symbol_id=symbol_id, diff=diff, depth=depth,
-            min_confidence=min_confidence, limit=limit,
+            min_confidence=min_confidence, limit=limit, include_disputed=include_disputed,
         )  # fmt: skip
 
     @mcp.tool(

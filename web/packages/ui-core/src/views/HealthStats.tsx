@@ -76,6 +76,11 @@ function WorkspaceHealth({ ws }: { ws: string }) {
               <span className="cx-kpi-label">Unused functions</span>
               <span className="cx-kpi-value">{fmt.format(h.unused.count)}</span>
               <span className="cx-faint">{where}; nothing calls or uses them</span>
+              {(h.unused.disputed ?? 0) > 0 && (
+                <span className="cx-faint">
+                  {plural(h.unused.disputed, "more has", "more have")} only callers Jedi could not confirm
+                </span>
+              )}
             </div>
             <div className="cx-kpi">
               <span className="cx-kpi-label">Unreadable files</span>

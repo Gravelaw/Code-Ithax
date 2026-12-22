@@ -122,7 +122,7 @@ function setup(trend: unknown = TREND, trusted?: boolean) {
           return {
             path_prefix: prefix,
             cycles: { count: 0, files: 0, items: [] },
-            unused: { count: 0, items: [] },
+            unused: { count: 0, disputed: 0, items: [] },
             unreadable: { count: 0, failed: 0, items: [] },
             notes_needing_review: 0,
           };
@@ -131,6 +131,7 @@ function setup(trend: unknown = TREND, trusted?: boolean) {
           cycles: { count: 21, files: 44, items: [{ files: ["app/a.py", "app/b.py"] }] },
           unused: {
             count: 1,
+            disputed: 62,
             items: [
               {
                 id: "py:app/a.py:old",
@@ -413,6 +414,7 @@ describe("project stats", () => {
     const block = await screen.findByRole("region", { name: "Health" });
     expect(await within(block).findByText("44 files in the project")).toBeTruthy();
     expect(within(block).getByText("1 could not be indexed")).toBeTruthy();
+    expect(within(block).getByText("62 more have only callers Jedi could not confirm")).toBeTruthy();
     expect(within(block).getByText("on symbols in the project")).toBeTruthy();
     const cycles = within(block).getByRole("list", { name: "Import cycles, largest first" });
     expect(
@@ -641,7 +643,7 @@ describe("shareSeries", () => {
       const body = {
         path_prefix: url.searchParams.get("prefix") ?? "",
         cycles: { count: w1 ? 5 : 0, files: w1 ? 12 : 0, items: [] },
-        unused: { count: 0, items: [] },
+        unused: { count: 0, disputed: 0, items: [] },
         unreadable: { count: 0, failed: 0, items: [] },
         notes_needing_review: 0,
       };

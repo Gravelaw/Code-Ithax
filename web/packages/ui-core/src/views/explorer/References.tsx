@@ -2,6 +2,7 @@ import type { components } from "@codeithax/api-client";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { Button } from "react-aria-components";
 import { must, useApi } from "../../api.tsx";
+import { DisputedNote, useHiddenCalls } from "./disputed.tsx";
 import { ConfidenceLegend, Evidence } from "./Evidence.tsx";
 import {
   disputedParam,
@@ -99,6 +100,7 @@ export function References({
   onSelect: (id: string) => void;
 }) {
   const { pages, noLanguage } = useReferences(ws, id, filters, present);
+  const disputed = useHiddenCalls(ws, id, filters, "in", !noLanguage);
   if (noLanguage) return <p className="cx-empty">No uses match these filters. Clear filters to see them all.</p>;
   if (pages.isError) return <p className="cx-empty">Could not load the references. {pages.error.message}</p>;
   if (!pages.data) return <p className="cx-empty">Loading the references.</p>;
@@ -106,11 +108,16 @@ export function References({
   const total = pages.data.pages[0]?.total ?? 0;
   if (total === 0)
     return (
-      <p className="cx-empty">
-        {isNarrowed(filters)
-          ? "No uses match these filters. Clear filters to see them all."
-          : "Nothing in the index uses this symbol."}
-      </p>
+      <>
+        <p className="cx-empty">
+          {isNarrowed(filters)
+            ? "No uses match these filters. Clear filters to see them all."
+            : disputed > 0
+              ? "No confirmed use."
+              : "Nothing in the index uses this symbol."}
+        </p>
+        <DisputedNote count={disputed} />
+      </>
     );
   const known = new Set(KIND_LABEL.map(([k]) => k));
   const groups = [

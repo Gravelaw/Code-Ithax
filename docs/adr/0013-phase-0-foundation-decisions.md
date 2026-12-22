@@ -1282,6 +1282,10 @@ named `benchmarks` (asv's default `benchmark_dir`, at any depth) is left out whe
 rule needs both the folder and the name: a `time_it` or a `setup` elsewhere is still listed, and so is a
 helper in `benchmarks/` with any other name. Ruled out: reading `asv.conf.json` for another
 `benchmark_dir` (a later change may), and leaving every function in a `benchmarks` folder out.
+- Addendum (2026-12-22, disputed callers): a function that only disputed calls reach (IDX-07: a precise
+  indexer looked at the call and could not confirm its target) is not known to be unused. It is left out of
+  `unused.count` and its items, and counted in `unused.disputed`. Rules out counting a disputed call as a
+  use, which would hide unused code behind any call of the same name.
 
 ## ADR-45 Notes on symbols are kept on them by ID, fingerprint and text likeness after every pass
 
@@ -1737,6 +1741,12 @@ helper in `benchmarks/` with any other name. Ruled out: reading `asv.conf.json` 
   it on. A read of a class or a module is not followed: `isinstance(x, Store)` or an import would make
   most of a project "affected". A name used only as a call's receiver (`PATTERN.sub(...)`) has no `reads`
   edge, so that use is still missed.
+- Addendum 6 (2026-12-22, what an answer left out): disputed calls stay hidden by default (IDX-07), but no
+  answer may read as "nothing calls it" because of that. `GET /symbol` always counts the callers and
+  callees known only by a disputed call (`disputed`). `impact` counts the callers within its depth that it
+  left out (`hidden`: `disputed`, and `low_confidence` for those below `min_confidence`), and follows
+  disputed ones with `include_disputed`. The web app says the count wherever a list is empty or short for
+  that reason, with a button that shows them. Rules out turning disputed calls on by default.
 
 ## ADR-52 Suspects of an error are ranked on request from coverage, distance, changes, writes and tests
 

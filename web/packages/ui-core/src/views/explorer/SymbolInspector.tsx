@@ -17,6 +17,7 @@ import { StatusDot, testName } from "../Tests.tsx";
 import { noTestsText, useTestsFound } from "../testsFound.ts";
 import { CallSuggestions } from "./CallSuggestions.tsx";
 import { CallTree } from "./CallTree.tsx";
+import { DisputedNote, hiddenCalls } from "./disputed.tsx";
 import { ConfidenceLegend, Evidence } from "./Evidence.tsx";
 import { disputedParam, type Filters, isNarrowed, passes, showsSymbol } from "./FocusFilters.tsx";
 import { History } from "./History.tsx";
@@ -93,11 +94,15 @@ function Relations({
     });
   if (groups.length === 0)
     return (
-      <p className="cx-empty">
-        {isNarrowed(filters)
-          ? "No relations match these filters. Clear filters to see them all."
-          : "No relations found by the index yet."}
-      </p>
+      <>
+        <p className="cx-empty">
+          {isNarrowed(filters)
+            ? "No relations match these filters. Clear filters to see them all."
+            : "No confirmed relations found by the index yet."}
+        </p>
+        <DisputedNote count={hiddenCalls(detail, filters, "in")} direction="in" />
+        <DisputedNote count={hiddenCalls(detail, filters, "out")} direction="out" />
+      </>
     );
   return (
     <>

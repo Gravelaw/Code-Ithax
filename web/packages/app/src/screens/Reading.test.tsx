@@ -30,6 +30,7 @@ const SYMBOL = {
     { other_id: "py:api.py", other_name: "api", kind: "imports" },
   ],
   callees: [],
+  disputed: { calls_in: 3, calls_out: 0 },
 };
 const test = (id: string, last_status: string) => ({
   id,
@@ -165,14 +166,14 @@ describe("Reading mode", () => {
   it("calls a test a test instead of counting the tests linked to it", async () => {
     setup(`/read?symbol=${encodeURIComponent(ID)}`, 200, false, true);
     const page = await screen.findByRole("article", { name: "Reading compute_total" });
-    expect(within(page).getByText("Function · 1 caller · a test")).toBeTruthy();
+    expect(within(page).getByText("Function · 1 caller · 3 more not confirmed · a test")).toBeTruthy();
   });
 
   it("shows one symbol with nothing else: meta, name, summary, code with coverage marks and notes beside their lines", async () => {
     setup(`/read?symbol=${encodeURIComponent(ID)}`);
     const page = await screen.findByRole("article", { name: "Reading compute_total" });
     expect(screen.queryByRole("navigation", { name: "Screens" })).toBeNull();
-    expect(within(page).getByText("Function · 1 caller · 2 tests")).toBeTruthy();
+    expect(within(page).getByText("Function · 1 caller · 3 more not confirmed · 2 tests")).toBeTruthy();
     expect(within(page).getByRole("heading", { level: 1, name: "compute_total" })).toBeTruthy();
     expect(within(page).getByText("Sums line items, then adds tax.")).toBeTruthy();
     const code = within(page).getByRole("list", { name: "billing/invoice.py, lines 10 to 14" });
