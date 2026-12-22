@@ -1,0 +1,171 @@
+"""Concepts: the project's own words, drafted from the code and decided on by the user (NAV-06, ADR-83)."""
+
+from __future__ import annotations
+
+from collections.abc import Iterator
+from pathlib import Path
+
+import pytest
+
+from codeithax.core.errors import CodeIthaxError
+from codeithax.mcp.server import LocalBackend, build_mcp
+from codeithax.services.core import Services
+
+SHOP = {
+    "shop/parcels.py": '''"""Boxes that travel."""
+
+from shop.carriers import book_carrier
+
+
+class Parcel:
+    """A box on its way to a customer. It has one label."""
+
+    def parcel_weight(self) -> int:
+        return 1
+
+
+def send_parcel(parcel: Parcel) -> None:
+    """Hand a parcel over."""
+    book_carrier(parcel)
+
+
+def get_value(key: str) -> str:
+    return key
+''',
+    "shop/carriers.py": '''"""The companies that deliver."""
+
+
+def book_carrier(parcel: object) -> None: ...
+
+
+def carrier_price() -> int:
+    return 1
+
+
+def carrier_names() -> list[str]:
+    return []
+
+
+def parcel_limit() -> int:
+    return 1
+
+
+def get_value_key() -> str:
+    return ""
+''',
+    "shop/api.py": """from shop.parcels import send_parcel
+
+
+def post_parcel() -> None:
+    send_parcel(None)
+
+
+def pick_carrier() -> None: ...
+
+
+def shipping_label() -> None: ...
+
+
+def shipping_label_text() -> None: ...
+""",
+    "shop/print.py": "def print_shipping_label() -> None: ...\n",
+    "tests/test_parcels.py": "def test_turtle_one(): ...\ndef test_turtle_two(): ...\ndef test_turtle_three(): ...\n",
+}
+
+
+@pytest.fixture
+def services() -> Iterator[Services]:
+    s = Services(workers=1)
+    yield s
+    s.close()
+
+
+@pytest.fixture
+def shop(tmp_path: Path, services: Services) -> str:
+    for path, text in SHOP.items():
+        (tmp_path / "shop" / path).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / "shop" / path).write_text(text)
+    wid = str(services.open_workspace(tmp_path / "shop")["id"])
+    services.jobs.wait(services.start_index(wid)["job_id"], timeout=120)
+    return wid
+
+
+def test_words_are_drafted_from_names_and_docstrings(services: Services, shop: str) -> None:
+    items = {c["term"]: c for c in services.list_concepts(shop)["items"]}
+    parcel = items["parcel"]
+    assert parcel["status"] == "draft" and parcel["meaning"] == "A box on its way to a customer."
+    assert parcel["home"]["id"] == "py:shop/parcels.py:Parcel" and parcel["files"] == 3
+    assert items["carrier"]["meaning"] == "The companies that deliver."  # a file of that name says it
+    assert "shipping label" in items and "shipping" not in items  # two words that always go together
+    assert not {"get", "value", "key", "turtle"} & set(items)  # words of any code, and words of tests
+    assert next(iter(items)) == "parcel"
+
+
+def test_a_concept_leads_to_its_code_and_to_what_it_works_with(services: Services, shop: str) -> None:
+    got = services.get_concept(shop, "Parcels")
+    ids = [c["id"] for c in got["code"]]
+    assert ids[0] == "py:shop/parcels.py:Parcel" and "py:shop/parcels.py:send_parcel" in ids
+    assert {"term": "carrier", "uses": 1, "used_by": 0} in got["related"]
+    back = services.get_concept(shop, "carrier")["related"]
+    assert {"term": "parcel", "uses": 0, "used_by": 1} in back
+    with pytest.raises(CodeIthaxError, match="no concept"):
+        services.get_concept(shop, "zebra")
+
+
+def test_a_decision_is_kept_over_the_next_index_and_can_be_dropped(services: Services, shop: str) -> None:
+    out = services.put_concept(
+        shop, "parcel", meaning="  What we\n ship. ", aliases=["shipment", "Parcels", "shipment"]
+    )
+    assert (out["status"], out["meaning"], out["aliases"]) == ("approved", "What we ship.", ["shipment"])
+    services.put_concept(shop, "carrier", status="hidden")
+    services.jobs.wait(services.start_index(shop)["job_id"], timeout=120)
+    got = services.list_concepts(shop)
+    assert got["items"][0]["term"] == "parcel" and "carrier" not in [c["term"] for c in got["items"]]
+    assert got["counts"]["approved"] == got["counts"]["hidden"] == 1
+    assert [c["term"] for c in services.list_concepts(shop, status="hidden")["items"]] == ["carrier"]
+    assert [c["term"] for c in services.list_concepts(shop, "shipm")["items"]] == ["parcel"]
+    assert services.get_concept(shop, "shipments")["term"] == "parcel"  # by another word for it
+    assert "carrier" not in [r["term"] for r in services.get_concept(shop, "parcel")["related"]]
+    services.forget_concept(shop, "parcel")
+    assert services.get_concept(shop, "parcel")["status"] == "draft"
+    with pytest.raises(CodeIthaxError):
+        services.forget_concept(shop, "parcel")
+
+
+def test_approving_keeps_the_drafted_meaning_and_a_word_can_be_added(services: Services, shop: str) -> None:
+    assert services.put_concept(shop, "carrier")["meaning"] == "The companies that deliver."
+    added = services.put_concept(shop, "CI/CD", meaning="How releases are made.")
+    assert added["symbols"] == 0 and added["code"] == [] and added["home"] is None
+    bad = ({"term": " "}, {"term": "x" * 61}, {"term": "a", "status": "draft"}, {"term": "a", "meaning": "x" * 1001},
+           {"term": "a", "aliases": ["b"] * 21})  # fmt: skip
+    for case in bad:
+        with pytest.raises(CodeIthaxError):
+            services.put_concept(shop, **case)  # type: ignore[arg-type]
+    with pytest.raises(CodeIthaxError):
+        services.list_concepts(shop, status="nope")
+
+
+def test_explore_uses_what_was_approved(services: Services, shop: str) -> None:
+    question = "Where does a shipment go?"
+    before = services.explore(shop, question)
+    assert before["concepts"] == [] and "py:shop/parcels.py:send_parcel" not in [s["id"] for s in before["steps"]]
+    services.put_concept(shop, "parcel", meaning="What we ship. Always one box.", aliases=["shipment", "outgoing box"])
+    after = services.explore(shop, question)
+    assert after["concepts"] == [{"term": "parcel", "meaning": "What we ship. Always one box."}]
+    assert after["text"].startswith("parcel: What we ship.\n")
+    assert "py:shop/parcels.py:send_parcel" in [s["id"] for s in after["steps"]]
+    assert services.explore(shop, "the outgoing mail")["concepts"] == []  # one word of two is not the name
+    services.put_concept(shop, "parcel", status="hidden", aliases=["shipment"])
+    assert services.explore(shop, question)["concepts"] == []
+
+
+@pytest.mark.anyio
+async def test_agents_read_them_as_text(services: Services, shop: str) -> None:
+    services.put_concept(shop, "carrier", aliases=["courier"])
+    mcp = build_mcp(LocalBackend(services))
+    listed = (await mcp.call_tool("concepts", {"workspace": shop})).content[0].text  # type: ignore[union-attr]
+    assert listed.splitlines()[0] == "carrier (also: courier): The companies that deliver."
+    assert "parcel [draft]: A box on its way to a customer." in listed.splitlines()
+    one = (await mcp.call_tool("concepts", {"workspace": shop, "term": "parcel"})).content[0].text  # type: ignore[union-attr]
+    assert "py:shop/parcels.py:Parcel class  # A box on its way to a customer." in one
+    assert "Works with: carrier (uses 1, used by 0)" in one

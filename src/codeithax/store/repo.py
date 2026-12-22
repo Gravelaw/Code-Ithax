@@ -49,6 +49,10 @@ def now() -> str:
     return datetime.now(UTC).isoformat(timespec="milliseconds")
 
 
+_CONCEPT_KINDS = (
+    SymbolKind.MODULE, SymbolKind.CLASS, SymbolKind.STRUCT, SymbolKind.INTERFACE, SymbolKind.ENUM,
+    SymbolKind.TYPE_ALIAS, SymbolKind.FUNCTION, SymbolKind.METHOD,
+)  # fmt: skip
 _EDGE_NAMES = {int(k): k.name.lower() for k in EdgeKind}
 _CONFIDENCE_NAMES = {int(c): c.name.lower() for c in Confidence}
 _RESOLVER_NAMES = {int(r): r.name.lower() for r in Resolver}
@@ -1826,14 +1830,15 @@ class Store:
         )
         return [(self._symbol(r), -float(r["rank"]), bool(r["side"]) or bool(r["is_test"])) for r in rows]
 
-    def paths_with(self, text: str, limit: int) -> tuple[list[str], int]:
-        """Application files with facts whose path holds ``text`` (any case), shortest first, and how many
+    def paths_with(self, forms: Sequence[str], limit: int) -> tuple[list[str], int]:
+        """Application files with facts whose path holds one of ``forms`` (any case), shortest first, and how many
         files the index holds: a rare word in a path says more (ADR-82)."""
         rows = self._read(
             f"""SELECT fp.s AS path FROM idx.files f JOIN idx.strs fp ON fp.id=f.path_sid
-               WHERE instr(lower(fp.s), ?) AND NOT f.is_test_file AND NOT f.is_generated AND NOT {_STUB_FILE}
+               WHERE EXISTS (SELECT 1 FROM json_each(?) w WHERE instr(lower(fp.s), w.value))
+                 AND NOT f.is_test_file AND NOT f.is_generated AND NOT {_STUB_FILE}
                  AND f.state='indexed' ORDER BY length(fp.s), fp.s LIMIT ?""",
-            (text.lower(), limit),
+            (json.dumps([w.lower() for w in forms if not any(o != w and o in w for o in forms)]), limit),
         )
         total = _first(self._read("SELECT COUNT(*) AS n FROM idx.files"))
         return [r["path"] for r in rows], int(total["n"]) if total else 0
@@ -2194,6 +2199,18 @@ class Store:
         ):
             out.setdefault(str(path), []).append(str(name))
         return out
+
+    def concept_names(self) -> list[tuple[str, str, str, str, bool]]:
+        """(ID, name, kind, path, whether it has a docstring) of the application's modules, types and
+        functions: not tests, generated files or stubs, whose names say little of what the code is about."""
+        rows = self._read(
+            f"""SELECT si.s, n.s, sy.kind, fp.s, sy.docstring IS NOT NULL AND sy.docstring<>''
+                FROM idx.symbols sy JOIN idx.files f ON f.id=sy.file_id JOIN idx.strs si ON si.id=sy.sid
+                JOIN idx.strs n ON n.id=sy.name_sid JOIN idx.strs fp ON fp.id=f.path_sid
+                WHERE sy.kind IN ({",".join(str(int(k)) for k in _CONCEPT_KINDS)}) AND NOT sy.is_test
+                  AND NOT f.is_test_file AND NOT f.is_generated AND NOT {_STUB_FILE}"""
+        )
+        return [(r[0], r[1], SymbolKind(r[2]).name.lower(), r[3], bool(r[4])) for r in rows]
 
     def clusters(self) -> list[ClusterRow]:
         """Every stored module cluster (ADR-43), by sub-project and id."""
@@ -3008,6 +3025,27 @@ class Store:
         values = [json.dumps(v) if k == "anchor_peers" and v is not None else v for k, v in fields.items()]
         with self.tx() as c:
             return c.execute(f"UPDATE bookmarks SET {sets} WHERE id=?", (*values, mark_id)).rowcount > 0
+
+    def concepts(self, status: str = "") -> list[dict[str, Any]]:
+        """The user's decisions on the project's words (ADR-83), by key."""
+        rows = self._read(
+            """SELECT key, term, status, meaning, aliases, updated_at FROM concepts
+               WHERE ?='' OR status=? ORDER BY key""",
+            (status, status),
+        )
+        return [{**dict(r), "aliases": json.loads(r["aliases"])} for r in rows]
+
+    def save_concept(self, concept: dict[str, Any]) -> None:
+        with self.tx() as c:
+            c.execute(
+                """INSERT OR REPLACE INTO concepts(key, term, status, meaning, aliases, updated_at)
+                   VALUES (:key, :term, :status, :meaning, :aliases, :updated_at)""",
+                {**concept, "aliases": json.dumps(concept["aliases"])},
+            )
+
+    def delete_concept(self, key: str) -> bool:
+        with self.tx() as c:
+            return c.execute("DELETE FROM concepts WHERE key=?", (key,)).rowcount > 0
 
     def delete_bookmark(self, mark_id: str) -> bool:
         with self.tx() as c:

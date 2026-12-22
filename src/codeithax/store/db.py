@@ -14,7 +14,7 @@ from pathlib import Path
 
 from codeithax.core.models import CODE_TABLES
 
-INDEX_SCHEMA_VERSION = 43
+INDEX_SCHEMA_VERSION = 45
 # 2: imports table (Python import resolution); 3: files.mtime_ns, files.error;
 # 4: files.content_hash is the hash of the facts held, even for failed and skipped files; imports.id
 # 5: no table change. Since #16 the Python adapter extracts definitions and calls inside
@@ -98,7 +98,9 @@ INDEX_SCHEMA_VERSION = 43
 #     docstring its entry line, so Python files are read again.
 # 43: no table change. Jedi reads each file with the workspace's source roots on its import path (ADR-81's
 #     third addendum), so calls it left unconfirmed or disputed are checked again.
-STATE_SCHEMA_VERSION = 19  # 2: index on test_runs(test_id), for each test's last result
+# 45: no table change. The Python adapter reads the docstrings of modules and classes, not only of functions,
+#     so Python files are read again.
+STATE_SCHEMA_VERSION = 20  # 2: index on test_runs(test_id), for each test's last result
 # 3: index on coverage_links(symbol_id), for the tests that cover one symbol (/tests/for)
 # 4: observed_calls, the calls seen during test runs (ADR-35)
 # 5: coverage_runs, each test's last coverage run, also one that covered nothing
@@ -123,6 +125,7 @@ STATE_SCHEMA_VERSION = 19  # 2: index on test_runs(test_id), for each test's las
 #     LLM's suggested causes of an error (TRACE-06, ADR-76)
 # 18: hypotheses.check_case, check_status and checked_at: a hypothesis's runnable check and how its last
 #     run went (TRACE-06, ADR-77)
+# 20: concepts, the user's decisions on the project's words (ADR-83)
 # 19: call_suggestions, the LLM's suggested targets of low-confidence calls, kept apart from edges
 #     (TRACE-09, ADR-78)
 MIN_SQLITE = (3, 43, 0)  # FTS5 contentless_delete
@@ -271,10 +274,18 @@ def _state_v19(conn: sqlite3.Connection) -> None:
     conn.execute("CREATE INDEX IF NOT EXISTS call_suggestions_by_src ON call_suggestions(src, created_at)")
 
 
+def _state_v20(conn: sqlite3.Connection) -> None:
+    conn.execute(
+        """CREATE TABLE IF NOT EXISTS concepts (
+             key TEXT PRIMARY KEY, term TEXT NOT NULL, status TEXT NOT NULL, meaning TEXT NOT NULL,
+             aliases TEXT NOT NULL DEFAULT '[]', updated_at TEXT NOT NULL)"""
+    )
+
+
 STATE_MIGRATIONS: dict[int, StateMigration] = {
     2: _state_v2, 3: _state_v3, 4: _state_v4, 5: _state_v5, 6: _state_v6, 7: _state_v7, 8: _state_v8,
     9: _state_v9, 10: _state_v10, 11: _state_v11, 12: _state_v12, 13: _state_v13,
-    14: _state_v14, 15: _state_v15, 16: _state_v16, 17: _state_v17, 18: _state_v18, 19: _state_v19,
+    14: _state_v14, 15: _state_v15, 16: _state_v16, 17: _state_v17, 18: _state_v18, 19: _state_v19, 20: _state_v20,
 }  # fmt: skip
 
 

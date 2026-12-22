@@ -18,6 +18,16 @@ Add a note (Markdown body, optional tags) on a symbol, or on one of its inner bl
 | `tags` |  |  |
 | `approval_id` |  |  |
 
+## `concepts`
+
+The project's own words: what each means here and where its code is. With no term, the list, one line each: meanings the user approved first, then drafts taken from docstrings (marked draft; treat them as a hint). With a term, its code by symbol ID and the concepts it works with.
+
+| Parameter | Required | Description |
+|---|---|---|
+| `workspace` |  |  |
+| `term` |  |  |
+| `query` |  |  |
+
 ## `coverage_gaps`
 
 Coverage gaps: functions and methods of application code under path_prefix (a folder or file; empty for all) that no discovered test is linked to, by path and line, with how many functions there are and how many are tested. Page with offset.
