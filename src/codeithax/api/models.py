@@ -415,6 +415,7 @@ class UnusedOut(BaseModel):
     count: int  # functions and methods of application code that nothing in the project uses
     disputed: int  # more of them that only disputed calls reach, so not counted as unused
     items: list[SymbolOut]
+    disputed_items: list[SymbolOut]
 
 
 class UnreadableFileOut(BaseModel):

@@ -6574,6 +6574,12 @@
           "disputed": {
             "type": "integer"
           },
+          "disputed_items": {
+            "items": {
+              "$ref": "#/components/schemas/SymbolOut"
+            },
+            "type": "array"
+          },
           "items": {
             "items": {
               "$ref": "#/components/schemas/SymbolOut"
@@ -6584,7 +6590,8 @@
         "required": [
           "count",
           "disputed",
-          "items"
+          "items",
+          "disputed_items"
         ],
         "type": "object"
       },

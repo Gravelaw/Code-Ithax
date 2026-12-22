@@ -122,6 +122,14 @@ describe("symbolLenses", () => {
     ]);
   });
 
+  it("says how many callers and callees are not confirmed instead of a bare 0", () => {
+    const lenses = symbolLenses({ ...detail([], []), disputed: { calls_in: 9, calls_out: 1 } }, [], 0);
+    expect(lenses.slice(0, 2).map((l) => l.title)).toEqual([
+      "0 callers (9 more not confirmed)",
+      "0 callees (1 more not confirmed)",
+    ]);
+  });
+
   it("opens a caller's file at its top when only a run saw the call", () => {
     const lenses = symbolLenses(detail([edge("g", "pkg/a.py", null)], []), [], 0);
     expect(lenses[0]).toEqual({ title: "1 caller", places: [{ path: "pkg/a.py", line: 1 }] });

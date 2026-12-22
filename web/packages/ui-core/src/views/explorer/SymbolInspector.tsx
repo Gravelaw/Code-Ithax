@@ -92,6 +92,13 @@ function Relations({
       if (!next.delete(label)) next.add(label);
       return next;
     });
+  // Said beside a list too: a test or an import alone would read as "nothing calls it".
+  const doubted = (
+    <>
+      <DisputedNote count={hiddenCalls(detail, filters, "in")} direction="in" />
+      <DisputedNote count={hiddenCalls(detail, filters, "out")} direction="out" />
+    </>
+  );
   if (groups.length === 0)
     return (
       <>
@@ -100,8 +107,7 @@ function Relations({
             ? "No relations match these filters. Clear filters to see them all."
             : "No confirmed relations found by the index yet."}
         </p>
-        <DisputedNote count={hiddenCalls(detail, filters, "in")} direction="in" />
-        <DisputedNote count={hiddenCalls(detail, filters, "out")} direction="out" />
+        {doubted}
       </>
     );
   return (
@@ -133,6 +139,7 @@ function Relations({
           )}
         </section>
       ))}
+      {doubted}
       <ConfidenceLegend items={groups.flatMap((g) => g.edges)} />
     </>
   );

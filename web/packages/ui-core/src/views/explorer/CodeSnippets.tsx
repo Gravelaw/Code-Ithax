@@ -164,6 +164,7 @@ export function CodeSnippets({
             : `${total} ${total === 1 ? "use" : "uses"}`}
           {noLine > 0 && ` · ${noLine} without a line, listed under References`}
         </p>
+        <DisputedNote count={disputed} />
         <ul className="cx-snippets">
           {snippets.slice(0, limit).map((s) => (
             <SnippetView key={`${s.path}:${s.start}`} ws={ws} snippet={s} onSelect={onSelect} />

@@ -1,5 +1,5 @@
 import type { components } from "@codeithax/api-client";
-import { callsOf, plural, testsSummary } from "./lenses.ts";
+import { callsOf, callsText, testsSummary } from "./lenses.ts";
 
 type Definition = components["schemas"]["DefinitionOut"];
 type SymbolDetail = components["schemas"]["SymbolDetailOut"];
@@ -24,7 +24,10 @@ export function hoverMarkdown(
     lines.push(`Resolved ${def.how ? `by ${def.how}, ` : ""}${def.confidence} confidence.`);
   }
   const { callers, callees } = callsOf(detail);
-  const calls = s.kind === "class" || s.kind === "struct" ? "" : `, ${plural(callees.length, "callee")}`;
-  lines.push(`${plural(callers.length, "caller")}${calls}, ${testsSummary(tests)}.`);
+  const calls =
+    s.kind === "class" || s.kind === "struct"
+      ? ""
+      : `, ${callsText(callees.length, "callee", detail.disputed?.calls_out)}`;
+  lines.push(`${callsText(callers.length, "caller", detail.disputed?.calls_in)}${calls}, ${testsSummary(tests)}.`);
   return lines.join("\n\n");
 }

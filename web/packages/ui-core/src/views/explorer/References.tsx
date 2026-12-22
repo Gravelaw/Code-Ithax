@@ -129,6 +129,7 @@ export function References({
       <p className="cx-faint">
         {total} {total === 1 ? "use" : "uses"}
       </p>
+      <DisputedNote count={disputed} />
       {groups.map((g) => (
         <section key={g.label} className="cx-rel" aria-label={g.label}>
           <h3 className="cx-rel-head">

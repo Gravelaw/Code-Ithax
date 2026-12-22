@@ -171,8 +171,10 @@ export function CallCards({
   const { calls_in: inN, calls_out: outN } = s.unfollowed ?? { calls_in: 0, calls_out: 0 }; // an older server has none
   const hiddenIn = hiddenCalls(s, filters, "in");
   const hiddenOut = hiddenCalls(s, filters, "out");
-  // A list the filters emptied is not one with nothing in it.
-  const filtered = (edges: Edge[]) => edges.some((e) => e.kind === "calls");
+  // A list the filters emptied is not one with nothing in it: with calls off in Edges, disputed ones count too.
+  const callsOff = !filters.kinds.includes("calls");
+  const filtered = (edges: Edge[], disputed: number | undefined) =>
+    edges.some((e) => e.kind === "calls") || (callsOff && (disputed ?? 0) > 0);
   const callers = cardsOf(s.callers, ["calls"], filters);
   const callees = cardsOf(s.callees, ["calls"], filters);
   const reads = cardsOf(s.callees, ["reads", "writes"], filters, true);
@@ -184,7 +186,7 @@ export function CallCards({
           label="Called by"
           edges={callers}
           empty={
-            filtered(s.callers)
+            filtered(s.callers, s.disputed?.calls_in)
               ? "The filters hide its callers."
               : hiddenIn > 0
                 ? "No confirmed caller."
@@ -221,7 +223,7 @@ export function CallCards({
           note="the line and the arguments it passes"
           edges={callees}
           empty={
-            filtered(s.callees)
+            filtered(s.callees, s.disputed?.calls_out)
               ? "The filters hide what it calls."
               : hiddenOut > 0
                 ? "No confirmed call into the project."

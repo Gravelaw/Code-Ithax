@@ -122,7 +122,7 @@ function setup(trend: unknown = TREND, trusted?: boolean) {
           return {
             path_prefix: prefix,
             cycles: { count: 0, files: 0, items: [] },
-            unused: { count: 0, disputed: 0, items: [] },
+            unused: { count: 0, items: [], disputed: 0, disputed_items: [] },
             unreadable: { count: 0, failed: 0, items: [] },
             notes_needing_review: 0,
           };
@@ -141,6 +141,22 @@ function setup(trend: unknown = TREND, trusted?: boolean) {
                 path: "app/a.py",
                 lang: "python",
                 start_line: 9,
+                end_line: 12,
+                signature: null,
+                docstring: null,
+                parent_id: null,
+                is_test: false,
+              },
+            ],
+            disputed_items: [
+              {
+                id: "py:app/a.py:maybe",
+                kind: "function",
+                name: "maybe",
+                qualname: "app.a.maybe",
+                path: "app/a.py",
+                lang: "python",
+                start_line: 20,
                 end_line: 12,
                 signature: null,
                 docstring: null,
@@ -415,6 +431,10 @@ describe("project stats", () => {
     expect(await within(block).findByText("44 files in the project")).toBeTruthy();
     expect(within(block).getByText("1 could not be indexed")).toBeTruthy();
     expect(within(block).getByText("62 more have only callers Jedi could not confirm")).toBeTruthy();
+    // Listed apart, so that one that is really unused can still be found.
+    const doubted = within(block).getByRole("list", { name: "Functions with only callers Jedi could not confirm" });
+    expect(within(doubted).getByRole("button", { name: /app\.a\.maybe/ })).toBeTruthy();
+    expect(within(block).getByText("and 61 more")).toBeTruthy();
     expect(within(block).getByText("on symbols in the project")).toBeTruthy();
     const cycles = within(block).getByRole("list", { name: "Import cycles, largest first" });
     expect(
@@ -643,7 +663,7 @@ describe("shareSeries", () => {
       const body = {
         path_prefix: url.searchParams.get("prefix") ?? "",
         cycles: { count: w1 ? 5 : 0, files: w1 ? 12 : 0, items: [] },
-        unused: { count: 0, disputed: 0, items: [] },
+        unused: { count: 0, items: [], disputed: 0, disputed_items: [] },
         unreadable: { count: 0, failed: 0, items: [] },
         notes_needing_review: 0,
       };

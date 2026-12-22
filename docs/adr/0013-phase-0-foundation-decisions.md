@@ -1283,9 +1283,10 @@ rule needs both the folder and the name: a `time_it` or a `setup` elsewhere is s
 helper in `benchmarks/` with any other name. Ruled out: reading `asv.conf.json` for another
 `benchmark_dir` (a later change may), and leaving every function in a `benchmarks` folder out.
 - Addendum (2026-12-22, disputed callers): a function that only disputed calls reach (IDX-07: a precise
-  indexer looked at the call and could not confirm its target) is not known to be unused. It is left out of
-  `unused.count` and its items, and counted in `unused.disputed`. Rules out counting a disputed call as a
-  use, which would hide unused code behind any call of the same name.
+  indexer looked at the call and could not confirm its target) is not known to be unused, nor to be used. Until now
+  it was listed as unused; it now leaves `unused.count` and `unused.items` for a list of its own
+  (`unused.disputed`, `unused.disputed_items`), which the Health block shows apart. The price is a second list
+  to read, some of it really unused. Rules out taking a disputed call as proof either way.
 
 ## ADR-45 Notes on symbols are kept on them by ID, fingerprint and text likeness after every pass
 

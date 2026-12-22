@@ -68,6 +68,13 @@ describe("hoverMarkdown", () => {
     );
   });
 
+  it("says how many callers and callees are not confirmed", () => {
+    const doubted = { ...detail, disputed: { calls_in: 9, calls_out: 2 } };
+    expect(hoverMarkdown(def("definition"), doubted, [])).toContain(
+      "0 callers (9 more not confirmed), 0 callees (2 more not confirmed), no tests.",
+    );
+  });
+
   it("leaves the resolution out on a definition, and callees out for a class", () => {
     const cls = { ...detail, kind: "class" };
     expect(hoverMarkdown(def("definition", { symbol: { ...symbol, kind: "class" } }), cls, [])).toBe(
