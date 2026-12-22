@@ -80,10 +80,11 @@ combined graph and code view in the browser app (ADPT-06, #97).
    publisher and the upload job in `release.yml`, and the release steps); the subscription route for LLM features (MCP deprecated
    sampling in its 2026-07-28 spec, SEP-2577); outside beta users. Seen in the beta but not planned: ava
    tests (ky's) are not recognized; a new test framework needs a spec change first.
-8. Leftovers (2026-12-22). Done (this PR): 400% zoom and reflow (NFR-11); a picked folder or file row in
-   Files is each screen's own (the open minors of #338 and #349). Next: the other open minors (README links
-   for PyPI, git log encoding, corepack on Node 25, the licence policy for build tools), then the speed
-   targets on a real large project.
+8. Leftovers (2026-12-22). Done (#352): 400% zoom and reflow (NFR-11); a picked folder or file row in
+   Files is each screen's own (the open minors of #338 and #349). Done (this PR): the other open minors (README links
+   for PyPI, git log encoding, corepack on Node 25, the licence policy for build tools), and the speed
+   targets measured on real projects (`scripts/bench_index.py --real`, item "Performance pass" under
+   Phase 6). Next: saved views (VIEW-09), then graph overlays (VIEW-07).
 
 **Backend lane**
 
@@ -696,7 +697,7 @@ A plain `[ ]` is not started. A pull request that finishes or advances a task up
 
 ### Phase 6: Hardening and 1.0
 
-- [ ] *In progress.* Performance pass against all NFR targets on benchmark repos (NFR-01 to NFR-03 at 100,000 lines and NFR-05 at a million lines measured by `scripts/bench_index.py`; CI checks the first). A saved file at a million lines re-indexes in 0.02 s (#300). NFR-04 measured in the browser by `scripts/overview_fps.mjs` (#327): 23 frames per second while pointing at the 2,000-box Overview, 42 to 48 once its boxes and lines were memoised.
+- [ ] *In progress.* Performance pass against all NFR targets on benchmark repos (NFR-01 to NFR-03 at 100,000 lines and NFR-05 at a million lines measured by `scripts/bench_index.py`; CI checks the first). A saved file at a million lines re-indexes in 0.02 s (#300). NFR-04 measured in the browser by `scripts/overview_fps.mjs` (#327): 23 frames per second while pointing at the 2,000-box Overview, 42 to 48 once its boxes and lines were memoised. On real projects (2026-12-22, 4 cores, `--real`): Django 6.1.4 (555,000 lines) indexes in 21 s, a save of its most called file takes 0.8 s (1.9 s before each open name was looked up once per pass) and a 2-hop graph 62 ms; SymPy 1.14 (758,000 lines) 38 s, 1.1 to 1.3 s and about 0.2 s around a function with 2,035 calls (0.4 s before the walk read edges by integer ID). Open: a save in a project with very many test links (SymPy has 90,000, worked out again on every pass) stays a little over 1 s
 
 - [ ] *In progress.* Accessibility audit (WCAG 2.1 AA) and the list-based graph alternative (table views beside the Overview and Focus graphs). Automated audit and keyboard pass done (#328, `docs/reviews/accessibility-2026-12.md`). 400% zoom and reflow done (`scripts/reflow_check.mjs`). Open: screen reader runs by a person
 

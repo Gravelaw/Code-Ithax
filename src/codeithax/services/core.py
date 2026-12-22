@@ -58,7 +58,7 @@ from codeithax.services import (
 )
 from codeithax.services.workspaces import Workspace, WorkspaceRegistry
 from codeithax.store import query as query_views
-from codeithax.store.repo import FileRow, SymbolRow
+from codeithax.store.repo import FileRow, NodeRow, SymbolRow
 
 _DRIVE = re.compile(r"[A-Za-z]:")
 _NAME = re.compile(r"[^\W\d]\w*")  # an identifier  # a Windows drive letter; other colons are legal in POSIX names
@@ -1003,41 +1003,43 @@ class Services:
             root = store.get_symbol(symbol_id)
             if root is None:
                 raise CodeIthaxError("not_found", f"no symbol {symbol_id}")
-            nodes = {
-                root.id: {
-                    "id": root.id,
-                    "name": root.name,
-                    "kind": root.kind,
-                    "path": root.path,
-                    "parent": root.parent_id,
-                    "hop": 0,
-                }
-            }
-            edges: dict[tuple[str, str, str], dict[str, Any]] = {}
-            frontier, truncated = [root.id], False
+            top = store.symbol_sid(symbol_id)
+            assert top is not None  # the same snapshot has the symbol
+            # By integer ID: a walk from a hub reads tens of thousands of edges to keep a few thousand.
+            nodes = {top: {"id": root.id, "name": root.name, "kind": root.kind, "path": root.path,
+                           "parent": root.parent_id, "hop": 0}}  # fmt: skip
+            edges: dict[tuple[int, int, str], dict[str, Any]] = {}
+            frontier, truncated = [top], False
             for hop in range(1, hops + 1):
-                reached: list[str] = []
+                reached: list[int] = []
                 for direction in ("out", "in"):
-                    for sid, e in store.edges_of(frontier, direction, ks, floor, include_disputed):
-                        if e.other_id not in nodes:
+                    full = len(nodes) >= limit
+                    links, left = store.edges_near(
+                        frontier, direction, ks, floor, include_disputed, within=nodes.keys() if full else None
+                    )
+                    truncated = truncated or bool(store.symbol_nodes(left))
+                    # Only as many symbols as there is room for, and one more to say the walk was cut.
+                    fresh = list(dict.fromkeys(e.other for e in links if e.other not in nodes))
+                    new: dict[int, NodeRow] = {}
+                    for i in range(0, len(fresh), 500):
+                        new |= store.symbol_nodes(fresh[i : i + 500])
+                        if len(new) > limit - len(nodes):
+                            break
+                    for e in links:
+                        if e.other not in nodes:
+                            if e.other not in new:
+                                continue  # not an indexed symbol, or past the limit
                             if len(nodes) >= limit:
                                 truncated = True
                                 continue
-                            nodes[e.other_id] = {
-                                "id": e.other_id,
-                                "name": e.other_name,
-                                "kind": e.other_kind,
-                                "path": e.other_path,
-                                "parent": e.other_parent,
-                                "hop": hop,
-                            }
-                            reached.append(e.other_id)
-                        src, dst = (sid, e.other_id) if direction == "out" else (e.other_id, sid)
+                            nodes[e.other] = {**new[e.other]._asdict(), "hop": hop}
+                            reached.append(e.other)
+                        src, dst = (e.mine, e.other) if direction == "out" else (e.other, e.mine)
                         edges.setdefault(
                             (src, dst, e.kind),
                             {
-                                "src": src,
-                                "dst": dst,
+                                "src": nodes[src]["id"],
+                                "dst": nodes[dst]["id"],
                                 "kind": e.kind,
                                 "confidence": e.confidence,
                                 "resolver": e.resolver,
@@ -1045,7 +1047,7 @@ class Services:
                                 "disputed": e.disputed,
                             },
                         )
-                frontier = reached
+                frontier = sorted(reached, key=lambda sid: str(nodes[sid]["id"]))
         return {
             "root": root.id,
             "hops": hops,

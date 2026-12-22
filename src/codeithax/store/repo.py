@@ -16,7 +16,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, ClassVar
+from typing import Any, ClassVar, NamedTuple
 
 from codeithax.core.errors import CodeIthaxError
 from codeithax.core.ids import make_id
@@ -292,6 +292,28 @@ class JobRow:
     attempt: int
 
 
+class NodeRow(NamedTuple):
+    """A symbol as a graph node."""
+
+    id: str
+    name: str
+    kind: str
+    path: str
+    parent: str | None
+
+
+class LinkRow(NamedTuple):
+    """An edge between two symbols by the store's integer IDs, seen from ``mine``."""
+
+    mine: int
+    other: int
+    kind: str
+    confidence: str
+    resolver: str
+    line: int | None
+    disputed: bool
+
+
 def _chunked[T](values: Sequence[T], size: int = 500) -> Iterator[Sequence[T]]:
     """Slices of ``values`` small enough for one ``IN (?, ...)`` list."""
     for i in range(0, len(values), size):
@@ -337,9 +359,10 @@ def _spelled(qual: str) -> str:
                 AND (SELECT COUNT(*) FROM ({_unmatched(qual, "IS NOT NULL")})) = 1)"""
 
 
+# The symbols a name ``r`` (its ``name_sid``, and the ``lang`` of the file using it) could mean.
 _SAME_LANGUAGE = f"""FROM idx.symbols s JOIN idx.files sf ON sf.id=s.file_id
                     WHERE s.name_sid=r.name_sid
-                      AND (sf.lang=f.lang OR (sf.lang IN ('js', 'ts') AND f.lang IN ('js', 'ts')))
+                      AND (sf.lang=r.lang OR (sf.lang IN ('js', 'ts') AND r.lang IN ('js', 'ts')))
                       AND NOT (sf.lang='cpp' AND s.body_hash IS NULL
                                AND s.kind IN {_CALLABLE}
                                AND (EXISTS (SELECT 1 FROM idx.symbols d JOIN idx.files df ON df.id=d.file_id
@@ -1319,30 +1342,37 @@ class Store:
         resolved = 0
         with self.tx() as c:
             rows = c.execute(
-                f"""SELECT r.id, r.file_id, r.src, r.kind, r.line, r.args, f.content_hash,
-                          (SELECT MIN(s.sid) {_SAME_LANGUAGE}) AS target,
-                          (SELECT COUNT(*) {_SAME_LANGUAGE}) AS n
-                   FROM idx.refs r JOIN idx.files f ON f.id=r.file_id
-                   WHERE r.dst IS NULL AND r.how IS NULL AND r.kind<>? AND f.is_generated = 0""",
+                # Each name is looked up once per language, not once per ref: a large project keeps 100,000
+                # refs to builtins and libraries open, of a few thousand names (NFR-02).
+                f"""WITH open_refs AS MATERIALIZED (
+                        SELECT r.id, r.name_sid, f.lang FROM idx.refs r JOIN idx.files f ON f.id=r.file_id
+                        WHERE r.dst IS NULL AND r.how IS NULL AND r.kind<>? AND f.is_generated = 0),
+                    names AS MATERIALIZED (
+                        SELECT r.name_sid, r.lang, (SELECT MIN(s.sid) {_SAME_LANGUAGE}) AS target
+                        FROM (SELECT DISTINCT name_sid, lang FROM open_refs) r
+                        WHERE (SELECT COUNT(*) {_SAME_LANGUAGE}) = 1)
+                    SELECT r.id, r.file_id, r.src, r.kind, r.line, r.args, f.content_hash, n.target
+                    FROM names n JOIN open_refs o ON o.name_sid=n.name_sid AND o.lang=n.lang
+                         JOIN idx.refs r ON r.id=o.id JOIN idx.files f ON f.id=r.file_id
+                    WHERE n.target IS NOT r.src ORDER BY r.id""",
                 (int(EdgeKind.IMPORTS),),
             ).fetchall()
-            for ref_id, file_id, src, kind, line, args, fhash, target, n in rows:
-                if n == 1 and target != src:
-                    c.execute("UPDATE idx.refs SET dst=?, how='name' WHERE id=?", (target, ref_id))
-                    self._add_evidence(
-                        c,
-                        src,
-                        target,
-                        EdgeKind(kind),
-                        Resolver.TREESITTER,
-                        Confidence.LOW,
-                        file_id,
-                        line,
-                        args,
-                        fhash,
-                        ref_id=ref_id,
-                    )
-                    resolved += 1
+            for ref_id, file_id, src, kind, line, args, fhash, target in rows:
+                c.execute("UPDATE idx.refs SET dst=?, how='name' WHERE id=?", (target, ref_id))
+                self._add_evidence(
+                    c,
+                    src,
+                    target,
+                    EdgeKind(kind),
+                    Resolver.TREESITTER,
+                    Confidence.LOW,
+                    file_id,
+                    line,
+                    args,
+                    fhash,
+                    ref_id=ref_id,
+                )
+                resolved += 1
             self._settle_cpp(c, changed)
             self._refresh_edges(c)
             self._link_tests(c)
@@ -1378,8 +1408,8 @@ class Store:
                       WHERE ev.edge_id=e.id AND e.kind={int(kind)}"""
         else:
             raise ValueError(f"no index for syncing {kind.name} edges of {only}")
-        for rowid, *key in c.execute(sql):
-            have[(int(key[0]), int(key[1]), int(key[2]), int(key[3]), int(key[4] or 0))] = int(rowid)
+        for rowid, src, dst, resolver, conf, file_id in c.execute(sql):  # 90,000 in a large project: kept plain
+            have[(src, dst, resolver, conf, file_id or 0)] = rowid
         c.executemany("DELETE FROM idx.edge_evidence WHERE rowid=?", [(r,) for k, r in have.items() if k not in want])
         for src, dst, resolver, conf, file_id in want - have.keys():
             self._add_evidence(c, src, dst, kind, Resolver(resolver), Confidence(conf), file_id, None, None, None)
@@ -2150,6 +2180,73 @@ class Store:
                 line,
             ) in map(tuple, rows)
         ]
+
+    def symbol_nodes(self, sids: Iterable[int]) -> dict[int, NodeRow]:
+        """The indexed symbols among ``sids`` (the store's integer IDs), for a graph's nodes."""
+        out: dict[int, NodeRow] = {}
+        for chunk in _chunked(list(sids)):
+            for sid, sym_id, name, kind, path, parent in self._read(
+                f"""SELECT sy.sid, si.s, n.s, sy.kind, fp.s, pp.s
+                    FROM idx.symbols sy JOIN idx.strs si ON si.id=sy.sid JOIN idx.strs n ON n.id=sy.name_sid
+                    JOIN idx.files f ON f.id=sy.file_id JOIN idx.strs fp ON fp.id=f.path_sid
+                    LEFT JOIN idx.strs pp ON pp.id=sy.parent_sid
+                    WHERE sy.sid IN ({",".join("?" * len(chunk))})""",
+                tuple(chunk),
+            ):
+                out[int(sid)] = NodeRow(sym_id, name, _SYMBOL_NAMES[kind], path, parent)
+        return out
+
+    def symbol_sid(self, symbol_id: str) -> int | None:
+        """The store's integer ID of an indexed symbol, for ``edges_near`` and ``symbol_nodes``."""
+        row = _first(
+            self._read("SELECT sy.sid FROM idx.symbols sy JOIN idx.strs s ON s.id=sy.sid WHERE s.s=?", (symbol_id,))
+        )
+        return int(row[0]) if row else None
+
+    def edges_near(
+        self,
+        sids: Sequence[int],
+        direction: str,
+        kinds: Iterable[EdgeKind],
+        min_confidence: Confidence,
+        include_disputed: bool = False,
+        within: Collection[int] | None = None,
+    ) -> tuple[list[LinkRow], set[int]]:
+        """Edges of many symbols by integer ID, by symbol and line, for a walk that reads far more edges
+        than it keeps (NFR-03): the callers of 2,000 functions of a real project have 50,000. No names are
+        read (``symbol_nodes`` has them), and with ``within`` only edges whose other end is in it are
+        returned, with the other ends left out."""
+        mine, other = ("src", "dst") if direction == "out" else ("dst", "src")
+        kind_list = [int(k) for k in kinds]
+        found: list[sqlite3.Row] = []
+        left: set[int] = set()
+        for chunk in _chunked(sids):
+            found += self._read(
+                f"""SELECT e.id, e.{mine}, e.{other}, e.kind, e.confidence, e.resolver, e.state FROM idx.edges e
+                    WHERE e.{mine} IN ({",".join("?" * len(chunk))}) AND e.kind IN ({",".join("?" * len(kind_list))})
+                      AND e.state<=? AND e.confidence>=?""",
+                (*chunk, *kind_list, int(include_disputed), int(min_confidence)),
+            )
+        if within is not None:
+            left = {r[2] for r in found}.difference(within)
+            found = [r for r in found if r[2] not in left]
+        lines: dict[int, int | None] = {}
+        for ids in _chunked([r[0] for r in found]):
+            lines.update(
+                (int(r[0]), r[1])
+                for r in self._read(
+                    f"""SELECT edge_id, MIN(line) FROM idx.edge_evidence
+                        WHERE edge_id IN ({",".join("?" * len(ids))}) GROUP BY edge_id""",
+                    tuple(ids),
+                )
+            )
+        rank = {sid: i for i, sid in enumerate(sids)}
+        links = [
+            LinkRow(src, dst, _EDGE_NAMES[k], _CONFIDENCE_NAMES[c], _RESOLVER_NAMES[r], lines.get(e), state == 1)
+            for e, src, dst, k, c, r, state in found
+        ]
+        links.sort(key=lambda x: (rank[x.mine], x.line or 0, x.other))
+        return links, left
 
     def file_links(
         self,
