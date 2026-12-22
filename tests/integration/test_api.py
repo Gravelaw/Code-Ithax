@@ -441,6 +441,32 @@ async def test_project_stats_over_rest_and_mcp(services: Services, py_small: Pat
     assert over_rest["app"] == local["app"]
 
 
+async def test_explore_is_the_same_over_rest_and_mcp(services: Services, py_small: Path) -> None:
+    """The stdio proxy sends expand and known as repeated parameters, and gives the text the server gives."""
+    import httpx
+
+    from codeithax.mcp.server import RemoteBackend
+
+    app = create_app(services, TOKEN, PORT)
+    wid = services.open_workspace(py_small)["id"]
+    services.jobs.wait(services.start_index(wid)["job_id"], timeout=30)
+    ids = [s["id"] for s in services.explore(wid, "circle area")["steps"]][:2]
+    args = {"workspace": wid, "question": "circle area", "budget": 900, "expand": ids[:1], "known": ids}
+    remote = RemoteBackend(BASE, TOKEN)
+    await remote.client.aclose()
+    remote.client = httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url=BASE, headers={"Authorization": f"Bearer {TOKEN}"}
+    )
+    async with remote.client:
+        over_rest = await remote.call("explore", **args)
+        proxied = await build_mcp(remote).call_tool("explore", args)
+    assert len(ids) == 2 and [s["id"] for s in over_rest["steps"] if s["known"]] == [
+        s["id"] for s in over_rest["steps"] if s["id"] in ids
+    ]
+    local = await build_mcp(LocalBackend(services)).call_tool("explore", args)
+    assert proxied.content[0].text == local.content[0].text == over_rest["text"]  # type: ignore[union-attr]
+
+
 def test_serves_web_app_with_deep_links(services: Services, tmp_path: Path) -> None:
     (tmp_path / "assets").mkdir()
     (tmp_path / "index.html").write_text("<div id=root></div>", "utf-8")

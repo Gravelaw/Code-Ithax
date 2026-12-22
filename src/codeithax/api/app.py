@@ -425,6 +425,19 @@ def create_app(services: Services, token: str, port: int, webui: Path = WEBUI) -
         folders it links to, in order (VIEW-01, ADR-80)."""
         return await call(services.start_here, ws, path)
 
+    @app.get("/api/v1/ws/{ws}/explore", response_model=m.ExploreOut)
+    async def explore(
+        ws: str,
+        q: str = "",
+        budget: int = 2000,
+        expand: Annotated[list[str] | None, Query()] = None,
+        known: Annotated[list[str] | None, Query()] = None,
+    ) -> dict[str, Any]:
+        """A question in plain words to a reading path through the code, in about ``budget`` tokens (300 to
+        20,000): the symbols that answer it, callers first, the best with their code (NAV-05). ``expand``
+        (repeated) names symbols to read whole; ``known`` those already seen, whose code is not sent."""
+        return await call(services.explore, ws, q, budget, expand, known)
+
     @app.get("/api/v1/ws/{ws}/summaries/context", response_model=m.SummaryContextOut)
     async def summary_context(ws: str, path: str = "") -> dict[str, Any]:
         """What a summary of a folder (or the project, path '') is written from, read from the index:

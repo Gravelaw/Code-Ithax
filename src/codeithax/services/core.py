@@ -41,6 +41,7 @@ from codeithax.services import (
     error_graph,
     errors,
     explain,
+    explore,
     flows,
     health,
     history,
@@ -83,6 +84,7 @@ CAPABILITIES = [
     "blocks.run",
     "history",
     "notes",
+    "graph.explore",
 ]
 
 
@@ -1527,6 +1529,37 @@ class Services:
         ws = self.workspaces.get(wid)
         with ws.store.snapshot():
             return start_here.start_here(ws, path)
+
+    def explore(
+        self,
+        wid: str,
+        question: str = "",
+        budget: int = explore.DEFAULT_BUDGET,
+        expand: str | list[str] | None = None,
+        known: str | list[str] | None = None,
+    ) -> dict[str, Any]:
+        """A question in plain words to a reading path through the code within a token budget (NAV-05,
+        ADR-82). ``expand`` and ``known`` are symbol ids: read these whole; these were seen already."""
+        ids = {}
+        for name, value in (("expand", expand), ("known", known)):
+            ids[name] = list(dict.fromkeys([value] if isinstance(value, str) and value else value or []))
+            for sid in ids[name]:
+                self._check_id(sid)
+
+        ws = self.workspaces.get(wid)
+
+        def read(path: str, start: int, end: int) -> list[str] | None:
+            try:
+                return list(self.file_source(wid, path, start, end)["lines"])
+            except CodeIthaxError:  # gone, unreadable or too large to show: the step keeps its one line
+                return None
+
+        def changed(path: str) -> bool:
+            row = ws.store.file_row(path)
+            return row is None or self._status_of(ws.root, row) != "fresh"  # also one that failed or was skipped
+
+        with ws.store.snapshot():
+            return explore.explore(ws.store, read, changed, question, budget, ids["expand"], ids["known"])
 
     def summary_context(self, wid: str, path: str = "") -> dict[str, Any]:
         """What a summary of a folder or the project is written from, read from the index (MCP

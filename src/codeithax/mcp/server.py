@@ -29,6 +29,8 @@ from codeithax.services.core import Services
 INSTRUCTIONS = """Code-Ithax answers questions about a codebase from a local index.
 With one workspace open, or one holding the folder the agent runs in, `workspace` may be left out;
 else call list_workspaces first, or pass an absolute folder path as `workspace`.
+Start with explore: ask it your question in plain words. One call gives the code that answers it, in
+reading order, within a token budget; use the other tools for exact follow-ups on the IDs it names.
 Symbol IDs look like `py:pkg/app.py:Circle.area`. Edges carry a confidence
 (high, medium, low): treat low-confidence edges as hints, not facts."""
 
@@ -157,6 +159,7 @@ class RemoteBackend:
         "agent_run_tests": ("POST", "/api/v1/ws/{workspace}/tests/agent-run"),
         "agent_add_note": ("POST", "/api/v1/ws/{workspace}/notes/agent-add"),
         "agent_run_block": ("POST", "/api/v1/ws/{workspace}/blocks/agent-run"),
+        "explore": ("GET", "/api/v1/ws/{workspace}/explore"),
         "summary_context": ("GET", "/api/v1/ws/{workspace}/summaries/context"),
         "agent_save_summary": ("POST", "/api/v1/ws/{workspace}/summaries/agent-save"),
         "trace_error": ("POST", "/api/v1/ws/{workspace}/errors"),
@@ -177,6 +180,7 @@ class RemoteBackend:
     )
     QUERY_NAMES: ClassVar[dict[str, str]] = {
         "query": "q",
+        "question": "q",
         "symbol_id": "id",
         "entry_id": "entry",
         "direction": "dir",
@@ -185,7 +189,9 @@ class RemoteBackend:
         "old_ids": "old_id",
         "fmt": "format",
     }
-    REPEATED: ClassVar[frozenset[str]] = frozenset({"old_id"})  # list parameters sent repeated, not joined
+    REPEATED: ClassVar[frozenset[str]] = frozenset(
+        {"old_id", "expand", "known"}
+    )  # list parameters sent repeated, not joined
 
     def __init__(self, base_url: str, token: str, here: Path | None = None) -> None:
         self.client = httpx.AsyncClient(base_url=base_url, headers={"Authorization": f"Bearer {token}"}, timeout=60.0)
@@ -246,6 +252,27 @@ def build_mcp(backend: Backend) -> MCPServer:
     @mcp.tool(description="List open workspaces with their ids, roots and index counts.")
     async def list_workspaces() -> Any:
         return await backend.call("list_workspaces")
+
+    @mcp.tool(
+        description="Start here. Ask how something works, or where it is, in plain words ('how are redirects "
+        "followed?'); names from the code help. One answer in about `budget` tokens (300 to 20000): the symbols "
+        "that matter in reading order, callers first, the best with source, the rest as an excerpt or one line, "
+        "and the links between them by step number (? marks a low-confidence one). An ID is the `##` heading "
+        "joined to the name under it. expand=[ids] reads symbols whole; known=[ids] names code you already "
+        "have, so it is not sent again."
+    )
+    async def explore(
+        *,
+        workspace: str = "",
+        question: str = "",
+        budget: int = 2000,
+        expand: list[str] | None = None,
+        known: list[str] | None = None,
+    ) -> str:
+        got = await backend.call(
+            "explore", workspace=workspace, question=question, budget=budget, expand=expand, known=known
+        )
+        return str(got["text"])
 
     @mcp.tool(
         description="Find functions, classes, methods and variables by name or words in their docstring. "
