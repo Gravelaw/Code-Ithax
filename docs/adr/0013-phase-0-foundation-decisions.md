@@ -3413,8 +3413,9 @@ helper in `benchmarks/` with any other name. Ruled out: reading `asv.conf.json` 
 - Decision: the Overview marks one thing at a time: import cycles, unused code or no test.
   `GET /graph/modules?overlay=cycles|unused|untested` adds an `overlay` to its answer: how much of each node
   is `marked` of its `total` (files for cycles, functions and methods for the others), the pairs of nodes
-  joined by an import inside a cycle, and the cycles with a file in the graph, at most 100. What counts is
-  what ADR-44 and TEST-07 already say, so a box, Project stats and the Tests screen agree on a function.
+  joined by an import inside a cycle, and the cycles with a file in the graph, each with the nodes it passes
+  through. What counts is what ADR-44 and TEST-07 already say, so a box, Project stats and the Tests
+  screen agree on a function. One that only disputed calls reach is not marked unused.
   - The facts are taken over the whole project, then counted on the nodes shown. A file whose cycle leaves
     the open folder is still marked, where Project stats under that folder counts only cycles inside it.
   - A box says its count in words in place of its size, with a stripe that widens with the share marked (up

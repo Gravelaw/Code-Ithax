@@ -18,7 +18,15 @@ const FILES: Record<string, Marks> = {
   unused: { "app/a.py": [2, 3] },
   untested: { "app/a.py": [1, 3] },
 };
-const CYCLE = ["app/a.py", "app/c.py", "lib/x.py"];
+const pair = (long: string[], short: string[]) => [
+  { files: ["app/a.py", "app/c.py", "lib/x.py"], nodes: long },
+  { files: ["lib/y.py", "lib/z.py"], nodes: short },
+];
+const CYCLES = {
+  folder: pair(["app", "lib"], ["lib"]),
+  file: pair(["app/a.py", "app/c.py"], ["app/sub/y.py"]),
+  cluster: pair(["cluster:1", "cluster:2"], ["cluster:2"]),
+};
 
 function setup(tests = 4) {
   const asked: URL[] = [];
@@ -37,7 +45,22 @@ function setup(tests = 4) {
       if (at === "/stats/health") return { unused: { count: 2, items: [symbol("old"), symbol("older")] } };
       if (at === "/tests/gaps") return { total: 1, items: [symbol("fresh")] };
       if (at !== "/graph/modules") return {};
-      const files = q.get("level") === "file";
+      const level = (q.get("level") ?? "folder") as keyof typeof CYCLES;
+      const files = level === "file";
+      if (level === "cluster")
+        return {
+          path_prefix: "",
+          level,
+          nodes: ["1", "2", "3"].map((i) => ({ ...node(`cluster:${i}`), name: `part ${i}`, folder: "" })),
+          edges: [],
+          truncated: false,
+          overlay: {
+            kind: "cycles",
+            marks: [1, 2, 0].map((marked, i) => ({ id: `cluster:${i + 1}`, marked, total: 3 })),
+            links: [],
+            cycles: CYCLES.cluster,
+          },
+        };
       const kind = q.get("overlay");
       const marks = kind && (files ? FILES : FOLDERS)[kind];
       return {
@@ -56,7 +79,7 @@ function setup(tests = 4) {
               kind,
               marks: Object.entries(marks).map(([id, [marked, total]]) => ({ id, marked, total })),
               links: kind === "cycles" && !files ? [{ src: "app", dst: "lib" }] : [],
-              cycles: kind === "cycles" ? [CYCLE, ["lib/y.py", "lib/z.py"]] : [],
+              cycles: kind === "cycles" ? CYCLES[level] : [],
             }
           : null,
       };
@@ -132,6 +155,19 @@ describe("Overlays on the Overview (VIEW-07)", () => {
     await user.click(screen.getByRole("button", { name: "Hide a.py" }));
     expect(within(panel).queryAllByRole("region")).toHaveLength(0);
     expect(screen.getByText("No file here is in an import cycle.")).toBeTruthy();
+  });
+
+  it("lists the cycles through the cluster picked, by its name", async () => {
+    const user = userEvent.setup();
+    setup();
+    await user.click(await screen.findByRole("radio", { name: "Clusters" }));
+    await pick(user, "Import cycles");
+    const panel = await screen.findByRole("region", { name: "Import cycles" });
+    await waitFor(() => expect(within(panel).getAllByRole("region")).toHaveLength(2));
+    await user.click(await box(/^part 1 1 of 3 in a cycle/));
+    expect(within(panel).getAllByRole("region")).toHaveLength(1);
+    await user.click(await box(/^part 3 0 of 3 in a cycle/));
+    expect(within(panel).getByText("None through part 3.")).toBeTruthy();
   });
 
   it("claims no more than it knows when nothing is marked", () => {

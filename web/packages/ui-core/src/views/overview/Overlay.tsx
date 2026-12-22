@@ -18,10 +18,6 @@ export const OVERLAYS: readonly (readonly [OverlayKind, string])[] = [
 ];
 const LISTED = 100;
 
-/** The folder or file box a file is in; "." holds the project root's own files. */
-export const boxOf = (path: string, level: Level) =>
-  level === "file" ? path : path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : ".";
-
 /** What a box says for its mark: "3 of 12 unused", "in an import cycle". */
 export function markText(kind: OverlayKind, mark: Mark | undefined, level: Level): string {
   if (!mark) return kind === "cycles" ? "no files" : "no functions";
@@ -65,6 +61,8 @@ export function OverlayPanel(props: {
   data: OverlayData | undefined;
   level: Level;
   selected: string | undefined;
+  /** The picked box as it is shown: a cluster's name, not its id. */
+  selectedName: string | undefined;
   onFile: (path: string) => void;
 }) {
   const { kind, data, level, selected } = props;
@@ -85,10 +83,7 @@ export function OverlayPanel(props: {
         )}
       </section>
     );
-  const picked = level === "cluster" ? undefined : selected;
-  const cycles = (data?.cycles ?? []).filter(
-    (files) => picked === undefined || files.some((f) => boxOf(f, level) === picked),
-  );
+  const cycles = (data?.cycles ?? []).filter((c) => selected === undefined || c.nodes.includes(selected));
   return (
     <section className="cx-overlay-panel" aria-labelledby="cx-overlay-title">
       <h2 id="cx-overlay-title" className="cx-start-title">
@@ -98,10 +93,10 @@ export function OverlayPanel(props: {
         {!data
           ? "Loading…"
           : cycles.length === 0
-            ? `None${picked === undefined ? " here" : ` through ${picked}`}.`
+            ? `None${selected === undefined ? " here" : ` through ${props.selectedName}`}.`
             : "Each group's files import each other, directly or through others."}
       </p>
-      {cycles.map((files, i) => (
+      {cycles.slice(0, LISTED).map(({ files }, i) => (
         <section key={files[0]} aria-label={`Cycle ${i + 1}`}>
           <h3 className="cx-overlay-group">
             Cycle {i + 1} · {files.length} files
@@ -118,6 +113,9 @@ export function OverlayPanel(props: {
           {files.length > LISTED && <p className="cx-faint">and {files.length - LISTED} more</p>}
         </section>
       ))}
+      {cycles.length > LISTED && (
+        <p className="cx-faint">and {cycles.length - LISTED} smaller cycles: click a box to list those through it.</p>
+      )}
     </section>
   );
 }

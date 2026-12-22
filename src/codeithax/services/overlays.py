@@ -14,7 +14,6 @@ from codeithax.services import health, testing
 from codeithax.services.workspaces import Workspace
 
 KINDS = ("cycles", "unused", "untested")
-MAX_CYCLES = 100  # groups listed in one answer; the marks count every one
 
 
 @dataclass
@@ -30,13 +29,15 @@ class Overlay:
 
     def on(self, nodes: Collection[str], node: Callable[[str], str | None]) -> dict[str, Any]:
         """The overlay on the graph's ``nodes``, where ``node`` gives the node a file is in: each node's
-        counts, the pairs of nodes that an import inside a cycle joins, and the cycles with a file here."""
+        counts, the pairs of nodes that an import inside a cycle joins, and every cycle with a file here (no file is
+        in two, so they are no more than the files), with the nodes it passes through."""
         marks: dict[str, list[int]] = {}
         for path, n in self.total.items():
             if (key := node(path)) in nodes and key is not None:
                 mark = marks.setdefault(key, [0, 0])
                 mark[0] += self.marked.get(path, 0)
                 mark[1] += n
+        through = ((group, {node(f) for f in group}.intersection(nodes)) for group in self.cycles)
         pairs = {(node(a), node(b)) for a, b in self.links}
         return {
             "kind": self.kind,
@@ -45,7 +46,7 @@ class Overlay:
                 {"src": a, "dst": b}
                 for a, b in sorted((a, b) for a, b in pairs if a and b and a != b and a in nodes and b in nodes)
             ],
-            "cycles": [g for g in self.cycles if any(node(f) in nodes for f in g)][:MAX_CYCLES],
+            "cycles": [{"files": group, "nodes": sorted(k for k in ids if k)} for group, ids in through if ids],
         }
 
 

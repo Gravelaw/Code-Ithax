@@ -4647,6 +4647,27 @@
         ],
         "type": "object"
       },
+      "OverlayCycleOut": {
+        "properties": {
+          "files": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "nodes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "files",
+          "nodes"
+        ],
+        "type": "object"
+      },
       "OverlayLinkOut": {
         "properties": {
           "dst": {
@@ -4685,10 +4706,7 @@
         "properties": {
           "cycles": {
             "items": {
-              "items": {
-                "type": "string"
-              },
-              "type": "array"
+              "$ref": "#/components/schemas/OverlayCycleOut"
             },
             "type": "array"
           },

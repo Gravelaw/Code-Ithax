@@ -1140,11 +1140,16 @@ class OverlayLinkOut(BaseModel):
     dst: str
 
 
+class OverlayCycleOut(BaseModel):
+    files: list[str]  # they import each other, directly or through others
+    nodes: list[str]  # the graph's nodes that hold one of them
+
+
 class OverlayOut(BaseModel):
     kind: Literal["cycles", "unused", "untested"]
     marks: list[OverlayMarkOut]  # the nodes that have any file (cycles) or function
     links: list[OverlayLinkOut]  # cycles: the nodes joined by an import that is part of a cycle
-    cycles: list[list[str]]  # cycles: the groups of files with one in the graph, largest first, at most 100
+    cycles: list[OverlayCycleOut]  # cycles: the groups of files with one in the graph, largest first
 
 
 class ModuleGraphOut(BaseModel):

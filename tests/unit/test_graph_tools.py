@@ -15,6 +15,7 @@ from codeithax.core.errors import CodeIthaxError
 from codeithax.index.indexer import index_workspace
 from codeithax.mcp.server import RemoteBackend
 from codeithax.services.core import Services
+from codeithax.services.overlays import Overlay
 from codeithax.store.repo import TestRow as Row
 
 FILES = {
@@ -191,15 +192,16 @@ def test_an_overlay_marks_nodes_over_the_whole_project(graph: tuple[Services, st
         return {m["id"]: (m["marked"], m["total"]) for m in out["overlay"]["marks"]}  # type: ignore[index]
 
     assert services.module_graph(wid)["overlay"] is None
+    ring = ["app/service.py", "lib/back.py", "lib/store.py"]
     out = services.module_graph(wid, overlay="cycles")
     assert marks(out) == {".": (0, 1), "app": (1, 3), "lib": (2, 3), "tools": (0, 2)}
     assert out["overlay"]["links"] == [{"src": "app", "dst": "lib"}, {"src": "lib", "dst": "app"}]
-    assert out["overlay"]["cycles"] == [["app/service.py", "lib/back.py", "lib/store.py"]]
+    assert out["overlay"]["cycles"] == [{"files": ring, "nodes": ["app", "lib"]}]
     # Under a folder the cycle that leaves it still counts, with only the links between files shown.
     inside = services.module_graph(wid, path_prefix="lib", level="file", overlay="cycles")
     assert marks(inside) == {"lib/__init__.py": (0, 1), "lib/back.py": (1, 1), "lib/store.py": (1, 1)}
     assert inside["overlay"]["links"] == [{"src": "lib/store.py", "dst": "lib/back.py"}]
-    assert inside["overlay"]["cycles"] == out["overlay"]["cycles"]
+    assert inside["overlay"]["cycles"] == [{"files": ring, "nodes": ring[1:]}]
     assert services.module_graph(wid, path_prefix="tools", overlay="cycles")["overlay"]["cycles"] == []
 
     # lonely and report are used by nothing; main is an entry point. Files with no function have no mark.
@@ -238,3 +240,11 @@ def test_an_overlay_marks_nodes_over_the_whole_project(graph: tuple[Services, st
             sent = c.get(url, params={"overlay": kind}).json()["overlay"]
             assert sent["kind"] == kind and sent == services.module_graph(wid, overlay=kind)["overlay"]
         assert c.get(url, params={"overlay": "galaxy"}).status_code == 400
+
+
+def test_every_cycle_with_a_marked_file_is_sent() -> None:
+    """However many there are: a list cut short would say "none" about a file that its box marks."""
+    groups = [[f"g{i}/a.py", f"g{i}/b.py"] for i in range(150)]
+    files = [f for g in groups for f in g]
+    out = Overlay("cycles", dict.fromkeys(files, 1), dict.fromkeys(files, 1), groups).on(set(files), lambda f: f)
+    assert {n for c in out["cycles"] for n in c["nodes"]} == {m["id"] for m in out["marks"] if m["marked"]}
