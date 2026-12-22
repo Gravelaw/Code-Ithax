@@ -217,7 +217,11 @@ export function CallCards({
           {handed.length > 0 && (
             <CardList
               label={s.getter ? "Read by" : "Handed on by"}
-              note={s.getter ? "only reads through self in its own class, and in call arguments, are found" : undefined}
+              note={
+                s.getter
+                  ? "only reads through self in its own class, and as an argument of a call, are found"
+                  : undefined
+              }
               edges={handed}
               empty=""
               onSelect={onSelect}

@@ -228,9 +228,17 @@ def _argparse_entries(root: Node, facts: FileFacts) -> None:
             value = a.child_by_field_name("value") if a.type == "keyword_argument" else None
             if value is None or _text(a.child_by_field_name("name")) not in _HANDLER_KEYS:
                 continue
-            if value.type in {"identifier", "attribute"}:
+            if _is_name(value):
                 row, col = value.start_point
                 facts.entries.append(EntryFact("cli", "argparse", command, row + 1, ref_col=col))
+
+
+def _is_name(node: Node | None) -> bool:
+    """`index` or `views.index`. The handler is the reference at its start, so `app().run`, which starts with
+    another call, names none."""
+    while node is not None and node.type == "attribute":
+        node = node.child_by_field_name("object")
+    return node is not None and node.type == "identifier"
 
 
 def python_entries(root: Node, facts: FileFacts) -> None:
@@ -262,7 +270,7 @@ def python_entries(root: Node, facts: FileFacts) -> None:
             route = _string(args[0]) if args else None
             if name in {"path", "re_path"} and route is not None and len(args) > 1:
                 view = args[1]
-                if view.type in {"identifier", "attribute"}:
+                if _is_name(view):
                     row, col = view.start_point
                     facts.entries.append(EntryFact("route", "django", route, row + 1, ref_col=col))
     _package_main(root, facts)

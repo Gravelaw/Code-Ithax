@@ -3451,7 +3451,8 @@ helper in `benchmarks/` with any other name. Ruled out: reading `asv.conf.json` 
      it is read: a flow follows it too, but it is not `passed`, and Explorer says "Read by".
      Its reads through `self` in the class that defines it are recorded, on the way to something else
      (`self.conn.execute()`) and in functions nested in a method too. A read through another value, or through
-     the `self` of a subclass, is recorded only in a call's arguments, which the card says.
+     the `self` of a subclass, is recorded only when it is itself an argument of a call, and bound by Jedi; the
+     card says so.
   4. `sub.add_parser("index")` with `set_defaults(func=...)` (or `fn`, `handler`, `command` and the like) is
      an entry point of kind `cli`, when the value names a function or a class.
   5. A function whose name is an unbound hidden argument is not listed as unused: it may be the one meant.

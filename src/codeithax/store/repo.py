@@ -1311,6 +1311,13 @@ class Store:
                 if hit is None or ref is None:
                     continue
                 target = int(hit[0])
+                if ref[2] == int(EdgeKind.READS):  # Jedi names a property by its setter, the last definition
+                    getter = c.execute(
+                        """SELECT g.sid FROM idx.symbols sy JOIN idx.symbols g ON g.parent_sid=sy.parent_sid
+                           AND g.name_sid=sy.name_sid AND g.getter=1 WHERE sy.sid=? AND sy.getter=0 LIMIT 1""",
+                        (target,),
+                    ).fetchone()
+                    target = int(getter[0]) if getter is not None else target
                 above = c.execute(
                     "SELECT 1 FROM idx.edge_evidence WHERE ref_id=? AND resolver>? AND resolver<=? LIMIT 1",
                     (ref_id, int(resolver), int(Resolver.LSP)),

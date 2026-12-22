@@ -532,6 +532,30 @@ def test_a_property_read_through_self_is_a_read_in_every_form(line: str, reads: 
     assert sum(r.local_target == "C.p" and not r.hidden for r in refs if r.kind == EdgeKind.READS) == reads
 
 
+def test_a_property_read_through_another_value_in_an_argument_is_found_by_jedi(tmp_path: Path) -> None:
+    code = (
+        "import functools\n\n\nclass B:\n    @property\n    def size(self):\n        return 1\n\n    @size.setter\n"
+        "    def size(self, value):\n        pass\n\n    @functools.cached_property\n    def kept(self):\n"
+        "        return 1\n\n    @property\n    def plain(self):\n        return 1\n\n    def fetch(self):\n"
+        "        pass\n\n\ndef test_go(b: B):\n    call(b.size, b.kept, b.plain, b.fetch)\n\n\n"
+        "class TestSub(B):\n    def test_it(self):\n        call(self.size, self.fetch)\n"
+    )
+    services, wid = _open(tmp_path, {"m.py": code})
+    try:
+        ws = services.workspaces.get(wid)
+        upgrade_calls(ws.root, ws.store, threading.Lock())
+        passed = {}
+        for entry in ("test_go", "TestSub.test_it"):
+            flow = services.trace_flow(wid, entry_id=f"py:m.py:{entry}")["flows"][0]
+            passed[entry] = {_short(e["dst"]): e["passed"] for e in flow["edges"]}
+        assert passed == {
+            "test_go": {"m.py:B.size": False, "m.py:B.kept": False, "m.py:B.plain": False, "m.py:B.fetch": True},
+            "TestSub.test_it": {"m.py:B.size": False, "m.py:B.fetch": True},
+        }
+    finally:
+        services.close()
+
+
 def test_a_handler_reached_through_a_property_is_the_entry_point(tmp_path: Path) -> None:
     code = (
         "import argparse\n\n\nclass T:\n    def run(self):\n        pass\n\n\nclass C:\n    @property\n"
@@ -660,6 +684,9 @@ def rebound(sub, others):
     from others import x as q
     q.set_defaults(func=index)
     [k.set_defaults(func=index) for l in others]
+def made(sub):
+    sub.add_parser("made").set_defaults(fn=app().run)  # starts at another call: `app` is no command
+    sub.add_parser("made").set_defaults(fn=tools[0].run)
 """
     assert [
         (e.kind, e.framework, e.detail, e.line, e.ref_col) for e in PythonAdapter().extract("m.py", src).entries
