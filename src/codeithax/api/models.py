@@ -754,6 +754,7 @@ class ExploreStepOut(BaseModel):
     # how much of its code `code` holds; "start" is the first lines of one named in `expand` that did not fit
     detail: Literal["whole", "start", "excerpt", "line"]
     code: str | None  # an excerpt's lines start with their line number
+    inside: int | None  # the step whose whole code already holds this one's lines
 
 
 class ExploreLinkOut(BaseModel):

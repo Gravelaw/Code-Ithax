@@ -3236,13 +3236,15 @@ helper in `benchmarks/` with any other name. Ruled out: reading `asv.conf.json` 
      the question is about tests.
   2. Walk: the 24 best pass part of their score along calls, inheritance and overrides of medium
      confidence or better, divided by the square root of their fan-out. What is reached is damped by how
-     many symbols use it, so a helper that everything calls does not fill the answer.
+     many symbols use it, so a helper that everything calls does not fill the answer. Each further symbol
+     of one name counts 0.6 of the one before: it is mostly a wrapper (a route, a tool) of the first.
   3. Order: callers before what they call, staying in one file where that leaves a choice; tests last.
   4. Budget: every step gets a line, and fewer steps are kept when the lines alone would take over 70% of
      the budget (2,000 tokens by default, 300 to 20,000). Then, best first, each gets its whole source, or
      the lines that carry the question's words or use another step, until the budget is used. No one symbol
      takes over two fifths of it, unless it was asked for with `expand`; one of those that does not fit is
-     sent from its first line, with the line where it was cut.
+     sent from its first line, with the line where it was cut. No line is sent twice: a method of a class
+     sent whole says which step holds it.
   An answer is one text for agents, with the part of the ID that a file's symbols share written once and links by step number, and
   the same steps as data for the app. A symbol ID is the way back to what was cut (`expand`), so nothing
   is cached; `known` names symbols whose code the reader already has. Code of a file that changed since it

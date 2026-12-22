@@ -86,7 +86,7 @@ def project(services: Services, root: Path, files: dict[str, str]) -> str:
 
 def test_words_of_a_question() -> None:
     assert question_words("How does the FileWatcher re-index saved files?") == [
-        "filewatcher", "file", "watch", "index", "saved"
+        "filewatcher", "file", "watch", "index", "save"
     ]  # fmt: skip
     assert {stem(w) for w in ("resolve", "resolved", "resolver", "resolves", "resolving")} == {"resolv"}
     assert stem("running") == "run" and stem("cancelled") == stem("cancel") and stem("calls") == "call"
@@ -95,11 +95,17 @@ def test_words_of_a_question() -> None:
     short, prefix = forms("log")
     assert not prefix and {"log", "logs", "logging"} <= set(short) and "login" not in short
     # Whatever it is cut to, a word finds itself.
-    every = """settings runners loggers mappings plugin plugins getters stopping dropped trimmed tagging logs ids db
+    every = """settings runners loggers mappings plugin plugins getters stopping dropped embed string edges
+        files types boxes fixes order paper layer saver trimmed tagging logs ids db
         io ui apis keys entries policies classes process access summation permission cancelled controllers
         added adder egg eggs fitted fittings buzzer rubbery"""
     for word in every.split():
         assert _is(word, forms(stem(word))), word
+    # And its forms find each other.
+    for same in ("save saves saved saving saver", "move moved moving", "hide hiding", "type types typing typed",
+                 "add adds added adding", "fix fixes fixed fixing", "log logs logged logging logger"):  # fmt: skip
+        for word in same.split():
+            assert all(_is(w, forms(stem(word))) for w in same.split()), word
 
 
 def test_a_word_finds_its_own_name(tmp_path: Path, services: Services) -> None:
@@ -206,6 +212,68 @@ def test_a_helper_in_a_test_file_comes_after_the_code(tmp_path: Path, services: 
     wid = project(services, tmp_path / "p", files)
     ids = [s["id"] for s in services.explore(wid, "order place")["steps"]]
     assert ids == ["py:app/o.py:order_place", "py:tests/test_o.py:helper_build"]
+
+
+def test_a_question_in_the_past_tense(tmp_path: Path, services: Services) -> None:
+    code = "def save_file(): ...\ndef move_file(): ...\ndef persist_note(): ...\n"
+    wid = project(services, tmp_path / "p", {"a.py": code})
+    saved = {s["name"] for s in services.explore(wid, "How is it saved?")["steps"] if s["matched"]}
+    assert saved == {"save_file", "persist_note"}
+    assert services.explore(wid, "what gets moved")["steps"][0]["name"] == "move_file"
+
+
+def test_a_question_about_tests_starts_with_them(services: Services, shop: str) -> None:
+    ids = [s["id"] for s in services.explore(shop, "which tests cover placing an order?")["steps"]]
+    assert ids[0] == "py:tests/test_orders.py:test_place_order"  # a caller of the code, not a side step
+
+
+def test_what_everything_calls_comes_after_what_only_the_match_calls(tmp_path: Path, services: Services) -> None:
+    text = "def ship():\n    aa_shared()\n    zz_own()\n\n\ndef aa_shared(): ...\n\n\ndef zz_own(): ...\n\n\n"
+    text += "".join(f"def other_{n}():\n    aa_shared()\n\n\n" for n in range(40))
+    wid = project(services, tmp_path / "p", {"a.py": text})
+    out = services.explore(wid, "ship", 300)
+    ranked = [s["name"] for s in out["steps"]] + [m["name"] for m in out["more"]]
+    assert "zz_own" in ranked and "aa_shared" not in ranked[: ranked.index("zz_own")]
+
+
+def test_one_name_many_times_leaves_room_for_another(tmp_path: Path, services: Services) -> None:
+    files = {f"a{n:02}.py": "def ship_parcel(): ...\n" for n in range(20)}
+    files["z.py"] = 'def label():\n    """Ship it."""\n'
+    wid = project(services, tmp_path / "p", files)
+    assert "label" in [s["name"] for s in services.explore(wid, "ship", 1000)["steps"]]
+
+
+def test_no_line_is_sent_twice(tmp_path: Path, services: Services) -> None:
+    text = "class Cart:\n    size = 1\n\n    def cart_total(self):\n        return 11\n\n"
+    text += "    def cart_clear(self):\n        return 22\n"
+    wid = project(services, tmp_path / "p", {"a.py": text})
+    cart, total = "py:a.py:Cart", "py:a.py:Cart.cart_total"
+    for out in (services.explore(wid, "cart"), services.explore(wid, expand=[total, cart])):
+        steps = {s["id"]: s for s in out["steps"]}
+        assert steps[cart]["detail"] == "whole" and steps[total]["inside"] == steps[cart]["step"]
+        assert out["text"].count("return 11") == 1 and f"(in step {steps[cart]['step']})" in out["text"]
+
+
+def test_a_stub_comes_after_the_code(tmp_path: Path, services: Services) -> None:
+    files = {
+        "lib/parcel.pyi": "def alpha() -> int: ...\ndef beta() -> int: ...\n",
+        "lib/x.py": 'def gamma():\n    """One parcel."""\n    return 1\n',
+    }
+    wid = project(services, tmp_path / "p", files)
+    assert services.explore(wid, "parcel")["steps"][0]["name"] == "gamma"
+
+
+def test_a_very_long_line_does_not_keep_the_others_out(tmp_path: Path, services: Services) -> None:
+    body = "".join(f"    x{i} = {i}\n" for i in range(600))
+    text = f'def ship_parcel():\n    a = "ship parcel {"z" * 3000}"\n{body}    return parcel\n'
+    wid = project(services, tmp_path / "p", {"a.py": text})
+    step = services.explore(wid, "ship parcel")["steps"][0]
+    assert step["detail"] == "excerpt" and step["code"].endswith("return parcel")
+
+
+def test_a_recursive_function_is_not_reached_from_itself(tmp_path: Path, services: Services) -> None:
+    wid = project(services, tmp_path / "p", {"r.py": "def walk_tree(n):\n    return walk_tree(n - 1)\n"})
+    assert services.explore(wid, "walk tree")["steps"][0]["via"] is None
 
 
 def test_known_code_is_not_sent_again(services: Services, shop: str) -> None:

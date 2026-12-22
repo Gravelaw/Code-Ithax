@@ -52,6 +52,7 @@ _STOP = frozenset(
 )
 _ENDINGS = ("ations", "ation", "ingly", "ings", "ing", "ions", "ion", "ies", "ied", "ers", "ors", "er", "or",
             "ed", "es", "ly", "s", "e", "y")  # fmt: skip
+_WHOLE = {"embed"}  # its "ed" is no ending
 _TOKEN = re.compile(r"[A-Za-z_][A-Za-z0-9_]*|\d+")
 
 Read = Callable[[str, int, int], "list[str] | None"]  # path, start, end -> its lines, None when unreadable
@@ -63,15 +64,30 @@ def tokens(text: str) -> int:
     return math.ceil(len(text) / CHARS_PER_TOKEN)
 
 
+def _drops_e(base: str) -> bool:
+    """Whether three letters are a verb without its final e (sav, mov, typ), not a whole one (add, fix, key)."""
+    return len(base) == 3 and base[1] in "aeiouy" and base[2] not in "aeiouwxy"
+
+
 def stem(word: str) -> str:
     """The part of an English word its other forms start with: resolved, resolver and resolves all give
-    "resolv", logs gives "log". ``forms`` finds the rest."""
+    "resolv", logs gives "log", saving gives "save". ``forms`` finds the rest."""
+    if len(word) == 5 and word.endswith("xes"):  # boxes, fixes
+        return word[:3]
     for end in _ENDINGS:
         if word.endswith(end) and len(word) - len(end) >= 4 and not (end == "s" and word[-2] == "s"):
             word = word[: -len(end)]
             if word[-1] == word[-2] and (word[-1] not in "ls" or len(word) > 5):  # runn -> run; call stays
                 word = word[:-1]
             return word
+    for end in ("ings", "ing", "ers", "er", "ed"):
+        base = word.removesuffix(end)
+        if base == word or len(base) != 3 or word in _WHOLE:
+            continue
+        if _drops_e(base):
+            return base + "e"
+        if end in ("ing", "ings", "ed") and base[-1] not in "aeiou" and set(base) & set("aeiou"):
+            return base  # adding, fixed
     return word[:-1] if len(word) == 4 and word.endswith("s") and word[-2] not in "su" else word
 
 
@@ -79,9 +95,9 @@ def forms(term: str) -> tuple[list[str], bool]:
     """What to search for a stem, and whether as the start of a word. A short stem starts too many other
     words (log: login, logic), so its own forms are listed instead: every word ``stem`` cuts to it."""
     if len(term) > 3:
-        return [term], True
-    plain = [term + end for end in ("", "s", "ed", "er", "ers", "ing", "ings")]
-    return plain + [term + term[-1] + end for end in _ENDINGS], False
+        return [term, term[:-1] + "ing"] if len(term) == 4 and term[-1] == "e" else [term], True
+    ends = ("", "s", "ed", "er", "ers", "ing", "ings", *(() if _drops_e(term) else ("e", "es")))
+    return [term + end for end in ends] + [term + term[-1] + end for end in _ENDINGS], False
 
 
 def _is(word: str, wanted: tuple[list[str], bool]) -> bool:
@@ -209,7 +225,7 @@ def _spread(store: Store, hits: dict[str, _Hit], tests: bool) -> None:
     ids = [h.sym.id for h in seeds]
     gains: dict[str, dict[str, float]] = {}
     for direction in ("out", "in"):
-        rows = store.edges_of(ids, direction, _EDGES, Confidence.MEDIUM)
+        rows = [r for r in store.edges_of(ids, direction, _EDGES, Confidence.MEDIUM) if r[1].other_id != r[0]]
         fan: dict[str, int] = {}
         for sid, _e in rows:
             fan[sid] = fan.get(sid, 0) + 1
@@ -279,9 +295,10 @@ def _excerpt(lines: list[str], start: int, terms: Sequence[str], names: set[str]
             worth.append((-n, i, f"{start + i}: {line.rstrip()}"))
     kept = []
     for _n, i, text in sorted(worth):
-        cap -= tokens(text + "\n")
-        if cap < 0:
-            break
+        cost = tokens(text + "\n")
+        if cost > cap:
+            continue  # one very long line must not keep the others out
+        cap -= cost
         kept.append((i, text))
     return "\n".join(text for _i, text in sorted(kept))
 
@@ -371,7 +388,7 @@ def _step(n: int, h: _Hit, known: bool, stale: bool) -> dict[str, Any]:
         "step": n, "id": h.sym.id, "name": h.sym.name, "qualname": h.sym.qualname, "kind": h.sym.kind,
         "path": h.sym.path, "lang": h.sym.lang, "start_line": h.sym.start_line, "end_line": h.sym.end_line,
         "signature": _signature(h.sym), "doc": _doc(h.sym), "matched": sorted(h.text), "via": h.via or None,
-        "known": known, "stale": stale, "detail": "line", "code": None,
+        "known": known, "stale": stale, "detail": "line", "code": None, "inside": None,
     }  # fmt: skip
 
 
@@ -385,6 +402,10 @@ def _write(
     wanted = sorted((i for i in chosen if i in asked), key=lambda i: chosen[i].sym.end_line - chosen[i].sym.start_line)
     for n, sid in enumerate([*wanted, *(i for i in chosen if i not in asked)]):
         sym, step = chosen[sid].sym, steps[sid]
+        within = [s for s in steps.values() if s["detail"] == "whole" and _holds(s, step)]
+        if within:  # its class was sent whole: no line is sent twice
+            step["inside"] = within[0]["step"]
+            continue
         if sid not in asked and (left <= 20 or step["known"]):
             continue
         lines = read(sym.path, sym.start_line, sym.end_line)
@@ -394,19 +415,33 @@ def _write(
         if not lines or (step["stale"] and not any(sym.name in line for line in lines[:5])):
             continue  # gone, or the file moved on since it was indexed: these are some other symbol's lines
         lines = [s.rstrip() for s in lines]
+        parts = [s for s in steps.values() if s["code"] is not None and _holds(step, s)]
         cost = tokens("\n".join(lines)) + 1
+        spare = sum(tokens(s["code"]) + 1 for s in parts)  # what its parts took comes back when it is whole
         if sid in asked:
             cap = left // (len(wanted) - n)
-            if cost <= cap and not part:
+            if cost <= cap + spare and not part:
                 step["detail"], step["code"] = "whole", "\n".join(lines)
             else:
                 step["detail"], step["code"] = "start", _start(lines, cap - 30)
-        elif cost <= min(left, budget * 2 // 5):  # one long function must not take the whole answer
+        elif cost <= min(left + spare, budget * 2 // 5):  # one long function must not take the whole answer
             step["detail"], step["code"] = "whole", "\n".join(lines)
         elif code := _excerpt(lines[1:], sym.start_line + 1, terms, names - {sym.name}, min(left, budget * 3 // 20)):
             step["detail"], step["code"] = "excerpt", code
         if step["code"] is not None:
             left -= tokens(step["code"]) + (30 if step["detail"] == "start" else 1)
+        if step["detail"] == "whole":
+            left += spare
+            for s in parts:
+                s["detail"], s["code"], s["inside"] = "line", None, step["step"]
+
+
+def _holds(outer: dict[str, Any], inner: dict[str, Any]) -> bool:
+    return (
+        outer is not inner
+        and outer["path"] == inner["path"]
+        and bool(outer["start_line"] <= inner["start_line"] and inner["end_line"] <= outer["end_line"])
+    )
 
 
 def _start(lines: list[str], cap: int) -> str:
@@ -440,15 +475,16 @@ def _text(
             heading = prefix
             out.append(f"\n## {prefix}{' (changed since indexed: lines may be off)' if s['stale'] else ''}")
         note = " (known)" if s["known"] else ""
+        note += f" (in step {s['inside']})" if s["inside"] else ""
         out.append(f"{s['step']}. {name} {s['kind']} L{s['start_line']}-{s['end_line']}{note}")
-        if s["detail"] in ("line", "excerpt") and not s["known"]:
+        if s["detail"] in ("line", "excerpt") and not s["known"] and not s["inside"]:
             out.append(s["signature"] + (f"  # {s['doc']}" if s["doc"] else ""))
         if s["code"]:
             out.append(s["code"])
         if s["detail"] == "start":
             at = s["start_line"] + (s["code"].count("\n") + 1 if s["code"] else 0)
             out.append(f"[cut: L{at}-{s['end_line']} not sent. Raise budget, or read those lines in the file]")
-        elif s["detail"] == "line" and s["id"] in asked:
+        elif s["detail"] == "line" and s["id"] in asked and not s["inside"]:
             out.append("[source not read: the file changed, is gone or is too large]")
     if links:
         by: dict[tuple[int, str], list[str]] = {}

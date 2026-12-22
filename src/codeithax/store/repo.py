@@ -1827,9 +1827,9 @@ class Store:
         """Application files with facts whose path holds ``text`` (any case), shortest first, and how many
         files the index holds: a rare word in a path says more (ADR-82)."""
         rows = self._read(
-            """SELECT fp.s AS path FROM idx.files f JOIN idx.strs fp ON fp.id=f.path_sid
-               WHERE instr(lower(fp.s), ?) AND NOT f.is_test_file AND NOT f.is_generated AND f.state='indexed'
-               ORDER BY length(fp.s), fp.s LIMIT ?""",
+            f"""SELECT fp.s AS path FROM idx.files f JOIN idx.strs fp ON fp.id=f.path_sid
+               WHERE instr(lower(fp.s), ?) AND NOT f.is_test_file AND NOT f.is_generated AND NOT {_STUB_FILE}
+                 AND f.state='indexed' ORDER BY length(fp.s), fp.s LIMIT ?""",
             (text.lower(), limit),
         )
         total = _first(self._read("SELECT COUNT(*) AS n FROM idx.files"))
