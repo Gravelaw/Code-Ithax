@@ -145,6 +145,39 @@ def test_approving_keeps_the_drafted_meaning_and_a_word_can_be_added(services: S
         services.list_concepts(shop, status="nope")
 
 
+@pytest.mark.parametrize("word", ["history", "directory", "factory", "category", "repository"])
+def test_a_word_whose_stem_has_a_stem_is_the_word_that_was_decided_on(services: Services, shop: str, word: str) -> None:
+    out = services.put_concept(shop, word, meaning="Mine.")
+    assert (out["term"], out["meaning"]) == (word, "Mine.") == (services.get_concept(shop, word)["term"], "Mine.")
+    assert services.put_concept(shop, word, status="hidden")["status"] == "hidden"
+
+
+def test_approving_a_word_too_rare_for_a_draft_takes_the_docstring_too(services: Services, tmp_path: Path) -> None:
+    (tmp_path / "one").mkdir()
+    (tmp_path / "one" / "a.py").write_text('class Parcel:\n    """A box."""\n\n\ndef send_parcel(): ...\n')
+    wid = str(services.open_workspace(tmp_path / "one")["id"])
+    services.jobs.wait(services.start_index(wid)["job_id"], timeout=120)
+    assert services.list_concepts(wid)["items"] == []
+    assert services.put_concept(wid, "parcel")["meaning"] == "A box."
+    services.put_concept(wid, "parcel", meaning="Mine.")
+    assert services.put_concept(wid, "parcel")["meaning"] == "A box."  # none given: the drafted one again
+
+
+def test_explore_knows_a_term_with_words_that_no_question_is_searched_for(services: Services, shop: str) -> None:
+    services.put_concept(shop, "unit of work", meaning="One save.", aliases=["parcel"])
+    services.put_concept(shop, "I/O path", meaning="Where bytes go.")
+    services.put_concept(shop, "work", meaning="Too common.")
+
+    def named(question: str) -> list[str]:
+        return [c["term"] for c in services.explore(shop, question)["concepts"]]
+
+    assert named("where is the unit of work?") == ["unit of work"]
+    assert named("the I/O path") == ["I/O path"]
+    assert named("how does the unit test work?") == [] == named("which path does it take?")
+    ids = [s["id"] for s in services.explore(shop, "where is the unit of work?")["steps"]]
+    assert "py:shop/parcels.py:send_parcel" in ids  # by its other word
+
+
 def test_explore_uses_what_was_approved(services: Services, shop: str) -> None:
     question = "Where does a shipment go?"
     before = services.explore(shop, question)

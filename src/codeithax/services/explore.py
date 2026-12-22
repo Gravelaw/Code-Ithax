@@ -174,20 +174,24 @@ class _Hit:
     score: float = 0.0
 
 
-def _mentioned(terms: Sequence[str], concepts: Sequence[dict[str, Any]]) -> tuple[list[dict[str, Any]], _Also]:
+def _mentioned(question: str, concepts: Sequence[dict[str, Any]]) -> tuple[list[dict[str, Any]], _Also]:
     """The approved concepts (ADR-83) a question names, by their term or another word for it, and for each
-    of its words the ones that mean the same in this project."""
-    asked = set(terms)
+    of its words the ones that mean the same in this project. Words that no question is searched for count
+    here ("unit of work", "I/O path"), but one alone names nothing: "how does it work"."""
+    asked = {stem(w) for w in words(question).split()}
+    common = {stem(w) for w in _STOP}
     found: list[dict[str, Any]] = []
     also: _Also = {}
     for c in concepts:
         names = [[stem(w) for w in words(t).split()] for t in (c["term"], *c["aliases"])]
         for name in names:
-            if name and asked.issuperset(name):
+            if asked.issuperset(name) and (len(name) > 1 or not common.issuperset(name)):
                 if c not in found:
                     found.append(c)
                 for t in name:
-                    also.setdefault(t, []).extend(w for n in names for w in n if n != name)
+                    also.setdefault(t, []).extend(
+                        w for n in names for w in n if n != name and w not in common and len(w) > 1
+                    )
     return found, also
 
 
@@ -353,7 +357,7 @@ def explore(
     if lost := [i for i in expand if i not in asked]:
         raise CodeIthaxError("not_found", f"no symbol {lost[0]}")
 
-    glossary, also = _mentioned(terms, concepts)
+    glossary, also = _mentioned(question, concepts)
     hits, missing = _match(store, terms, tests, also)
     top = max((h.score for h in hits.values()), default=1.0) or 1.0
     for sid, sym in asked.items():  # asked for by name: always first

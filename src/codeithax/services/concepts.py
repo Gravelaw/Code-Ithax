@@ -134,11 +134,12 @@ def _best(every: dict[str, _Word], limit: int) -> dict[str, _Word]:
     return dict(sorted(found.items(), key=lambda kv: (-_score(kv[1]), kv[0]))[:limit])
 
 
-def _entries(store: Store) -> tuple[dict[str, dict[str, Any]], dict[str, _Word]]:
-    """Every concept by key: the user's decisions over the drafts, best drafts first. And the words behind."""
+def _entries(store: Store, asked: str = "") -> tuple[dict[str, dict[str, Any]], dict[str, _Word]]:
+    """Every concept by key: the user's decisions over the drafts, best drafts first, and the word ``asked``
+    also when it is too rare for a draft. And the words behind."""
     found, decided = _collect(store), {c["key"]: c for c in store.concepts()}
     drafts = _best(found, DRAFTS)
-    keys = [*drafts, *(k for k in decided if k not in drafts)]
+    keys = list(dict.fromkeys([*drafts, *decided, *([asked] if asked in found else [])]))
     homes = {s.id: s for s in store.symbols_by_id([found[k].home[3] for k in keys if k in found and found[k].symbols])}
     out = {}
     for key in keys:
@@ -179,7 +180,10 @@ def listing(ws: Workspace, query: str = "", status: str = "") -> dict[str, Any]:
 def get(ws: Workspace, term: str) -> dict[str, Any]:
     """One concept with the code behind it, the most used first, and the concepts it works with: how many
     calls and base classes link its code to theirs, each way."""
-    store, key = ws.store, term_key(term)
+    return _get(ws.store, term_key(term), term)
+
+
+def _get(store: Store, key: str, term: str) -> dict[str, Any]:
     entries, found = _entries(store)
     if key not in entries:
         key = next((k for k, c in entries.items() if key and key in map(term_key, c["aliases"])), key)
@@ -230,9 +234,9 @@ def put(
     if len(aliases) > MAX_ALIASES:
         raise CodeIthaxError("bad_request", f"at most {MAX_ALIASES} other words")
     other = list(dict.fromkeys(a for a in (_short(a, "another word", MAX_TERM) for a in aliases) if term_key(a)))
-    drafted = _entries(ws.store)[0].get(key)
     if meaning is None:
-        meaning = drafted["meaning"] if drafted else ""
+        drafted = _entries(ws.store, key)[0].get(key)
+        meaning = drafted["drafted_meaning"] if drafted else ""
     ws.store.save_concept(
         {
             "key": key,
@@ -243,7 +247,7 @@ def put(
             "updated_at": now(),
         }
     )
-    return get(ws, key)
+    return _get(ws.store, key, shown)  # by its key: a stem taken again is another word's (histor, hist)
 
 
 def forget(ws: Workspace, term: str) -> None:
