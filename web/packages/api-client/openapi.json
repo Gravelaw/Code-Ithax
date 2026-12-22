@@ -1982,6 +1982,207 @@
         ],
         "type": "object"
       },
+      "ExploreLinkOut": {
+        "properties": {
+          "confidence": {
+            "type": "string"
+          },
+          "dst": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "src": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "src",
+          "dst",
+          "kind",
+          "confidence"
+        ],
+        "type": "object"
+      },
+      "ExploreMoreOut": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "kind",
+          "path"
+        ],
+        "type": "object"
+      },
+      "ExploreOut": {
+        "properties": {
+          "budget": {
+            "type": "integer"
+          },
+          "links": {
+            "items": {
+              "$ref": "#/components/schemas/ExploreLinkOut"
+            },
+            "type": "array"
+          },
+          "missing": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "more": {
+            "items": {
+              "$ref": "#/components/schemas/ExploreMoreOut"
+            },
+            "type": "array"
+          },
+          "question": {
+            "type": "string"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/ExploreStepOut"
+            },
+            "type": "array"
+          },
+          "text": {
+            "type": "string"
+          },
+          "tokens": {
+            "type": "integer"
+          },
+          "words": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "question",
+          "words",
+          "missing",
+          "budget",
+          "tokens",
+          "steps",
+          "links",
+          "more",
+          "text"
+        ],
+        "type": "object"
+      },
+      "ExploreStepOut": {
+        "properties": {
+          "code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "detail": {
+            "enum": [
+              "whole",
+              "excerpt",
+              "line"
+            ],
+            "type": "string"
+          },
+          "doc": {
+            "type": "string"
+          },
+          "end_line": {
+            "type": "integer"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "known": {
+            "type": "boolean"
+          },
+          "lang": {
+            "type": "string"
+          },
+          "matched": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "name": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "qualname": {
+            "type": "string"
+          },
+          "signature": {
+            "type": "string"
+          },
+          "stale": {
+            "type": "boolean"
+          },
+          "start_line": {
+            "type": "integer"
+          },
+          "step": {
+            "type": "integer"
+          },
+          "via": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "step",
+          "id",
+          "name",
+          "qualname",
+          "kind",
+          "path",
+          "lang",
+          "start_line",
+          "end_line",
+          "signature",
+          "doc",
+          "matched",
+          "via",
+          "known",
+          "stale",
+          "detail",
+          "code"
+        ],
+        "type": "object"
+      },
       "FileStatusItemOut": {
         "properties": {
           "error": {
@@ -8406,6 +8607,99 @@
           }
         },
         "summary": "Error Suspects"
+      }
+    },
+    "/api/v1/ws/{ws}/explore": {
+      "get": {
+        "description": "A question in plain words to a reading path through the code, in about ``budget`` tokens (300 to\n20,000): the symbols that answer it, callers first, the best with their code (NAV-05). ``expand``\n(repeated) names symbols to read whole; ``known`` those already seen, whose code is not sent.",
+        "operationId": "explore_api_v1_ws__ws__explore_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ws",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "default": "",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "budget",
+            "required": false,
+            "schema": {
+              "default": 2000,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "expand",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "in": "query",
+            "name": "known",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExploreOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Explore"
       }
     },
     "/api/v1/ws/{ws}/files": {

@@ -735,6 +735,52 @@ class StartHereOut(BaseModel):
     truncated: bool  # more than 100 such links
 
 
+class ExploreStepOut(BaseModel):
+    step: int  # its place in the reading order, from 1
+    id: str
+    name: str
+    qualname: str
+    kind: str
+    path: str
+    lang: str
+    start_line: int
+    end_line: int
+    signature: str
+    doc: str  # its docstring's first sentence, '' when it has none
+    matched: list[str]  # the question's words its own name, signature or docstring has
+    via: str | None  # the match whose call or subclassing led here, when one did
+    known: bool  # named in `known`: its code is not sent again
+    stale: bool  # the file changed since it was indexed, so lines may be off
+    detail: Literal["whole", "excerpt", "line"]  # how much of its code `code` holds
+    code: str | None  # an excerpt's lines start with their line number
+
+
+class ExploreLinkOut(BaseModel):
+    src: str
+    dst: str
+    kind: str
+    confidence: str
+
+
+class ExploreMoreOut(BaseModel):
+    id: str
+    name: str
+    kind: str
+    path: str
+
+
+class ExploreOut(BaseModel):
+    question: str
+    words: list[str]  # what was looked for: names from the question, and the stems of its other words
+    missing: list[str]  # those nothing in the index matches
+    budget: int
+    tokens: int  # about how many `text` takes
+    steps: list[ExploreStepOut]  # in reading order: callers before what they call
+    links: list[ExploreLinkOut]  # calls and subclassing between the steps
+    more: list[ExploreMoreOut]  # the next best matches, by name only
+    text: str  # the same answer as one text, as agents get it
+
+
 class SummaryContextOut(BaseModel):
     path: str  # the folder, '' for the project
     kind: Literal["module", "readme"]

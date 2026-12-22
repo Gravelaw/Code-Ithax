@@ -41,6 +41,7 @@ from codeithax.services import (
     error_graph,
     errors,
     explain,
+    explore,
     flows,
     health,
     history,
@@ -83,6 +84,7 @@ CAPABILITIES = [
     "blocks.run",
     "history",
     "notes",
+    "graph.explore",
 ]
 
 
@@ -1523,6 +1525,33 @@ class Services:
         ws = self.workspaces.get(wid)
         with ws.store.snapshot():
             return start_here.start_here(ws, path)
+
+    def explore(
+        self,
+        wid: str,
+        question: str = "",
+        budget: int = explore.DEFAULT_BUDGET,
+        expand: str | list[str] | None = None,
+        known: str | list[str] | None = None,
+    ) -> dict[str, Any]:
+        """A question in plain words to a reading path through the code within a token budget (NAV-05,
+        ADR-82). ``expand`` and ``known`` are symbol ids: read these whole; these were seen already."""
+        ids = {}
+        for name, value in (("expand", expand), ("known", known)):
+            ids[name] = list(dict.fromkeys([value] if isinstance(value, str) and value else value or []))
+            for sid in ids[name]:
+                self._check_id(sid)
+
+        def read(path: str, start: int, end: int) -> tuple[list[str], bool] | None:
+            try:
+                got = self.file_source(wid, path, start, end)
+            except CodeIthaxError:  # gone, unreadable or too large to show: the step keeps its one line
+                return None
+            return got["lines"], got["stale"]
+
+        store = self.workspaces.get(wid).store
+        with store.snapshot():
+            return explore.explore(store, read, question, budget, ids["expand"], ids["known"])
 
     def summary_context(self, wid: str, path: str = "") -> dict[str, Any]:
         """What a summary of a folder or the project is written from, read from the index (MCP
