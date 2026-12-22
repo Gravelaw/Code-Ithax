@@ -278,7 +278,8 @@ describe("Explorer zoom levels", () => {
     expect(within(level).getByRole("region", { name: "Called by · 0" })).toBeTruthy();
     cleanup();
     setup(`/explorer?symbol=${encodeURIComponent(ID)}`, { callers, getter: true }); // a property runs there
-    expect(await screen.findByRole("region", { name: "Read by · 1" })).toBeTruthy();
+    const read = await screen.findByRole("region", { name: "Read by · 1" });
+    expect(read.textContent).toContain("only reads through self and in call arguments are found");
     expect(screen.queryByRole("region", { name: /^Handed on by/ })).toBeNull();
   });
 

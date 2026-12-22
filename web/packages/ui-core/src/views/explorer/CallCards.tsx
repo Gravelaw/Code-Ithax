@@ -192,7 +192,13 @@ export function CallCards({
             {s.signature && <span className="cx-mono cx-callcard-call">{s.signature}</span>}
           </div>
           {handed.length > 0 && (
-            <CardList label={s.getter ? "Read by" : "Handed on by"} edges={handed} empty="" onSelect={onSelect} />
+            <CardList
+              label={s.getter ? "Read by" : "Handed on by"}
+              note={s.getter ? "only reads through self and in call arguments are found" : undefined}
+              edges={handed}
+              empty=""
+              onSelect={onSelect}
+            />
           )}
           <CardList label="Reads" edges={reads} empty="It reads no constant or variable." onSelect={onSelect} />
           <CardList

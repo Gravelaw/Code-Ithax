@@ -310,6 +310,9 @@ class _Extractor:
         self._anon: Counter[str] = Counter()
         self._module_names: dict[str, str] = {}  # top-level name -> qualname
         self._class_members: dict[str, dict[str, str]] = {}
+        self._module_bound: set[str] = set()  # every name module code binds, also by unpacking, `for` or `with`
+        self._getters: set[str] = set()  # qualnames of properties
+        self._self_reads: set[int] = set()  # ids of the `self.x` reads that are no argument
         self._arguments: list[Reference] = []  # dotted arguments of calls whose first name no local hides
         # owner qualname -> (names local to it, names it declares global); module code has neither
         self._scopes: dict[str, tuple[set[str], set[str]]] = {}
@@ -342,6 +345,7 @@ class _Extractor:
                 docstring=_docstring(root),
             )
         )
+        self._module_bound = _bound_names(root)[0]
         self._scan_block(root, parent_q=None, class_q=None, owner_q=module_q)
         self._resolve_locals()
         self.facts.parse_errors = _count_errors(root)
@@ -406,6 +410,8 @@ class _Extractor:
                 getter=bool(_GETTERS & _decorators(outer)),
             )
         )
+        if self.facts.definitions[-1].getter:
+            self._getters.add(qual)
         if parent_q is None:
             self._module_names.setdefault(name, qual)
         elif parent_q in self._own:  # a function's own definition; a class body is no enclosing scope
@@ -594,14 +600,18 @@ class _Extractor:
         def passed(target: Node, dotted: str) -> None:
             """A function handed to a call through a local name: a nested function, a method of ``self`` or an
             attribute of a parameter (`call(services.list_tests)`). The first two bind here; the third is
-            stored hidden, so only the precise tier says what it is."""
+            stored hidden, so only the precise tier says what it is. An attribute of ``self`` read anywhere else
+            is kept when it is a property of the class: reading it runs it."""
             head, _, rest = dotted.partition(".")
-            if not _is_argument(target) or (not rest and _text(target) in glob):
+            member = head in {"self", "cls"} and class_q is not None and rest and "." not in rest
+            if not member and (not _is_argument(target) or (not rest and _text(target) in glob)):
                 return
             ref(EdgeKind.READS, target, dotted)
             refs[-1].passed = True
-            if head in {"self", "cls"} and class_q is not None and rest and "." not in rest:
+            if member:
                 refs[-1].local_target = f"__member__:{class_q}:{rest}"
+                if not _is_argument(target):
+                    self._self_reads.add(id(refs[-1]))
 
         def write(target: Node, hidden: frozenset[str]) -> None:
             """An assignment target: a global name, an attribute or a subscript, or a tuple of them."""
@@ -728,7 +738,7 @@ class _Extractor:
         aliases = {i.alias for i in self.facts.imports}
         for r in self._arguments:  # `call(service.fetch)`: `service` is the module's own variable or class
             head = str(r.qualifier).split(".")[0]
-            if head in self._module_names and head not in aliases:
+            if (head in self._module_names or head in self._module_bound) and head not in aliases:
                 r.passed = True
                 if r.qualifier in self._class_members:
                     r.local_target = f"__member__:{r.qualifier}:{r.name}"
@@ -736,6 +746,9 @@ class _Extractor:
         def resolvable(r: Reference) -> bool:
             if r.kind not in (EdgeKind.READS, EdgeKind.WRITES):
                 return True
+            if id(r) in self._self_reads:
+                _, cls, attr = str(r.local_target).split(":", 2)
+                return self._class_members.get(cls, {}).get(attr) in self._getters
             if r.passed:  # a bare name is kept only when it names a function or class defined around it
                 found = None if r.qualifier else self._enclosing(r.src_qualname, r.name)
                 return bool(r.qualifier) or found not in (None, _HIDDEN, _IMPORTED)

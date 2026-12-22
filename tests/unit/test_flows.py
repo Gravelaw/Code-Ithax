@@ -488,6 +488,9 @@ def test_what_a_call_is_handed_through_a_local_name_is_a_read() -> None:
         run(box.fill, name, [box.lid], self.size)
         run(lambda nested: call(nested))
         box.empty
+        if self.wide: return self.stop
+    @property
+    def wide(self): pass
     def stop(self): pass
 """
     refs = PythonAdapter().extract("m.py", src).references
@@ -496,6 +499,26 @@ def test_what_a_call_is_handed_through_a_local_name_is_a_read() -> None:
         (None, "nested", "C.start.nested", False),
         ("box", "fill", None, True),  # what box is, only the precise tier can say
         ("self", "size", None, True),
+        ("self", "wide", "C.wide", False),  # a property runs where it is read, an argument or not
+    ]
+
+
+def test_every_name_a_module_binds_can_hand_a_method_on() -> None:
+    src = b"""import lib
+a, b = make()
+call(a.one, lib.two)
+for t in b:
+    call(t.three)
+with open("x") as u:
+    call(u.four)
+call(nowhere.five)
+"""
+    refs = PythonAdapter().extract("m.py", src).references
+    assert [(r.qualifier, r.name, r.hidden) for r in refs if r.kind == EdgeKind.READS and r.qualifier] == [
+        ("a", "one", True),
+        ("lib", "two", False),
+        ("t", "three", True),
+        ("u", "four", True),
     ]
 
 
