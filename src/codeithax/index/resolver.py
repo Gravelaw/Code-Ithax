@@ -79,11 +79,12 @@ class SourceRoots:
     (``src`` of a src layout, a nested project's folder), for Jedi's import path. ``of(path)`` lists the
     file's own root first, then the others.
 
-    A name two roots offer (each project's ``tests``) has as many answers as there are orders of the roots,
-    and nothing in the workspace says which order is right. So a file that may meet such a name is asked
-    about twice, in ``of`` and in the opposite order (``turned``): an answer that depends on the order is a
-    pick between projects, as ``ModuleIndex`` never makes one, and is not taken (``settle``). ``imports``: path ->
-    the modules it imports, dotted, a relative import's counted from the workspace (``Store.imported_modules``)."""
+    A name several roots offer (each project's ``tests``) has as many answers as there are roots that may come
+    first, and nothing in the workspace says which is right. So where a file may meet such a name (``met``), its
+    calls are asked about in ``orders`` that let each of those roots come first: an answer that depends on
+    the order is a pick between projects, as ``ModuleIndex`` never makes one, and is not taken (``settle``).
+    ``imports``: path -> the modules it imports, dotted, a relative import's counted from the workspace
+    (``Store.imported_modules``)."""
 
     def __init__(self, paths: Collection[str], imports: Mapping[str, Collection[str]]) -> None:
         self._packages = _packages(paths)
@@ -99,7 +100,7 @@ class SourceRoots:
                 name = _top(p, root)
                 offered.setdefault(name, set()).add(root)
                 self._leads.setdefault(name, set()).update(self._names(p))
-        self._shared = {name for name, roots in offered.items() if len(roots) > 1}
+        self._shared = {name: roots for name, roots in offered.items() if len(roots) > 1}
 
     def _above(self, path: str) -> list[str]:
         """The roots a file lies in, the workspace first."""
@@ -118,6 +119,10 @@ class SourceRoots:
         root = _source_root(path, self._packages)
         return self._above(path)[-1] if root is None else root
 
+    def own(self, path: str, target: str) -> bool:
+        """Whether ``target`` lies in the file's own source root."""
+        return self._own(target) == self._own(path)
+
     @staticmethod
     def _sources(path: str) -> list[str]:
         """The files whose imports decide what Jedi meets in a file: itself, and the ``conftest.py`` files over
@@ -129,50 +134,67 @@ class SourceRoots:
         others = [r for r in sorted(self._roots) if r != own]
         return (own, *others) if own else tuple(others)
 
-    def turned(self, path: str) -> tuple[str, ...]:
-        """The roots of ``of`` and the workspace, the other way round."""
-        return ("", *reversed(self.of(path)))
-
-    def doubtful(self, path: str) -> bool:
-        """Whether a file's imports lead to a name two roots offer, directly or through modules they import."""
+    def met(self, path: str) -> set[str]:
+        """The names several roots offer that a file's imports lead to, directly or through modules they
+        import."""
         ahead = [n for p in self._sources(path) for n in self._names(p)]
         seen: set[str] = set()
         while ahead:
             name = ahead.pop()
-            if name in self._shared:
-                return True
             if name not in seen:
                 seen.add(name)
                 ahead.extend(self._leads.get(name, ()))
-        return False
+        return seen & self._shared.keys()
 
-    def shared(self, target: str) -> bool:
-        """Whether a file has, in a root it lies in, a name another root offers too."""
-        return any(_top(target, root) in self._shared for root in self._above(target))
+    def shared(self, target: str) -> set[str]:
+        """The names a file has, in the roots it lies in, that another root offers too."""
+        return {n for root in self._above(target) if (n := _top(target, root)) in self._shared}
 
-    def settle(self, path: str, answers: tuple[str | None, str | None]) -> int | None:
-        """Which of the files answered for one site in the two orders stands (0 or 1), None for neither. The
-        only answer stands: no other root has the module. Of two different ones, the file's own project
-        decides when an import of it, or of a module of its own it leads to, names just one of them."""
-        first, second = answers
-        if first == second or first is None or second is None:
-            stands = 1 if first is None else 0
-            only = answers[stands]
-            return None if only is not None and self._outranked(path, only) else stands
-        named = [self._named(path, first), self._named(path, second)]
-        return named.index(True) if named.count(True) == 1 else None
+    def orders(self, path: str, names: Collection[str]) -> list[tuple[str, ...]]:
+        """Orders of the roots, ``of`` first and the other way round next, in which every root that offers one of
+        ``names`` comes before the others that do at least once."""
+        first = self.of(path)
+        out = [first, ("", *reversed(first))]
+        led = {(n, self._leader(n, order)) for n in names for order in out}
+        for name in sorted(names):
+            for root in sorted(self._shared[name]):
+                if (name, root) not in led:
+                    out.append((root, *(r for r in first if r != root)))
+                    led.update((n, self._leader(n, out[-1])) for n in names)
+        return out
+
+    def _leader(self, name: str, order: tuple[str, ...]) -> str:
+        """The root of ``order`` that a name is found in first; the workspace, always on the path, is last."""
+        return next((r for r in order if r in self._shared[name]), "")
+
+    def settle(self, path: str, answers: Collection[str]) -> str | None:
+        """Which of the files given for one site in the different orders stands, if any. The only answer does,
+        unless the file's own project offers the name: Python looks there first. Of several, the file's own
+        project decides when an import of it, or of a module of its own it leads to, names just one."""
+        if len(answers) == 1:
+            (only,) = answers
+            return None if self._outranked(path, only) else only
+        named = [a for a in answers if self._named(path, a)]
+        return named[0] if len(named) == 1 else None
 
     def _outranked(self, path: str, target: str) -> bool:
-        """Whether a file's own root holds, and the file imports, a module with the name that ``target`` has in
-        another root: a plain folder (``calc/a.py``), which Jedi passes over for a package in any order."""
+        """Whether a file's own root has what ``target``, in another root, was imported as: the module, also in
+        a plain folder (``calc/a.py``), which Jedi passes over for a package in any order, or the package it
+        should be in, where Python would stop and find no such module."""
         own = self._own(path)
         base = own + "/" if own else ""
         for root in self._above(target):
             if root and root != own:
-                mine = base + target[len(root) + 1 :]
-                if mine in self._paths and self._named(path, mine):
+                below = target[len(root) + 1 :]
+                mine = base + below
+                if (mine in self._paths and self._named(path, mine)) or (
+                    base + below.split("/")[0] in self._packages and self._imports_name(path, _top(target, root))
+                ):
                     return True
         return False
+
+    def _imports_name(self, path: str, name: str) -> bool:
+        return any(name in self._names(p) for p in self._sources(path))
 
     def _named(self, path: str, target: str) -> bool:
         """Whether ``target`` is in a file's own root and imported there, by the file or by a module of that root

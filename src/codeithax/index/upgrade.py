@@ -69,26 +69,47 @@ def upgrade_calls(
     return report
 
 
-def _agreed(
-    roots: SourceRoots,
-    path: str,
-    first: tuple[list[Target], set[int]],
-    second: tuple[list[Target], set[int]],
-    asked: set[int],
-) -> tuple[list[Target], set[int]]:
-    """The answers for a file that hold whichever order its import roots are in. Of the ``asked`` sites, one
-    whose two answers differ is neither confirmed nor checked, so its edges keep their state."""
-    one, two = ({t.ref_id: t for t in found} for found, _ in (first, second))
-    checked = (first[1] - asked) | (first[1] & second[1])
-    out = [t for t in first[0] if t.ref_id not in asked]
-    for ref in sorted(asked & (one.keys() | two.keys())):
-        a, b = one.get(ref), two.get(ref)
-        stands = roots.settle(path, (a.path if a else None, b.path if b else None))
-        answer = None if stands is None else (a, b)[stands]
-        if answer is None:
+MAX_ORDERS = 12  # of a file's import roots; answers more roots could decide are left open
+
+
+def _check_file(
+    resolver: JediProcess, roots: SourceRoots, path: str, data: bytes, calls: list[CallSite]
+) -> tuple[list[Target], set[int]] | None:
+    """The answers for a file that hold whichever order its import roots are in (``SourceRoots``), and the
+    refs looked at. A site whose answers differ is in neither, so its edges keep their state."""
+    answer = resolver.resolve(path, data, calls, roots.of(path))
+    if answer is None:
+        return None
+    met = roots.met(path)
+    names = met.union(*(roots.shared(t.path) for t in answer[0]))
+    if not names:
+        return answer
+    checked = set(answer[1])
+    # Site -> file -> the target there. With no doubtful import, only an answer under a shared name is in doubt.
+    got: dict[int, dict[str, Target]] = {t.ref_id: {t.path: t} for t in answer[0]}
+    asked = {c.ref_id for c in calls if met or any(roots.shared(p) for p in got.get(c.ref_id, ()))}
+    orders = roots.orders(path, names)
+    for i, order in enumerate(orders[1:MAX_ORDERS]):
+        # After the second order, only a site with one answer so far can still change.
+        ask = [c for c in calls if c.ref_id in asked and (i == 0 or len(got.get(c.ref_id, ())) == 1)]
+        again = resolver.resolve(path, data, ask, order) if ask else ([], set())
+        if again is None:
+            return None
+        for t in again[0]:
+            got.setdefault(t.ref_id, {}).setdefault(t.path, t)
+        if i == 0:
+            checked = (checked - asked) | (checked & again[1])
+    if len(orders) > 2:
+        checked -= asked - got.keys()  # another order might have found it
+    out: list[Target] = []
+    for ref, answers in got.items():
+        stands = next(iter(answers)) if ref not in asked else roots.settle(path, answers)
+        if ref in asked and len(orders) > MAX_ORDERS and stands is not None and not roots.own(path, stands):
+            stands = None
+        if stands is None:
             checked.discard(ref)
         else:
-            out.append(answer)
+            out.append(answers[stands])
             checked.add(ref)
     return out, checked
 
@@ -122,8 +143,7 @@ def _check_files(
         if hashlib.blake2b(data, digest_size=16).digest() != content_hash:
             continue  # changed since it was indexed; the next index pass asks again
         calls = [CallSite(r, line, col, name, kind == EdgeKind.READS) for r, line, col, name, kind in refs]
-        at = {c.ref_id: i for i, c in enumerate(calls)}
-        answer = resolver.resolve(path, data, calls, roots.of(path))
+        answer = _check_file(resolver, roots, path, data, calls)
         if answer is None:  # not checked: its edges keep their state
             if resolver.refused:
                 report.refused = True
@@ -131,14 +151,6 @@ def _check_files(
             report.skipped += 1
             continue
         found, checked = answer
-        # Where the order of the roots may matter, the other order is asked too (SourceRoots).
-        ask = calls if roots.doubtful(path) else [calls[at[t.ref_id]] for t in found if roots.shared(t.path)]
-        if ask:
-            again = resolver.resolve(path, data, ask, roots.turned(path))
-            if again is None:
-                report.skipped += 1
-                continue
-            found, checked = _agreed(roots, path, answer, again, {c.ref_id for c in ask})
         with lock:
             done, disputed = store.apply_precise(
                 path, content_hash, [(t.ref_id, t.path, t.line, t.name) for t in found], checked

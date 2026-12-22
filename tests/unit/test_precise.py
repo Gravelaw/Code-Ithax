@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 
+from codeithax.index import upgrade
 from codeithax.index.indexer import index_workspace
 from codeithax.index.upgrade import upgrade_calls
 from codeithax.services.core import Services
@@ -100,7 +101,7 @@ def test_an_installed_copy_never_answers_for_the_workspace_but_the_standard_libr
     assert checked == {1, 2}  # json was looked up, and is the standard library's
 
 
-def test_source_roots_ask_twice_only_where_their_order_may_matter() -> None:
+def test_source_roots_are_reordered_only_where_a_shared_name_may_be_met() -> None:
     from codeithax.index.resolver import SourceRoots
 
     paths = ["src/app/__init__.py", "src/app/m.py", "one/calc/__init__.py", "two/calc/__init__.py", "scripts/json.py"]
@@ -110,10 +111,12 @@ def test_source_roots_ask_twice_only_where_their_order_may_matter() -> None:
     assert roots.of("scripts/json.py") == ("lib", "one", "src", "two")  # a plain folder is no root
     assert roots.of("two/calc/__init__.py") == ("two", "lib", "one", "src")  # its own first
     assert roots.of("one/main.py") == ("one", "lib", "src", "two")  # a script beside a package: its folder
-    assert roots.turned("one/main.py") == ("", "two", "src", "lib", "one")
-    assert roots.doubtful("top/__init__.py") and roots.doubtful("top/far.py")  # to calc, directly or by tool
-    assert not roots.doubtful("top/n.py")  # app and the standard library have one answer
-    assert roots.shared("one/calc/__init__.py") and not roots.shared("src/app/m.py")
+    assert roots.met("top/__init__.py") == roots.met("top/far.py") == {"calc"}  # directly, or by way of tool
+    assert not roots.met("top/n.py")  # app and the standard library have one answer
+    assert roots.shared("one/calc/__init__.py") == {"calc"} and not roots.shared("src/app/m.py")
+    assert roots.orders("top/far.py", {"calc"}) == [("lib", "one", "src", "two"), ("", "two", "src", "one", "lib")]
+    more = SourceRoots([f"{r}/calc/__init__.py" for r in "abcd"], {})
+    assert [o[0] or o[1] for o in more.orders("m.py", {"calc"})] == ["a", "d", "b", "c"]  # each comes first once
 
 
 @pytest.mark.parametrize(
@@ -282,16 +285,47 @@ def test_a_name_two_roots_share_costs_a_file_none_of_its_other_calls(
     assert {("Thing", "high"), ("Thing.run", "high")} <= got
 
 
-def test_two_different_answers_are_neither_confirmed_nor_disputed() -> None:
-    from codeithax.index.resolver import SourceRoots
-    from codeithax.index.upgrade import _agreed
-    from codeithax.precise.jedi_upgrade import Target
+@pytest.mark.parametrize("bare", ["one", "two", "zed"])  # first, in the middle or last on the import path
+@pytest.mark.parametrize("module", ["calc.a", "calc"])
+def test_of_three_projects_with_a_package_two_that_have_the_name_give_no_answer(
+    tmp_path: Path, store: Store, bare: str, module: str
+) -> None:
+    files = {f"{r}/calc/__init__.py": "" for r in ("one", "two", "zed")}
+    has = "a.py" if module == "calc.a" else "__init__.py"
+    files |= {f"{r}/calc/{has}": SHOP for r in ("one", "two", "zed") if r != bare}
+    root = _write(tmp_path / "p", {**files, "top/__init__.py": "", "top/m.py": PAY.replace("shopx.a", module)})
+    index_workspace(root, store)
+    assert upgrade_calls(root, store, threading.Lock()).confirmed == 0
 
-    roots = SourceRoots(["one/calc/__init__.py", "two/calc/__init__.py", "top/m.py"], {})
-    one, two = (Target(1, f"{r}/calc/__init__.py", 1, "f") for r in ("one", "two"))
-    alone, plain = Target(2, "one/calc/__init__.py", 1, "g"), Target(4, "top/m.py", 1, "h")
-    first, second = ([one, alone, plain], {1, 2, 3, 4}), ([two], {1, 3})
-    assert _agreed(roots, "top/m.py", first, second, {1, 2, 3}) == ([plain, alone], {2, 3, 4})
+
+def test_a_call_no_tried_order_answers_keeps_its_edge(tmp_path: Path, store: Store) -> None:
+    files = {f"{r}/calc/__init__.py": "" for r in ("one", "two", "zed")}  # two: neither first nor last
+    user = {"two/calc/a.py": SHOP, "top/__init__.py": "", "top/m.py": PAY.replace("shopx.a", "calc.a")}
+    root = _write(tmp_path / "p", {**files, **user})
+    index_workspace(root, store)
+    assert upgrade_calls(root, store, threading.Lock()).disputed == 0
+    assert ("py:top/m.py:pay", "py:two/calc/a.py:Cart.total", "low") in _calls(store)
+
+
+def test_a_module_missing_from_its_own_package_is_not_found_in_another_project(tmp_path: Path, store: Store) -> None:
+    files = {f"{r}/calc/__init__.py": "" for r in ("one", "two")}
+    files |= {"two/calc/a.py": SHOP, "one/calc/m.py": PAY.replace("shopx.a", "calc.a")}
+    root = _write(tmp_path / "p", files)
+    index_workspace(root, store)
+    upgrade_calls(root, store, threading.Lock())
+    assert not [d for s, d, k, c in store.edge_snapshot() if k == "calls" and s.endswith(":pay") and c == "high"]
+
+
+def test_more_projects_than_are_tried_leave_the_call_open(
+    tmp_path: Path, store: Store, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(upgrade, "MAX_ORDERS", 2)
+    files = {f"{r}/calc/__init__.py": "" for r in ("one", "two", "zed")}
+    user = {"zed/calc/a.py": SHOP, "two/calc/a.py": SHOP, "top/__init__.py": "", "top/m.py": PAY}
+    user["top/m.py"] = PAY.replace("shopx.a", "calc.a")
+    root = _write(tmp_path / "p", {**files, **user})
+    index_workspace(root, store)
+    assert upgrade_calls(root, store, threading.Lock()).confirmed == 0
 
 
 def test_a_file_finds_its_own_projects_module_before_anothers_of_the_same_name(tmp_path: Path, store: Store) -> None:
