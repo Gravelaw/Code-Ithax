@@ -31,7 +31,7 @@ function renderApp(routes: Routes, path = "/") {
 
 const SERVER: Routes = {
   "/api/v1/hello": [200, { version: "0.1.0", api_version: "1.0" }],
-  "/api/v1/ws": [200, [{ id: "w1", name: "billing", root: "/src/billing" }]],
+  "/api/v1/ws": [200, [{ id: "w1", name: "billing", root: "/src/billing", counts: {} }]],
 };
 
 afterEach(() => {
@@ -425,10 +425,11 @@ describe("shell chrome", () => {
     ["/errors", "Errors"],
     ["/jobs", "Jobs"],
     ["/summaries", "Summaries"],
+    ["/workspaces", "Workspaces"],
   ])("gives the inspector's room to the list on %s while nothing is selected", async (path, title) => {
     renderApp(CHROME, path);
     await screen.findByRole("heading", { level: 1, name: title });
-    await screen.findByText("billing");
+    expect((await screen.findAllByText("billing")).length).toBeGreaterThan(0);
     expect(screen.queryByRole("complementary", { name: "Inspector" })).toBeNull();
   });
 
