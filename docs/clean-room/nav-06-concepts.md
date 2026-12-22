@@ -10,6 +10,6 @@ person certify; keep where a definition came from; judge a layer by what it adds
 when asked for, and only a person's decisions are stored. Relations are the calls between the code of two
 words, not a second graph.
 
-**Built:** `services/concepts.py`, `GET /concepts`, `GET|PUT|DELETE /concept`, MCP `concepts`, ADR-83.
+**Built:** `services/concepts.py`, `GET /concepts`, `GET|PUT|DELETE /concept`, MCP `concepts`, the Ask screen, ADR-83.
 
-**Left:** the screen in the app; a glossary shared through git; what approved words add to `explore`.
+**Left:** a glossary shared through git; what approved words add to `explore`.

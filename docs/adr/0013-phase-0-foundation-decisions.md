@@ -3356,7 +3356,7 @@ helper in `benchmarks/` with any other name. Ruled out: reading `asv.conf.json` 
   1. Answers are JSON without spaces, line breaks or null fields. A list of three objects or more is a
      table, `{"columns": [...], "rows": [...]}`, with the fields of an object inside an object named by
      path (`symbol.id`). Text answers go out as they are, once. What a function of the project returned
-     (`json`) keeps its nulls: they are its result.
+     (`json`) or was given (`inputs`) keeps its nulls: they are its own data.
   2. An answer is at most about 4,000 tokens. The list that is longest, not counting the lists inside it,
      is cut first, so a class with 200 methods loses methods, not its name. `cut` says which list, how much
      of it was sent and a handle; the tool `more` takes the handle and sends the next part. A table is cut

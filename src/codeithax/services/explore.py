@@ -183,7 +183,7 @@ def said(text: str) -> list[str]:
     # An accent or a vowel sign (category M) is part of its word.
     kept = "".join(ch if ch.isalnum() or ch in "+#" or unicodedata.category(ch)[0] == "M" else " " for ch in text)
     for tok in re.findall(r"[^\s+#]+(?:[+#]+(?!\S))?", kept):  # signs at the end: C++, not Parcel#send
-        out |= dict.fromkeys([tok.casefold()] if tok[-1] in "+#" or not tok.isascii() else words(tok).split())
+        out |= dict.fromkeys([tok.lower()] if tok[-1] in "+#" or not tok.isascii() else words(tok).split())
     return list(out)
 
 
