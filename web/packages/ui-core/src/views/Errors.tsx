@@ -445,7 +445,7 @@ export function ErrorsScreen() {
                 <button
                   type="button"
                   className="cx-edge-row"
-                  aria-pressed={e.id === shown}
+                  aria-current={e.id === shown ? "true" : undefined}
                   onClick={() => select(e.id)}
                 >
                   <span className="cx-tag">{e.error_type ?? "Error"}</span>{" "}

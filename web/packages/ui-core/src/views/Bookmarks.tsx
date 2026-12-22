@@ -117,7 +117,7 @@ export function BookmarksScreen() {
             <button
               type="button"
               className="cx-edge-row"
-              aria-pressed={b.id === selected}
+              aria-current={b.id === selected ? "true" : undefined}
               onClick={() => navigate({ to: "/bookmarks", resetScroll: false, search: { mark: b.id } })}
             >
               <span className="cx-mono">{symbolName(b.anchor_symbol)}</span>{" "}

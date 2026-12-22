@@ -1,7 +1,9 @@
 """Index a generated Python or C++ project of N files and print timings (NFR-01, NFR-02, NFR-03, IDX-06).
 
-Run: uv run python scripts/bench_index.py [--check] [--cpp] [N ...]   (default: 250 1000; 5300 files is
-about 100,000 lines, the size NFR-01 and NFR-03 are set for). ``--cpp`` generates C++ headers and
+Run: uv run python scripts/bench_index.py [--check] [--cpp] [N ...]   (default: 250 1000), or
+     uv run python scripts/bench_index.py [--check] --real FOLDER ...
+
+5300 files is about 100,000 lines, the size NFR-01 and NFR-03 are set for. ``--cpp`` generates C++ headers and
 sources instead of Python modules (``make_cpp_project``).
 
 With ``--check`` it exits 1 when a size of at least 100,000 lines misses a budget of the spec (BUDGETS):
@@ -9,6 +11,9 @@ CI runs ``--check 5300`` so a change that makes indexing or a query slower than 
 peak memory of the full index (NFR-05: under 1.5 GB for 1 million lines), summed over this process and
 the parse pool's workers (TreeSampler), is printed for every size and checked from 1,000,000 lines
 (``--check 50000``, about 4 minutes on 4 cores; not run in CI).
+
+With ``--real FOLDER ...`` it measures copies of real projects instead (``bench_real``): it reads them and
+runs nothing of theirs.
 
 For each size it prints the full-index time per file, the time to re-index after one file
 changes (``one_change``: a pass that walks the tree; ``one_saved``: the watcher's pass over the saved
@@ -24,11 +29,13 @@ same whatever N is.
 from __future__ import annotations
 
 import os
+import shutil
 import statistics
 import sys
 import tempfile
 import threading
 import time
+from collections import Counter
 from collections.abc import Callable
 from pathlib import Path
 
@@ -216,6 +223,51 @@ def age(root: Path) -> None:
             os.utime(f, ns=(old, old))
 
 
+def bench_real(source: Path) -> dict[str, float]:
+    """The same measures on a copy of a real project: its hub is the function with the most callers, and
+    the file saved is the hub's own, the one the most other files depend on. Nothing of the project runs."""
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp) / source.name
+        shutil.copytree(source, root, symlinks=True, ignore=shutil.ignore_patterns(".git", "node_modules"))
+        age(root)
+        store = Store(Path(tmp) / "data")
+        with TreeSampler() as mem:
+            t0 = time.perf_counter()
+            index_workspace(root, store)
+            full = time.perf_counter() - t0
+        counts = store.counts()
+        called = Counter(e[1] for e in store.edge_snapshot() if e[2] == "calls")
+        by_calls = [s for s, _ in called.most_common()]
+        hub, middle = by_calls[0], by_calls[len(by_calls) // 2]
+        rel = hub.split(":")[1]
+        target = root / rel
+        comment = "\n# a line more\n" if target.suffix in (".py", ".pyi") else "\n// a line more\n"
+        took = []
+        for paths in (None, [rel]):
+            with target.open("a", encoding="utf-8") as f:
+                f.write(comment)
+            t0 = time.perf_counter()
+            index_workspace(root, store, paths=paths)
+            took.append(time.perf_counter() - t0)
+        lines = 0
+        for path in store.indexed_paths():
+            lines += (root / path).read_bytes().count(b"\n") + 1
+        store.close()
+        names = (middle, hub, hub.rsplit(".", 1)[-1].rsplit(":", 1)[-1])
+        search, focus, stats = queries(root, Path(tmp) / "home", *names)
+    print(
+        f"{source.name}: files={counts.get('files', 0)} lines={lines} edges={counts.get('edges', 0)} "
+        f"full={full:.2f}s one_change={took[0]:.3f}s one_saved={took[1]:.3f}s search={search:.1f}ms "
+        f"focus2={focus:.1f}ms stats={stats:.1f}ms"
+        + (f" peak_rss={mem.peak_mb:.0f}MB" if mem.peak_mb is not None else "")
+        + f" (hub {hub}, {called[hub]} calls)",
+        flush=True,
+    )
+    result = {"lines": lines, "full": full, "one_change": took[0], "one_saved": took[1]}
+    result |= {"search": search, "focus2": focus, "stats": stats}
+    return result | ({"rss_mb": mem.peak_mb} if mem.peak_mb is not None else {})
+
+
 def bench(n: int, cpp: bool = False) -> dict[str, float]:
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp) / "proj"
@@ -248,7 +300,7 @@ def bench(n: int, cpp: bool = False) -> dict[str, float]:
         saved = time.perf_counter() - t0
         store.close()
         lines = sum(f.read_text().count("\n") + 1 for f in root.rglob("*") if f.is_file())
-        search, focus, stats = queries(root, Path(tmp) / "home", n, cpp)
+        search, focus, stats = queries(root, Path(tmp) / "home", *generated_names(n, cpp))
     print(
         f"{'cpp ' if cpp else ''}files={n:6d} lines={lines:7d} edges={edges:7d} full={full:7.2f}s "
         f"per_file={1000 * full / n:6.2f}ms "
@@ -283,7 +335,16 @@ def _median_ms(call: Callable[[], object]) -> float:
     return statistics.median(times)
 
 
-def queries(root: Path, home: Path, n: int, cpp: bool = False) -> tuple[float, float, float]:
+def generated_names(n: int, cpp: bool) -> tuple[str, str, str]:
+    """An ordinary function's ID, a hub's (called from every module: the walk fills the 2,000-node cap,
+    NFR-04) and a name to search, in a generated project of ``n`` modules."""
+    if not cpp:
+        return f"py:pkg/m{n // 2}.py:f{n // 2}_0", "py:pkg/m0.py:f0_2", f"f{n // 3}"
+    # Tagless: queries() finds the overload-tagged ID by name.
+    return f"f{n // 4}_0", "f0_2", f"f{n // 6}"
+
+
+def queries(root: Path, home: Path, mid: str, hub: str, name: str) -> tuple[float, float, float]:
     """NFR-03: symbol search under 50 ms, a 2-hop focus graph under 200 ms, project stats under 300 ms."""
     os.environ["CODEITHAX_HOME"] = str(home)  # the workspace store goes there, not in the user's home
     from codeithax.services.core import Services
@@ -293,15 +354,9 @@ def queries(root: Path, home: Path, n: int, cpp: bool = False) -> tuple[float, f
         wid = str(services.open_workspace(root)["id"])
         ws = services.workspaces.get(wid)
         index_workspace(ws.root, ws.store)
-        if cpp:
-            i = n // 4
-            mid = ws.store.search_symbols(f"f{i}_0", kinds=[SymbolKind.FUNCTION])[0].id
-            hub = ws.store.search_symbols("f0_2", kinds=[SymbolKind.FUNCTION])[0].id
-            name = f"f{n // 6}"
-        else:
-            mid = f"py:pkg/m{n // 2}.py:f{n // 2}_0"
-            hub = "py:pkg/m0.py:f0_2"  # called from every module: the walk fills the 2,000-node cap (NFR-04)
-            name = f"f{n // 3}"
+        mid, hub = (
+            s if ":" in s else ws.store.search_symbols(s, kinds=[SymbolKind.FUNCTION])[0].id for s in (mid, hub)
+        )
         return (
             _median_ms(lambda: services.search_symbols(wid, name)),
             max(
@@ -317,6 +372,12 @@ def queries(root: Path, home: Path, n: int, cpp: bool = False) -> tuple[float, f
 def main(argv: list[str]) -> int:
     check = "--check" in argv
     cpp = "--cpp" in argv
+    if "--real" in argv:
+        folders = [Path(a) for a in argv if a not in ("--check", "--real")]
+        missed = [f"{f.name}: {m}" for f in folders for m in over_budget(bench_real(f.resolve()))]
+        for m in missed:
+            print(f"over budget: {m}", file=sys.stderr)
+        return 1 if check and missed else 0
     sizes = [int(a) for a in argv if a not in ("--check", "--cpp")] or [250, 1000]
     if check and not any(n * 20 >= BUDGET_LINES for n in sizes):  # a module is 20 lines
         print("--check needs a size of at least 100,000 lines (5,000 files or more)", file=sys.stderr)

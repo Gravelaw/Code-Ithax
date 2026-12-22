@@ -517,6 +517,10 @@ describe("the Files pane on other screens", () => {
     expect(toTop).not.toHaveBeenCalled();
     // get's file row is in view already: the list stays where it is.
     expect(document.querySelector(".cx-side-body")?.scrollTop).toBe(230);
+    // The same row again: nothing changes, and its inspector still comes into view.
+    await waitFor(() => expect(within(list).getByText("get").closest('[aria-current="true"]')).toBeTruthy());
+    await user.click(within(list).getByText("get"));
+    expect(scrolled).toEqual(["Inspector", "Inspector", "Inspector"]);
   });
 
   it("on Flows, Enter on a step opens it on the Explorer", async () => {

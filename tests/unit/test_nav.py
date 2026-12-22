@@ -215,3 +215,35 @@ async def test_remote_backend_routes() -> None:
     assert seen[0].path == "/api/v1/ws/w1/definition" and seen[0].params["column"] == "7"
     assert seen[1].path == "/api/v1/ws/w1/references" and seen[1].params["id"] == SQUARE
     assert seen[1].params["min_confidence"] == "high" and seen[1].params["kinds"] == "calls"
+
+
+def test_a_focus_graph_past_its_limit_keeps_the_first_callers_and_every_edge_among_them(tmp_path: Path) -> None:
+    # 1,200 callers of one function, each also calling the next one: more than one lookup of 500.
+    lines = ["def hub():\n    return 1\n"]
+    lines += [f"def c{i:04}():\n    hub()\n    return c{(i + 1) % 1200:04}()\n" for i in range(1200)]
+    (tmp_path / "m.py").write_text("\n".join(lines))
+    services = Services(workers=1)
+    try:
+        wid = str(services.open_workspace(tmp_path)["id"])
+        ws = services.workspaces.get(wid)
+        index_workspace(ws.root, ws.store)
+        hub = "py:m.py:hub"
+
+        def graph(hops: int, limit: int) -> tuple[list[str], set[tuple[str, str]], bool]:
+            g = services.focus_graph(wid, hub, hops=hops, limit=limit)
+            short = {n["id"]: n["id"].rsplit(":", 1)[1] for n in g["nodes"]}
+            assert all(e["line"] for e in g["edges"])
+            return list(short.values()), {(short[e["src"]], short[e["dst"]]) for e in g["edges"]}, g["truncated"]
+
+        calls = {(f"c{i:04}", "hub") for i in range(1200)}
+        ring = {(f"c{i:04}", f"c{(i + 1) % 1200:04}") for i in range(1200)}
+        assert graph(1, 2000) == (["hub", *(f"c{i:04}" for i in range(1200))], calls, False)
+        assert graph(2, 2000) == (["hub", *(f"c{i:04}" for i in range(1200))], calls | ring, False)
+        # Cut at the limit on the first hop: the second adds no symbol, only the calls among those kept.
+        kept = {"hub", *(f"c{i:04}" for i in range(9))}
+        nodes, edges, truncated = graph(2, 10)
+        assert set(nodes) == kept and truncated
+        assert edges == {(a, b) for a, b in calls | ring if a in kept and b in kept}
+        assert graph(1, 1201)[2] is False and graph(1, 1200)[2] is True
+    finally:
+        services.close()
