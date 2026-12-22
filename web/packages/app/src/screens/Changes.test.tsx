@@ -16,6 +16,7 @@ const CHANGES: Uncommitted = {
   files: 2,
   total: 4,
   truncated: false,
+  elsewhere: [] as string[],
   items: [
     {
       symbol_id: "py:app/area.py:area",
@@ -263,6 +264,13 @@ describe("changes", () => {
     cleanup();
     app("/changes", { changes: { ...CHANGES, items: [], total: 0, files: 0 } });
     expect(await screen.findByText("No uncommitted changes since HEAD (c0ffee01).")).toBeTruthy();
+    cleanup();
+    // A changed constant is no changed function: the file is named, never "no changes".
+    app("/changes", { changes: { ...CHANGES, items: [], total: 0, files: 0, elsewhere: ["app/limits.py"] } });
+    expect(await screen.findByText("No function or class changed since HEAD (c0ffee01).")).toBeTruthy();
+    const outside = screen.getByRole("region", { name: "Changed outside functions and classes" });
+    expect(within(outside).getByText("app/limits.py")).toBeTruthy();
+    expect(screen.queryByText(/No uncommitted changes/)).toBeNull();
     cleanup();
     app("/changes", { changes: { ...CHANGES, head: null, items: [], total: 0, files: 0 } });
     expect(await screen.findByText(/No commit to compare with/)).toBeTruthy();
