@@ -155,6 +155,15 @@ try {
     if (top >= HEIGHT) found.problems.push(`the inspector starts at ${Math.round(top)} px, out of sight`);
     report(`${path}, a row picked`, found);
   }
+  // The saved views' list, with one saved from each screen that has it.
+  for (const path of [`explorer?symbol=${symbol}`, "overview"]) {
+    await page.goto(`${at}/${path}`);
+    await page.getByRole("button", { name: "Saved views" }).click();
+    await page.getByLabel("Name", { exact: true }).fill(`What ${decodeURIComponent(path)} shows, by name`);
+    await page.getByRole("button", { name: "Save this view" }).click();
+    await page.locator(".cx-saved-view").first().waitFor();
+    report(`${decodeURIComponent(path)}, its saved views`, await page.evaluate(measure, WIDTH));
+  }
   // The screens in a menu bar at the top (Settings, Appearance).
   await page.evaluate(() => localStorage.setItem("codeithax.layout", '{"state":{"nav":"top"},"version":0}'));
   await page.goto(`${at}/tests`);

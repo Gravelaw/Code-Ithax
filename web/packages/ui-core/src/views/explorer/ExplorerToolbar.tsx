@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { ToggleButton } from "react-aria-components";
 import { Segmented } from "./FocusGraph.tsx";
 import "./focus/focus.css";
@@ -72,6 +73,7 @@ export function ExplorerToolbar({
   onFilters,
   narrowed,
   disputed,
+  children,
 }: {
   mode: ViewMode;
   onMode: (m: ViewMode) => void;
@@ -85,6 +87,8 @@ export function ExplorerToolbar({
   narrowed: number;
   /** Whether disputed calls are shown, which adds to the view rather than narrowing it. */
   disputed: boolean;
+  /** Tools after the toolbar's own (the saved views). */
+  children?: ReactNode;
 }) {
   return (
     <div className="cx-explorer-toolbar" role="toolbar" aria-label="Explorer view">
@@ -122,6 +126,7 @@ export function ExplorerToolbar({
       <ToggleButton isSelected={legend} onChange={onLegend} className="cx-button">
         Legend {legend ? "▾" : "▸"}
       </ToggleButton>
+      {children}
     </div>
   );
 }

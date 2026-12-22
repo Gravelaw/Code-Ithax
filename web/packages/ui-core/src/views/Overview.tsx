@@ -17,6 +17,7 @@ import "./overview/overview.css";
 import { useFilesSide, useFollow } from "./files/FilesPane.tsx";
 import { useFolderHint } from "./folderHint.ts";
 import { Panes } from "./Panes.tsx";
+import { SavedViews, useOpenedView } from "./SavedViews.tsx";
 import { ScrollCanvas } from "./ScrollCanvas.tsx";
 import { Segmented } from "./Segmented.tsx";
 
@@ -176,7 +177,7 @@ export function OverviewScreen() {
   // The views opened boxes came from, newest last: Back returns to the last.
   const [trail, setTrail] = useState<View[]>([]);
   const [zoom, setZoom] = useState(1);
-  const { hidden, hide, show, showAll } = useHidden(ws);
+  const { hidden, hide, show, showAll, setAll } = useHidden(ws);
   // ?path= (Explorer's "Show in Overview") opens that folder's own files, as clicking its box does.
   const { path: asked } = route.useSearch();
   useEffect(() => {
@@ -315,6 +316,15 @@ export function OverviewScreen() {
     setSelected(undefined);
     setZoom(1); // a zoom that fitted the last drawing would shrink the next one
   };
+  // A saved view (VIEW-09) replaces what is shown, the hidden boxes too.
+  useOpenedView("overview", (s) => {
+    showView({ prefix: s.prefix, level: s.level, direct: s.direct, cluster: undefined });
+    setTrail([]);
+    setMinConfidence(s.min_confidence);
+    setAsTable(s.table);
+    // A view names no clusters (their ids are this index's own), so the ones hidden here stay hidden.
+    setAll([...s.hidden, ...hidden.filter((h) => h.startsWith("cluster:"))]);
+  });
   // Stepping back to a path shows the folders under it, or the clusters there when clusters are shown.
   const goTo = (p: string) => {
     showView({
@@ -543,6 +553,21 @@ export function OverviewScreen() {
         <ToggleButton ref={viewToggleRef} isSelected={asTable} onChange={setAsTable} className="cx-button">
           {asTable ? "Show as graph" : "Show as table"}
         </ToggleButton>
+        <SavedViews
+          ws={ws}
+          shown={{
+            screen: "overview",
+            state: {
+              // A cluster's id means nothing on another machine: the view opens the clusters it was in.
+              prefix: cluster ? cluster.from : prefix,
+              level: cluster ? "cluster" : level,
+              direct,
+              min_confidence: minConfidence,
+              table: asTable,
+              hidden: hidden.filter((h) => !h.startsWith("cluster:")),
+            },
+          }}
+        />
         <GraphExport
           ws={ws}
           query={{

@@ -122,7 +122,7 @@ def test_a_cpp_file_is_twenty_lines(tmp_path: Path) -> None:
 def test_the_cpp_benchmark_binds_its_calls(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("CODEITHAX_HOME", str(tmp_path / "home"))
     result = bench.bench(16, cpp=True)
-    assert result["lines"] == 322 and result["focus2"] >= 0  # 320 and the lines the two changes add
+    assert result["lines"] == 326 and result["focus2"] >= 0  # 320 and the lines the six changes add
     assert result["one_saved"] >= 0
     # Every call of the generated sources is bound (9 a module), and every include: a source includes
     # its own header and those of modules i - 1, i - 7 and 0, a header that of module i // 2.
@@ -150,3 +150,22 @@ def test_a_real_project_is_measured_on_a_copy(
     monkeypatch.setattr(bench, "bench_real", lambda f: FAST | {"one_saved": 2.0})
     assert bench.main(["--check", "--real", str(py_small)]) == 1
     assert f"over budget: {py_small.name}: one_saved=2.000 > 1.0" in capsys.readouterr().err
+
+
+def test_a_real_project_with_links_leaves_the_linked_files_alone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("CODEITHAX_HOME", str(tmp_path / "home"))
+    shared = tmp_path / "shared.py"
+    shared.write_text("def f():\n    return 1\n\n\ndef g():\n    return f()\n")
+    project = tmp_path / "proj"
+    project.mkdir()
+    (project / "own.py").write_text("x = 1\n")
+    try:
+        (project / "a.py").symlink_to(shared)
+    except OSError:
+        pytest.skip("this account may not make links")
+    before = (shared.read_bytes(), shared.stat().st_mtime_ns)
+    assert bench.main(["--real", str(project), str(project)]) == 0  # no calls left: the next is still measured
+    assert capsys.readouterr().out.count("proj: files=1 lines=2") == 2
+    assert (shared.read_bytes(), shared.stat().st_mtime_ns) == before

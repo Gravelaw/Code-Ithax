@@ -17,7 +17,7 @@ RAW = "https://raw.githubusercontent.com/Gravelaw/Code-Ithax"
 # ![alt](target), then [text](target) whose text may hold such an image (a badge that is a link).
 _TARGET = r"(?P<target><[^>\n]*>|[^)\s]+)(?P<title>\s+(?:\"[^\"]*\"|'[^']*'))?\)"
 _IMAGE = re.compile(r"(?P<lead>!\[[^\]]*\]\()" + _TARGET)
-_LINK = re.compile(r"(?P<lead>(?<!!)\[(?:!\[[^\]]*\](?:\([^)]*\)|\[[^\]]*\])?|[^\[\]])*\]\()" + _TARGET)
+_LINK = re.compile(r"(?P<lead>(?<!!)\[(?:!\[[^\]]*\](?:\([^)]*\)|\[[^\]]*\])?+|[^\[\]])*+\]\()" + _TARGET)
 # Reference definitions `[name]: target`; `[^1]: text` is a footnote, not one.
 _REFDEF = re.compile(r"^(?P<lead> {0,3}\[(?P<name>(?!\^)[^\]]+)\]:\s*)(?P<target><[^>\n]*>|\S+)", re.MULTILINE)
 # ![alt][name], ![name][] and ![name]: images that name a definition.
@@ -55,7 +55,9 @@ def _rewrite(markdown: str, change: Callable[[str, bool], str]) -> str:
 
     def swap(m: re.Match[str], image: bool) -> str:
         rest = m.string[m.end("target") : m.end()]
-        return m["lead"] + change(_unbracket(m["target"]), image) + rest
+        target = change(_unbracket(m["target"]), image)
+        # Markdown reads a target with a space only between angle brackets.
+        return m["lead"] + (f"<{target}>" if m["target"].startswith("<") and " " in target else target) + rest
 
     for i in range(0, len(parts), 2):
         text = parts[i]
