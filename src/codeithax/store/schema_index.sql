@@ -49,6 +49,7 @@ CREATE TABLE IF NOT EXISTS symbols (
   docstring TEXT,
   body_hash BLOB,                                -- fingerprint for notes and history
   is_test INTEGER NOT NULL DEFAULT 0,
+  getter INTEGER NOT NULL DEFAULT 0,             -- a property: it runs where it is read (ADR-87)
   visibility TEXT,
   least INTEGER,                                 -- C++ functions: arguments needed by this declaration's
   most INTEGER                                   -- defaults, and the most taken (NULL: variadic)
@@ -240,7 +241,7 @@ CREATE VIEW IF NOT EXISTS v_entry_points AS
         UNION ALL
         SELECT sy.sid, 'test', '', '', sy.file_id, sy.start_line FROM symbols sy
         WHERE sy.is_test = 1 AND sy.kind IN (4, 5, 9)) e  -- function, method, test (core.models.SymbolKind)
-  JOIN symbols sy ON sy.sid = e.sid
+  JOIN symbols sy ON sy.sid = e.sid AND (e.framework <> 'argparse' OR sy.kind IN (2, 4, 5))  -- no constant
   JOIN strs si ON si.id = sy.sid
   JOIN files df ON df.id = e.file_id
   JOIN strs dp ON dp.id = df.path_sid;

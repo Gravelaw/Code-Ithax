@@ -76,15 +76,18 @@ def _edge(src: str, dst: str, e: EdgeRow) -> dict[str, Any]:
 
 
 def _confirm(store: Store, flows: list[dict[str, Any]]) -> None:
-    """Mark each step covered and each call observed, and count the covered steps of every flow."""
+    """Mark each step covered and each call observed, count the covered steps of every flow, and tell a property's read
+    from a function handed on."""
     ids = {n["id"] for f in flows for n in f["steps"]}
     covered = store.covered(ids)
     observed = store.observed_calls({e["src"] for f in flows for e in f["edges"]})
+    getters = store.getters({e["dst"] for f in flows for e in f["edges"] if e["passed"]})
     for f in flows:
         for n in f["steps"]:
             n["covered"] = n["id"] in covered
         for e in f["edges"]:
             e["observed"] = (e["src"], e["dst"]) in observed
+            e["passed"] = e["passed"] and e["dst"] not in getters  # a property runs where it is read
         f["confirmed_steps"] = sum(n["covered"] for n in f["steps"])
         f["confirmed"] = f["confirmed_steps"] == len(f["steps"])
 

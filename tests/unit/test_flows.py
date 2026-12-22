@@ -453,6 +453,32 @@ def test_a_function_both_called_and_handed_on_is_one_call(tmp_path: Path) -> Non
         services.close()
 
 
+def test_a_property_runs_where_it_is_read_and_is_not_handed_on(tmp_path: Path) -> None:
+    code = (
+        "import functools\n\n\nclass TestC:\n    @property\n    def size(self):\n        return self.count()\n\n"
+        "    @functools.cached_property\n    def kept(self):\n        return 1\n\n"
+        "    def count(self):\n        return 1\n\n    def test_go(self):\n"
+        "        print(self.size, self.kept, self.count)\n"
+    )
+    services, wid = _open(tmp_path, {"m.py": code})
+    try:
+        flow = services.trace_flow(wid, entry_id="py:m.py:TestC.test_go")["flows"][0]
+        got = {(_short(e["src"]), _short(e["dst"])): e["passed"] for e in flow["edges"]}
+        assert got == {
+            ("m.py:TestC.test_go", "m.py:TestC.size"): False,
+            ("m.py:TestC.test_go", "m.py:TestC.kept"): False,
+            ("m.py:TestC.test_go", "m.py:TestC.count"): True,
+            ("m.py:TestC.size", "m.py:TestC.count"): False,
+        }
+        assert [services.get_symbol(wid, f"py:m.py:TestC.{n}")["getter"] for n in ("size", "kept", "count")] == [
+            True,
+            True,
+            False,
+        ]
+    finally:
+        services.close()
+
+
 def test_what_a_call_is_handed_through_a_local_name_is_a_read() -> None:
     src = b"""class C:
     def start(self, box, name):
@@ -495,6 +521,18 @@ def shared(s, /, *, t: object = None):
     t.set_defaults(func=index)
 def unknown():
     s.set_defaults(func=index)
+def rebound(sub, others):
+    a = b = sub.add_parser("a")
+    for a in others:
+        a.set_defaults(func=index)
+    c = sub.add_parser("c")
+    with other() as c:
+        c.set_defaults(func=index)
+    d = sub.add_parser("d")
+    d, e = others
+    d.set_defaults(func=index)
+    if (f := sub.add_parser("f")):
+        f.set_defaults(func=index)
 """
     assert [
         (e.kind, e.framework, e.detail, e.line, e.ref_col) for e in PythonAdapter().extract("m.py", src).entries
@@ -503,6 +541,7 @@ def unknown():
         ("cli", "argparse", "build", 11, 27),
         ("cli", "argparse", "clean", 12, 44),
         ("cli", "argparse", "late", 17, 28),
+        ("cli", "argparse", "f", 34, 28),
     ]
     assert PythonAdapter().extract("m.py", src.replace(b"import argparse", b"import other")).entries == []
 
@@ -510,7 +549,8 @@ def unknown():
 def test_an_argparse_command_is_listed_and_its_flow_starts_at_its_function(tmp_path: Path) -> None:
     cli = (
         "import argparse\nfrom tool.build import build\n\n\ndef main():\n    sub = argparse.ArgumentParser()"
-        '.add_subparsers()\n    b = sub.add_parser("build")\n    b.set_defaults(func=build)\n'
+        '.add_subparsers()\n    b = sub.add_parser("build")\n    b.set_defaults(func=build, run=LIMIT)\n'
+        "\n\nLIMIT = 3\n"  # a constant is no command
     )
     code = "def build(args):\n    compile_all()\n\n\ndef compile_all():\n    pass\n"
     services, wid = _open(tmp_path, {"tool/__init__.py": "", "tool/cli.py": cli, "tool/build.py": code})

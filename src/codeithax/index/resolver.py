@@ -192,8 +192,12 @@ class SourceRoots:
         own = self._own(path)
         base = own + "/" if own else ""
         full = _dotted_path(target)
-        if any(full == m or full.startswith(m + ".") for m in self._full(path)):
-            return False  # imported by its path from the workspace: one file, whatever the own root has
+        short = {_dotted_path(target[len(r) + 1 :]) for r in self._above(target) if r}
+        mixed = any(m in short for p in self._sources(path) for m in self._imports.get(p, ()))
+        if not mixed and any(full == m or full.startswith(m + ".") for m in self._full(path)):
+            # Imported by its path from the workspace: one file, whatever the own root has. When the file imports
+            # it by its short name too, the call may go through that import.
+            return False
         for root in self._above(target):
             if root and root != own:
                 below = target[len(root) + 1 :]

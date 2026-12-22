@@ -135,6 +135,28 @@
 .cx-export .cx-button {
   margin: 0;
 }
+.cx-saved-views {
+  flex-basis: 100%;
+  max-width: 40rem;
+}
+/* A button's own top margin set it lower than the field beside it. */
+.cx-saved-views .cx-button {
+  margin: 0;
+}
+.cx-saved-view {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.cx-saved-view .cx-edge-row {
+  flex: 1;
+}
+.cx-saved-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
 /* Start here: the README's reading order, above the inspector's hint. */
 .cx-start-here {
   margin-bottom: var(--space-4);

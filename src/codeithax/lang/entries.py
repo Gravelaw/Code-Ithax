@@ -157,6 +157,21 @@ def _parameters(function: Node) -> set[str]:
     return out
 
 
+def _rebound(node: Node) -> list[tuple[str, Node | None]]:
+    """The names a node binds, each with its value when that is one expression (``p = ...``, ``(p := ...)``)."""
+    if node.type == "as_pattern":  # `with ... as p`, `except E as p`
+        target, value = node.child_by_field_name("alias"), None
+    elif node.type == "named_expression":
+        target, value = node.child_by_field_name("name"), node.child_by_field_name("value")
+    else:
+        target, value = node.child_by_field_name("left"), node.child_by_field_name("right")
+    if target is None:
+        return []
+    if target.type in {"identifier", "attribute"}:
+        return [(_text(target), value if node.type != "for_statement" else None)]
+    return [(_text(n), None) for n in _walk(target, frozenset({"identifier"}))]
+
+
 def _argparse_entries(root: Node, facts: FileFacts) -> None:
     """``p = sub.add_parser("index")`` then ``p.set_defaults(fn=cmd_index)``: the function a subcommand runs
     (ADR-87). The parser is the last one assigned to the name above, in the same function or one around it, so
@@ -171,10 +186,10 @@ def _argparse_entries(root: Node, facts: FileFacts) -> None:
                 return None
         return None
 
-    for node in _walk(root, frozenset({"assignment", "call"})):
-        if node.type == "assignment":
-            name = _text(node.child_by_field_name("left"))
-            parsers[next(_scopes(node)).id, name] = _subcommand(node.child_by_field_name("right"))
+    for node in _walk(root, frozenset({"assignment", "call", "for_statement", "as_pattern", "named_expression"})):
+        if node.type != "call":
+            for name, value in _rebound(node):
+                parsers[next(_scopes(node)).id, name] = _subcommand(value)
             continue
         parser = _method_call(node, "set_defaults")
         command = _subcommand(parser) or parser_of(node, _text(parser)) if parser is not None else None

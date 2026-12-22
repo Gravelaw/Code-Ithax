@@ -44,7 +44,7 @@ const CALLEES = [
 ];
 
 // isTest: the symbol is a test, and nothing links a test to it; testsFound: what GET /tests totals.
-function setup(path: string, opts: { isTest?: boolean; testsFound?: number; callers?: Edge[] } = {}) {
+function setup(path: string, opts: { isTest?: boolean; testsFound?: number; callers?: Edge[]; getter?: boolean } = {}) {
   const requests: URL[] = [];
   const fetch = (async (req: Request) => {
     const url = new URL(req.url);
@@ -71,6 +71,7 @@ function setup(path: string, opts: { isTest?: boolean; testsFound?: number; call
               docstring: null,
               parent_id: null,
               is_test: Boolean(opts.isTest),
+              getter: Boolean(opts.getter),
               children: [],
               callers:
                 opts.callers ??
@@ -275,6 +276,10 @@ describe("Explorer zoom levels", () => {
     const handed = within(level).getByRole("region", { name: "Handed on by · 1" });
     expect(within(handed).getByText("line 7")).toBeTruthy();
     expect(within(level).getByRole("region", { name: "Called by · 0" })).toBeTruthy();
+    cleanup();
+    setup(`/explorer?symbol=${encodeURIComponent(ID)}`, { callers, getter: true }); // a property runs there
+    expect(await screen.findByRole("region", { name: "Read by · 1" })).toBeTruthy();
+    expect(screen.queryByRole("region", { name: /^Handed on by/ })).toBeNull();
   });
 
   it("says a test is a test, and that no test was found yet, rather than that none is linked", async () => {

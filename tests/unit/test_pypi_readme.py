@@ -84,6 +84,17 @@ def test_images_inside_links_html_tags_and_reference_images_are_rewritten() -> N
     assert readme.relative_links(readme.for_pypi(text, "1.0.0")) == []
 
 
+def test_a_target_with_a_space_keeps_its_angle_brackets() -> None:
+    text = "[x](<docs/a b.md>) and [y](<https://e.org/a b>)\n"
+    assert readme.for_pypi(text, "1.0.0") == f"[x](<{REPO}/blob/v1.0.0/docs/a b.md>) and [y](<https://e.org/a b>)\n"
+
+
+def test_an_unclosed_bracket_before_many_images_is_read_once() -> None:
+    # Took minutes when each image could be read two ways; now it is well under a millisecond.
+    text = "[" + "![a](docs/a.png)" * 40
+    assert readme.relative_links(text) == ["docs/a.png"] * 40
+
+
 def test_a_footnote_is_not_a_link_definition() -> None:
     text = "Fast[^1].\n\n[^1]: Measured on a laptop.\n"
     assert readme.relative_links(text) == []

@@ -56,6 +56,7 @@ from codeithax.services import (
     suspects,
     testing,
     trend,
+    views,
 )
 from codeithax.services.workspaces import Workspace, WorkspaceRegistry
 from codeithax.store import query as query_views
@@ -718,6 +719,7 @@ class Services:
                 raise CodeIthaxError("not_found", f"no symbol {symbol_id}")
             return {
                 **asdict(sym),
+                "getter": bool(store.getters([symbol_id])),  # its readers run it: nothing hands it on (ADR-87)
                 "children": [asdict(c) for c in store.children(symbol_id)],
                 "callers": [asdict(e) for e in store.edges(symbol_id, "in", kinds, include_disputed=include_disputed)],
                 "callees": [asdict(e) for e in store.edges(symbol_id, "out", kinds, include_disputed=include_disputed)],
@@ -2109,6 +2111,25 @@ class Services:
 
     def delete_error(self, wid: str, error_id: str) -> None:
         errors.delete(self.workspaces.get(wid), error_id)
+
+    def list_views(self, wid: str) -> dict[str, Any]:
+        """The named views saved in the project as `.codeithax/views/<id>.json` files (VIEW-09, ADR-85)."""
+        return views.listing(self.workspaces.get(wid))
+
+    def save_view(
+        self, wid: str, name: str, screen: str, state: dict[str, Any], replace: bool = False
+    ) -> dict[str, Any]:
+        ws = self.workspaces.get(wid)
+        with ws.notes_lock:  # one writer of the project's .codeithax folder at a time
+            view = views.save(ws, name, screen, state, replace)
+        self.bus.publish("view.changed", ws.id, view=view["id"])
+        return view
+
+    def delete_view(self, wid: str, view_id: str) -> None:
+        ws = self.workspaces.get(wid)
+        with ws.notes_lock:
+            views.delete(ws, view_id)
+        self.bus.publish("view.changed", ws.id, view=view_id)
 
     def list_node_styles(self, wid: str) -> dict[str, Any]:
         """Every custom node label, colour and tooltip, by symbol ID."""

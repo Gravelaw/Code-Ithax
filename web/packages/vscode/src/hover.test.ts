@@ -24,6 +24,7 @@ const detail: Detail = {
   callers: [],
   callees: [],
   children: [],
+  getter: false,
   unfollowed: { calls_in: 0, calls_out: 0 },
 };
 const def = (match: Def["match"], extra: Partial<Def> = {}): Def => ({

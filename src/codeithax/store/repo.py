@@ -811,8 +811,8 @@ class Store:
                 c.execute(
                     """INSERT OR REPLACE INTO idx.symbols(sid, file_id, kind, name_sid, qualname_sid, parent_sid,
                        start_line, end_line, start_col, end_col, signature, docstring, body_hash, is_test,
-                       least, most)
-                       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                       getter, least, most)
+                       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                     (
                         sid,
                         file_id,
@@ -828,6 +828,7 @@ class Store:
                         d.docstring,
                         d.body_hash,
                         int(d.is_test),
+                        int(d.getter),
                         d.arity[0] if d.arity else None,
                         d.arity[1] if d.arity else None,
                     ),
@@ -3359,7 +3360,7 @@ class Store:
     # -- entry points and flows (ADPT-02, ADR-51) ----------------------------------------------------------
 
     # Every entry point: those files declare (the symbol, or the one their handler reference is bound to)
-    # and every test function or method.
+    # and every test function or method. `set_defaults(run=LIMIT)` hands argparse a constant: no command.
     _ENTRIES = f"""SELECT COALESCE(ep.sid, r.dst) AS sid, ep.kind AS entry_kind, ep.framework, ep.detail,
                           ep.file_id AS decl_file, ep.line AS decl_line
                    FROM idx.entry_points ep LEFT JOIN idx.refs r ON r.id = ep.ref_id
@@ -3367,6 +3368,7 @@ class Store:
                    SELECT sy.sid, 'test', '', '', sy.file_id, sy.start_line FROM idx.symbols sy
                    WHERE sy.is_test = 1 AND sy.kind IN {_RUNS}"""
     _ENTRY_FROM = f"""FROM ({_ENTRIES}) e JOIN idx.symbols sy ON sy.sid = e.sid
+                      AND (e.framework <> 'argparse' OR sy.kind IN {_CALLABLE} OR sy.kind = {int(SymbolKind.CLASS)})
                       JOIN idx.strs si ON si.id = sy.sid JOIN idx.strs n ON n.id = sy.name_sid
                       JOIN idx.files f ON f.id = sy.file_id JOIN idx.strs fp ON fp.id = f.path_sid
                       JOIN idx.files df ON df.id = e.decl_file JOIN idx.strs dp ON dp.id = df.path_sid"""
@@ -3474,6 +3476,18 @@ class Store:
             ):
                 found.setdefault(str(r[0]), []).append(self._entry(r))
         return found
+
+    def getters(self, symbol_ids: Collection[str]) -> set[str]:
+        """Those of ``symbol_ids`` that are properties: code that runs where it is read (ADR-87)."""
+        return {
+            str(r[0])
+            for part in _chunked(sorted(set(symbol_ids)))
+            for r in self._read(
+                f"""SELECT s.s FROM idx.symbols sy JOIN idx.strs s ON s.id = sy.sid
+                    WHERE sy.getter = 1 AND s.s IN ({",".join("?" * len(part))})""",
+                tuple(part),
+            )
+        }
 
     def covered(self, symbol_ids: Collection[str]) -> set[str]:
         """Those of ``symbol_ids`` that a test's fresh coverage ran: a ``covers`` edge reaches them (ADR-34)."""

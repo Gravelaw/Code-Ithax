@@ -209,6 +209,15 @@ def test_an_import_by_the_path_from_the_workspace_stands_beside_the_files_own_pa
     assert got == {(f"py:one/calc/a.py:{n}", "high") for n in ("Cart", "price", "Cart.total")}
 
 
+def test_an_import_by_both_names_does_not_lift_the_check_for_the_short_one(tmp_path: Path, store: Store) -> None:
+    files = {"one/calc/__init__.py": "", "one/calc/a.py": SHOP, "two/calc/__init__.py": "", "two/calc/b.py": THING}
+    user = "from one.calc.a import Cart as Other\n" + PAY.replace("shopx.a", "calc.a")  # two/calc has no `a`
+    root = _write(tmp_path / "p", {**files, "two/main.py": user})
+    index_workspace(root, store)
+    upgrade_calls(root, store, threading.Lock())
+    assert "high" not in {c for s, _, k, c in store.edge_snapshot() if k == "calls" and s.endswith(":pay")}
+
+
 def test_a_fixture_imported_by_the_path_from_the_workspace_is_no_guess(tmp_path: Path, store: Store) -> None:
     calc = {f"{r}/calc/{f}": s for r in ("one", "two") for f, s in (("__init__.py", ""), ("a.py", SHOP))}
     conf = "import pytest\nfrom one.calc.a import Cart\n\n\n@pytest.fixture\ndef cart():\n    return Cart()\n"

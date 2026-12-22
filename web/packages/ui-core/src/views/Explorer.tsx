@@ -7,6 +7,9 @@ import { CallCards } from "./explorer/CallCards.tsx";
 import { CodeSnippets } from "./explorer/CodeSnippets.tsx";
 import { EdgeLegend, ExplorerToolbar, type ViewMode, type Zoom, zoomed } from "./explorer/ExplorerToolbar.tsx";
 import {
+  ALL_KINDS,
+  ALL_SYMBOLS,
+  ALL_TESTS,
   disputedParam,
   type Filters,
   FocusFilters,
@@ -25,6 +28,7 @@ import { pathOf } from "./notes/marks.tsx";
 import "./explorer/explorer.css";
 import { type Place, reveal, useFiles, useFilesSide, useFilesState, useFollow } from "./files/FilesPane.tsx";
 import { Panes } from "./Panes.tsx";
+import { type ExplorerState, SavedViews, useOpenedView } from "./SavedViews.tsx";
 
 const route = getRouteApi("/explorer");
 
@@ -50,6 +54,32 @@ function WaysIn() {
     </section>
   );
 }
+
+/** What the Explorer shows, as a saved view keeps it, and back; a value this version does not offer is dropped. */
+const stateOf = (symbol: string, zoom: Zoom, mode: ViewMode, f: Filters): ExplorerState => ({
+  symbol,
+  zoom,
+  mode,
+  kinds: f.kinds,
+  min_confidence: f.minConfidence,
+  symbols: f.symbols,
+  hide_langs: f.hideLangs,
+  disputed: f.disputed,
+  tests: f.tests,
+});
+/** The saved choices this version offers; all when none is left, as the filter menus never allow none. */
+function offered<T extends string>(all: readonly T[], saved: readonly string[]): T[] {
+  const kept = all.filter((k) => saved.includes(k));
+  return kept.length > 0 ? kept : [...all];
+}
+const filtersOf = (s: ExplorerState): Filters => ({
+  kinds: offered(ALL_KINDS, s.kinds),
+  minConfidence: s.min_confidence,
+  symbols: offered(ALL_SYMBOLS, s.symbols),
+  hideLangs: s.hide_langs,
+  disputed: s.disputed,
+  tests: offered(ALL_TESTS, s.tests),
+});
 
 export function ExplorerScreen() {
   const { symbol, tab, zoom: askedZoom, view: askedView } = route.useSearch();
@@ -145,6 +175,13 @@ export function ExplorerScreen() {
   useEffect(() => {
     if (focusBar > 0) document.querySelector<HTMLElement>(".cx-filterbar button")?.focus();
   }, [focusBar]);
+  // A saved view (VIEW-09) sets the zoom, the layout and the filters; its link opened the symbol.
+  useOpenedView("explorer", (s) => {
+    setZoom(s.zoom);
+    setMode(s.mode);
+    setFilters(filtersOf(s));
+    if (isNarrowed(filtersOf(s))) setFiltersOpen(true);
+  });
   const symbolPath = symbol ? pathOf(symbol) : undefined;
   const side = useFilesSide(ws, { filters: applied, selected: symbol, onSymbol: select, keepPlace: true });
   const filterBar = symbol ? filtersOpen : isNarrowed(filters);
@@ -172,6 +209,11 @@ export function ExplorerScreen() {
     >
       {ws ? (
         <>
+          {!symbol && (
+            <div className="cx-explorer-toolbar">
+              <SavedViews ws={ws} />
+            </div>
+          )}
           {!symbol && <SymbolSearch ws={ws} langs={langs} selected={symbol} onSelect={select} />}
           {!symbol && filterBar && <FocusFilters value={filters} langs={langCounts} onChange={setFilters} />}
           {status.isError && testsNarrowed(filters) && (
@@ -196,7 +238,9 @@ export function ExplorerScreen() {
                 onFilters={setFiltersOpen}
                 narrowed={narrowedCount(filters)}
                 disputed={"include_disputed" in disputedParam(filters)}
-              />
+              >
+                <SavedViews ws={ws} shown={{ screen: "explorer", state: stateOf(symbol, zoom, mode, filters) }} />
+              </ExplorerToolbar>
               {filterBar && <FocusFilters value={filters} langs={langCounts} onChange={setFilters} />}
               {legend && <EdgeLegend />}
               <div className={mode === "split" ? "cx-graph-code" : undefined}>

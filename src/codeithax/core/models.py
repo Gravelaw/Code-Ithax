@@ -82,6 +82,7 @@ class Definition:
     docstring: str | None = None
     body_hash: bytes | None = None
     is_test: bool = False
+    getter: bool = False  # Python: a property, which runs where it is read (ADR-87)
     overload: str | None = None  # C++: a hash of the parameter types (core.ids.overload_tag)
     # C++ functions: the arguments it needs by the defaults this declaration shows, and the most it
     # takes (None when variadic). None for anything else.

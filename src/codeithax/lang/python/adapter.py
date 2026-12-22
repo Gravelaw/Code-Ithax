@@ -274,6 +274,16 @@ def _is_target(node: Node) -> bool:
     )
 
 
+_GETTERS = frozenset({"property", "cached_property", "abstractproperty"})
+
+
+def _decorators(node: Node) -> set[str]:
+    """The last names of a decorated definition's decorators written without a call: ``cached_property`` for
+    ``@functools.cached_property``."""
+    found = [c.named_children[0] for c in node.children if c.type == "decorator" and c.named_children]
+    return {_text(n).rsplit(".", 1)[-1] for n in found}
+
+
 def _is_argument(node: Node) -> bool:
     """Whether an expression is an argument of a call, positional or by keyword."""
     p = node.parent
@@ -392,6 +402,7 @@ class _Extractor:
                 docstring=_docstring(body),
                 body_hash=_body_hash(node),
                 is_test=is_test,
+                getter=bool(_GETTERS & _decorators(outer)),
             )
         )
         if parent_q is None:

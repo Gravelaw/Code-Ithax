@@ -164,7 +164,8 @@ export function CallCards({
   const { calls_in: inN, calls_out: outN } = s.unfollowed ?? { calls_in: 0, calls_out: 0 }; // an older server has none
   const callers = cardsOf(s.callers, ["calls"], filters);
   const callees = cardsOf(s.callees, ["calls"], filters);
-  // A function read by name is handed on, to be called later: no caller, but why it runs (ADR-87).
+  // A function read by name is handed on, to be called later: no caller, but why it runs (ADR-87). A property
+  // runs right where it is read.
   const runs = s.kind === "function" || s.kind === "method";
   const handed = runs ? cardsOf(s.callers, ["reads"], filters, true) : [];
   const reads = cardsOf(s.callees, ["reads", "writes"], filters, true);
@@ -190,7 +191,9 @@ export function CallCards({
             </span>
             {s.signature && <span className="cx-mono cx-callcard-call">{s.signature}</span>}
           </div>
-          {handed.length > 0 && <CardList label="Handed on by" edges={handed} empty="" onSelect={onSelect} />}
+          {handed.length > 0 && (
+            <CardList label={s.getter ? "Read by" : "Handed on by"} edges={handed} empty="" onSelect={onSelect} />
+          )}
           <CardList label="Reads" edges={reads} empty="It reads no constant or variable." onSelect={onSelect} />
           <CardList
             label="Covered by"
