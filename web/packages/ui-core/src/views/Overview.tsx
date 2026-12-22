@@ -557,8 +557,8 @@ export function OverviewScreen() {
           shown={{
             screen: "overview",
             state: {
-              prefix,
               // A cluster's id means nothing on another machine: the view opens the clusters it was in.
+              prefix: cluster ? cluster.from : prefix,
               level: cluster ? "cluster" : level,
               direct,
               min_confidence: minConfidence,

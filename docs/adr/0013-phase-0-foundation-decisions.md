@@ -3298,7 +3298,9 @@ helper in `benchmarks/` with any other name. Ruled out: reading `asv.conf.json` 
   the Overview the folder, level, confidence, table or graph, and the hidden boxes. Symbols are text IDs
   and folders are paths in the project, so a view opens on another machine. The ID comes from the name
   (ASCII letters and digits, with a short hash where others were left out). `GET`, `POST` and
-  `DELETE /ws/{ws}/views` read and write them; a taken name is a 409 unless `replace` is set.
+  `DELETE /ws/{ws}/views` read and write them; a taken name (compared without case) is a 409 unless
+  `replace` is set, which writes that view's own file. No other file is written over: a name whose file is
+  taken by another view, a link or anything else gets one with a hash. At most 500 files are listed.
 - Safety: a cloned repository chooses these files, so they are data only. A link at `.codeithax`,
   `views` or a file is never followed (`services/repo_files.py`, now shared with the notes); each field is
   checked for its type, its allowed values and its length, on reading as on writing; a file that is not a

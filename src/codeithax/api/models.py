@@ -643,7 +643,7 @@ class ViewOut(BaseModel):
 
 class ViewsOut(BaseModel):
     items: list[ViewOut]
-    skipped: int  # files in the folder that are not a view this version reads
+    skipped: int  # files in the folder that are not shown: no view this version reads, or past the 500 it lists
 
 
 class SymbolBlockOut(BaseModel):

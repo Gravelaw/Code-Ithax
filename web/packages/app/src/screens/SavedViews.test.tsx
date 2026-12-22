@@ -34,12 +34,17 @@ function setup(at: string, views: Saved[] = [], skipped = 0) {
       views.splice(i >= 0 ? i : views.length, i >= 0 ? 1 : 0, view);
       return json(201, view);
     }
+    if (p === "views/stuck") return json(400, { status: 400, detail: "the file is locked" });
     if (p.startsWith("views/")) {
       views.splice(
         views.findIndex((v) => `views/${v.id}` === p),
         1,
       );
       return json(204);
+    }
+    if (p === "graph/modules" && url.searchParams.get("level") === "cluster") {
+      const c = { id: "cluster:c1", name: "shapes", folder: "", files: 2, symbols: 4, external_in: 0, external_out: 0 };
+      return json(200, { path_prefix: "", level: "cluster", nodes: [c], edges: [], truncated: false });
     }
     if (p === "graph/modules") {
       const file = url.searchParams.get("level") === "file";
@@ -163,5 +168,34 @@ describe("Saved views (VIEW-09)", () => {
     await user.click(within(panel).getByRole("button", { name: /^Delete App for everyone/ }));
     await waitFor(() => expect(within(panel).queryByRole("button", { name: "App Overview" })).toBeNull());
     expect(views).toEqual([]);
+  });
+
+  it("tells of the last change only, so a save after a failed delete says Saved, and a delete clears it", async () => {
+    const user = userEvent.setup();
+    setup("/overview", [{ id: "stuck", name: "App", screen: "overview", state: OVERVIEW }]);
+    const panel = await openPanel(user);
+    await user.click(await within(panel).findByRole("button", { name: "Delete App" }));
+    await user.click(within(panel).getByRole("button", { name: /^Delete App for everyone/ }));
+    expect(await within(panel).findByText(/Could not delete the view/)).toBeTruthy();
+    await user.type(within(panel).getByRole("textbox", { name: "Name" }), "New");
+    await user.click(within(panel).getByRole("button", { name: "Save this view" }));
+    expect(await within(panel).findByText("Saved “New”.")).toBeTruthy();
+    expect(within(panel).queryByText(/Could not delete/)).toBeNull();
+    await user.click(await within(panel).findByRole("button", { name: "Delete New" }));
+    await user.click(within(panel).getByRole("button", { name: /^Delete New for everyone/ }));
+    await waitFor(() => expect(within(panel).queryByRole("button", { name: "New Overview" })).toBeNull());
+    expect(within(panel).queryByText(/Saved “New”/)).toBeNull();
+  });
+
+  it("saves an opened cluster as the clusters of the folder it was opened from", async () => {
+    const user = userEvent.setup();
+    const state = { ...OVERVIEW, level: "cluster", direct: false, hidden: [] };
+    const { views } = setup("/overview", [{ id: "o", name: "App", screen: "overview", state }]);
+    const panel = await openPanel(user);
+    await user.click(await within(panel).findByRole("button", { name: "App Overview" }));
+    await user.dblClick(await screen.findByRole("button", { name: /^shapes/ }));
+    await user.type(within(panel).getByRole("textbox", { name: "Name" }), "Copy");
+    await user.click(within(panel).getByRole("button", { name: "Save this view" }));
+    await waitFor(() => expect(views[1]?.state).toMatchObject({ prefix: "app", level: "cluster" }));
   });
 });

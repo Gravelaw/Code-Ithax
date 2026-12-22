@@ -107,7 +107,11 @@ export function SavedViews({ ws, shown }: { ws: string; shown?: Shown }) {
                     className="cx-button"
                     aria-label={asked === v.id ? `Delete ${v.name} for everyone who pulls` : `Delete ${v.name}`}
                     isDisabled={remove.isPending}
-                    onPress={() => (asked === v.id ? remove.mutate(v.id) : setAsked(v.id))}
+                    onPress={() => {
+                      if (asked !== v.id) return setAsked(v.id);
+                      save.reset();
+                      remove.mutate(v.id);
+                    }}
                   >
                     {asked === v.id ? "Delete it?" : "Delete"}
                   </Button>
@@ -119,7 +123,7 @@ export function SavedViews({ ws, shown }: { ws: string; shown?: Shown }) {
           {(views.data?.skipped ?? 0) > 0 && (
             <p className="cx-faint">
               {views.data?.skipped === 1 ? "1 file is" : `${views.data?.skipped} files are`} not shown: not a view this
-              version can read.
+              version can read, or past the 500 files it lists.
             </p>
           )}
           {shown ? (
@@ -127,7 +131,9 @@ export function SavedViews({ ws, shown }: { ws: string; shown?: Shown }) {
               className="cx-saved-form"
               onSubmit={(e) => {
                 e.preventDefault();
-                if (wanted) save.mutate({ name: wanted, shown, replace: taken });
+                if (!wanted) return;
+                remove.reset(); // the status line tells of the last change only
+                save.mutate({ name: wanted, shown, replace: taken });
               }}
             >
               <label>

@@ -95,13 +95,53 @@ def test_broken_and_later_files_are_skipped_and_kept(proj: tuple[Services, str, 
     (folder / "deep.json").write_text("[" * 100_000)
     (folder / "later.json").write_text(json.dumps(good | {"format_version": 2}))
     (folder / "Not An Id.json").write_text(json.dumps(good))
+    (folder / "half.json").write_text(json.dumps(good | {"name": "\ud800"}))  # half a character: no UTF-8
+    (folder / "half-path.json").write_text(json.dumps(good | {"state": EXPLORER | {"hide_langs": ["\udfff"]}}))
     (folder / "huge.json").write_text(json.dumps(good | {"more": "x" * views.MAX_FILE}))
     got = services.list_views(wid)
-    assert [v["id"] for v in got["items"]] == ["good"] and got["skipped"] == 5
-    assert len(list(folder.iterdir())) == 6
+    assert [v["id"] for v in got["items"]] == ["good"] and got["skipped"] == 7
+    json.dumps(got, ensure_ascii=False).encode()  # what the route sends
+    assert len(list(folder.iterdir())) == 8
     _refused("bad_request", services.save_view, wid, "Good", "overview", EXPLORER, replace=True)  # the other's state
     _refused("bad_request", services.save_view, wid, " ", "explorer", EXPLORER)
     _refused("bad_request", services.save_view, wid, "x" * 81, "explorer", EXPLORER)
+    _refused("bad_request", services.save_view, wid, "\ud800", "explorer", EXPLORER)
+
+
+def test_replace_writes_the_file_of_the_view_with_that_name_and_no_other(proj: tuple[Services, str, Path]) -> None:
+    services, wid, root = proj
+    folder = root / ".codeithax/views"
+    names = lambda: {v["id"]: v["name"] for v in services.list_views(wid)["items"]}  # noqa: E731
+    size = services.save_view(wid, "Größe", "explorer", EXPLORER)["id"]
+    services.save_view(wid, "größe", "explorer", EXPLORER, replace=True)
+    assert names() == {size: "größe"}
+    # A pulled file whose name is not the one this version would give it, beside another view that has that one.
+    (folder / f"{size}.json").rename(folder / "from-git.json")
+    (folder / "from-git.json").write_text((folder / "from-git.json").read_text().replace("größe", "Foo!"))
+    services.save_view(wid, "Foo", "explorer", EXPLORER)
+    _refused("conflict", services.save_view, wid, "foo!", "overview", OVERVIEW)
+    services.save_view(wid, "foo!", "overview", OVERVIEW, replace=True)
+    assert names() == {"foo": "Foo", "from-git": "foo!"}
+    # Two names that give one ID, and a file that is not a view: each name gets a file of its own.
+    (folder / "bar.json").write_text("mine")
+    ids = [services.save_view(wid, n, "explorer", EXPLORER)["id"] for n in ("Foo?", "Bar")]
+    assert len({*ids, "foo", "bar"}) == 4 and (folder / "bar.json").read_text() == "mine"
+    (folder / f"{ids[1]}.json").write_text("mine too")
+    _refused("conflict", services.save_view, wid, "Bar", "explorer", EXPLORER, replace=True)
+
+
+def test_files_past_the_limit_are_counted_and_no_more_are_saved(
+    proj: tuple[Services, str, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    services, wid, _ = proj
+    for name in ("a", "b"):
+        services.save_view(wid, name, "explorer", EXPLORER)
+    monkeypatch.setattr(views, "MAX_VIEWS", 2)
+    _refused("bad_request", services.save_view, wid, "c", "explorer", EXPLORER)
+    services.save_view(wid, "b", "overview", OVERVIEW, replace=True)
+    monkeypatch.setattr(views, "MAX_VIEWS", 1)
+    got = services.list_views(wid)
+    assert [v["id"] for v in got["items"]] == ["a"] and got["skipped"] == 1
 
 
 @pytest.mark.skipif(os.name == "nt", reason="links need a privilege on Windows")
@@ -113,8 +153,9 @@ def test_links_in_the_project_are_never_followed(proj: tuple[Services, str, Path
     (outside / "secret.json").write_text((folder / "good.json").read_text())
     (folder / "linked.json").symlink_to(outside / "secret.json")
     assert services.list_views(wid)["skipped"] == 1
-    _refused("conflict", services.save_view, wid, "linked", "overview", OVERVIEW)
-    services.save_view(wid, "linked", "overview", OVERVIEW, replace=True)  # replaces the link, not its target
+    for replace in (False, True):  # never written through, nor over: the view gets another file
+        assert services.save_view(wid, "linked", "overview", OVERVIEW, replace)["id"] != "linked"
+    assert (folder / "linked.json").is_symlink()
     assert json.loads((outside / "secret.json").read_text())["screen"] == "explorer"
     for f in folder.iterdir():
         f.unlink()
@@ -141,7 +182,7 @@ def test_ids_are_plain_file_names_and_never_paths(proj: tuple[Services, str, Pat
 
 
 def test_the_routes_save_list_and_delete_and_publish_changes(proj: tuple[Services, str, Path]) -> None:
-    services, wid, _ = proj
+    services, wid, root = proj
     token, port = "t" * 40, 47124
     url, seq = f"/api/v1/ws/{wid}/views", services.bus.seq
     with TestClient(create_app(services, token, port), base_url=f"http://127.0.0.1:{port}") as c:
@@ -154,6 +195,10 @@ def test_the_routes_save_list_and_delete_and_publish_changes(proj: tuple[Service
         assert c.post(url, json=body | {"replace": True}).status_code == 201
         assert c.post(url, json=body | {"name": "Other", "state": EXPLORER}).status_code == 400
         assert c.get(url).json() == {"items": [{"id": "mine", **body}], "skipped": 0}
+        # One file with half a character must not take the whole list down.
+        bad = {"format_version": 1, **body, "name": "\ud800"}
+        (root / ".codeithax/views/half.json").write_text(json.dumps(bad))
+        assert c.get(url).json() == {"items": [{"id": "mine", **body}], "skipped": 1}
         assert c.delete(f"{url}/mine").status_code == 204
         assert c.delete(f"{url}/mine").status_code == 404
     assert [e.data for e in services.bus.since(seq) or [] if e.type == "view.changed"] == [{"view": "mine"}] * 3
