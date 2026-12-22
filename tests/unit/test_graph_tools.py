@@ -8,11 +8,14 @@ from pathlib import Path
 
 import httpx
 import pytest
+from fastapi.testclient import TestClient
 
+from codeithax.api.app import create_app
 from codeithax.core.errors import CodeIthaxError
 from codeithax.index.indexer import index_workspace
 from codeithax.mcp.server import RemoteBackend
 from codeithax.services.core import Services
+from codeithax.store.repo import TestRow as Row
 
 FILES = {
     "app/__init__.py": "",
@@ -210,9 +213,28 @@ def test_an_overlay_marks_nodes_over_the_whole_project(graph: tuple[Services, st
     }
     # No test was looked for yet: every function is without one.
     assert marks(services.module_graph(wid, path_prefix="lib", overlay="untested")) == {"lib": (3, 3)}
+    # A discovered test of save() takes it and write_rows, which it calls, off the list; lonely stays, as
+    # Tests' gaps say (TEST-07).
+    row = Row(
+        "pytest:test_store.py::test_save", "py:test_store.py:test_save", "test_save", "test_store.py", 4, {}, "runnable"
+    )
+    ws.store.replace_tests("pytest", "", [row])
+    ws.store.relink_tests()
+    untested = marks(services.module_graph(wid, path_prefix="lib", level="file", overlay="untested"))
+    assert untested == {"lib/back.py": (1, 1), "lib/store.py": (0, 2)}
+    assert [i["qualname"] for i in services.coverage_gaps(wid, "lib")["items"]] == ["lonely"]
     # Clusters roll up the files in them.
     by_cluster = services.module_graph(wid, level="cluster", overlay="unused")
     assert sum(m["marked"] for m in by_cluster["overlay"]["marks"]) == 2
     for wrong in ("", "cycle"):
         with pytest.raises(CodeIthaxError):
             services.module_graph(wid, overlay=wrong)
+    # The route passes the overlay on, and refuses one it does not know.
+    token, port, url = "t" * 40, 47126, f"/api/v1/ws/{wid}/graph/modules"
+    with TestClient(create_app(services, token, port), base_url=f"http://127.0.0.1:{port}") as c:
+        c.headers["Authorization"] = f"Bearer {token}"
+        assert c.get(url).json()["overlay"] is None
+        for kind in ("cycles", "unused", "untested"):
+            sent = c.get(url, params={"overlay": kind}).json()["overlay"]
+            assert sent["kind"] == kind and sent == services.module_graph(wid, overlay=kind)["overlay"]
+        assert c.get(url, params={"overlay": "galaxy"}).status_code == 400

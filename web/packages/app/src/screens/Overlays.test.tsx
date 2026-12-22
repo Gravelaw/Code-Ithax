@@ -1,4 +1,5 @@
 import { createApiClient } from "@codeithax/api-client";
+import { overlaySummary } from "@codeithax/ui-core/views/overview/Overlay.tsx";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory } from "@tanstack/react-router";
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
@@ -109,6 +110,37 @@ describe("Overlays on the Overview (VIEW-07)", () => {
     await pick(user, "Nothing");
     expect(await box(/^a\.py 2 files · 9 symbols/)).toBeTruthy();
     expect(screen.queryByRole("region", { name: "Import cycles" })).toBeNull();
+  });
+
+  it("keeps a cycle's lines clear while another box is picked, and lists only cycles of the boxes shown", async () => {
+    const user = userEvent.setup();
+    setup();
+    await pick(user, "Import cycles");
+    const line = (title: RegExp) =>
+      [...document.querySelectorAll(".cx-mod-edge")].find((l) =>
+        title.test(l.querySelector("title")?.textContent ?? ""),
+      );
+    await user.click(await box(/^\. 0 of 2/));
+    expect(line(/^app uses lib/)?.classList.contains("cx-mod-edge-faint")).toBe(false);
+    await user.click(await box(/^lib 1 of 6/));
+    expect(line(/^\. uses app/)?.classList.contains("cx-mod-edge-faint")).toBe(true);
+    // The server's answer for app still holds the cycle inside lib, which no box here is part of.
+    await user.dblClick(await box(/^app 2 of 3/));
+    await box(/^a\.py in an import cycle/);
+    const panel = screen.getByRole("region", { name: "Import cycles" });
+    await waitFor(() => expect(within(panel).getAllByRole("region")).toHaveLength(1));
+    await user.click(screen.getByRole("button", { name: "Hide a.py" }));
+    expect(within(panel).queryAllByRole("region")).toHaveLength(0);
+    expect(screen.getByText("No file here is in an import cycle.")).toBeTruthy();
+  });
+
+  it("claims no more than it knows when nothing is marked", () => {
+    const data = (kind: "unused" | "untested" | "cycles", total: number) =>
+      overlaySummary({ kind, marks: total ? [{ id: "a", marked: 0, total }] : [], links: [], cycles: [] }, 3);
+    expect(data("unused", 4)).toBe("No function here looks unused.");
+    expect(data("untested", 4)).toBe("Every function here has a linked test.");
+    expect([data("unused", 0), data("untested", 0)]).toEqual(["No functions here.", "No functions here."]);
+    expect(data("cycles", 0)).toBe("No files here.");
   });
 
   it("marks unused functions, and lists those of the file picked", async () => {

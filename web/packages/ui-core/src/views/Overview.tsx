@@ -11,7 +11,15 @@ import { ClusterPanel } from "./overview/ClusterPanel.tsx";
 import { isHidden, useHidden } from "./overview/hidden.ts";
 import { fitLabel } from "./overview/label.ts";
 import { BOX, layout, type Placed } from "./overview/layout.ts";
-import { markStep, markText, OVERLAYS, type OverlayKind, OverlayPanel, overlaySummary } from "./overview/Overlay.tsx";
+import {
+  boxOf,
+  markStep,
+  markText,
+  OVERLAYS,
+  type OverlayKind,
+  OverlayPanel,
+  overlaySummary,
+} from "./overview/Overlay.tsx";
 import { StartHere, useStartHere } from "./overview/StartHere.tsx";
 import { fitZoom, MAX_ZOOM, MIN_ZOOM, stepZoom } from "./overview/zoom.ts";
 import "./overview/overview.css";
@@ -245,14 +253,20 @@ export function OverviewScreen() {
     if (!data || data.kind !== overlay) return undefined;
     const ids = new Set(shown?.map((n) => n.id));
     const marks = data.marks.filter((m) => ids.has(m.id));
+    // The answer can hold more than is shown: an opened folder's subfolders, and hidden boxes. A cluster's
+    // box does not say which files it holds, so there every cycle stays.
+    const cycles =
+      level === "cluster" ? data.cycles : data.cycles.filter((files) => files.some((f) => ids.has(boxOf(f, level))));
     return {
-      data: { ...data, marks },
+      data: { ...data, marks, cycles },
       marks: new Map(marks.map((m) => [m.id, m])),
       links: new Set(data.links.map((l) => `${l.src}>${l.dst}`)),
     };
-  }, [graph.data, shown, overlay]);
+  }, [graph.data, shown, overlay, level]);
   const hiddenHere = (graph.data?.nodes.length ?? 0) - (shown?.length ?? 0);
   const drawn = useMemo(() => (graph.data && shown ? layout(shown, graph.data.edges) : undefined), [graph.data, shown]);
+  // Lines that are part of a cycle are never drawn faint.
+  const inCycle = drawn?.links.filter((l) => over?.links.has(`${l.src}>${l.dst}`)).length ?? 0;
   // Open notes and bookmarks in each folder and file box (NOTE-05, ADPT-08); a cluster box has none. A
   // folder box holds only the files right in its folder, "." those in the project root, as the server
   // groups them, so a box counts what is on its own files' symbols.
@@ -261,18 +275,17 @@ export function OverviewScreen() {
   const bookmarkItems = bookmarks.data?.items;
   // Kept between renders, so a hover hands each memoised box the same mark objects as before.
   const { notesByBox, bookmarkCounts } = useMemo(() => {
-    const boxOf = (path: string) =>
-      level === "file" ? path : path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : ".";
+    const box = (path: string) => boxOf(path, level);
     const notes = new Map<string, Mark>();
     for (const [symbol, m] of noteMarks.symbols) {
       const path = pathOf(symbol);
       if (path === undefined) continue;
-      const was = notes.get(boxOf(path)) ?? { open: 0, review: 0 };
-      notes.set(boxOf(path), { open: was.open + m.open, review: was.review + m.review });
+      const was = notes.get(box(path)) ?? { open: 0, review: 0 };
+      notes.set(box(path), { open: was.open + m.open, review: was.review + m.review });
     }
     return {
       notesByBox: notes,
-      bookmarkCounts: countBookmarks(Array.isArray(bookmarkItems) ? bookmarkItems : [], boxOf),
+      bookmarkCounts: countBookmarks(Array.isArray(bookmarkItems) ? bookmarkItems : [], box),
     };
   }, [level, noteMarks, bookmarkItems]);
   const notesIn = (id: string) => (level === "cluster" ? undefined : notesByBox.get(id));
@@ -682,8 +695,8 @@ export function OverviewScreen() {
       {drawn && drawn.links.length > BUSY && !asTable && (
         <p className="cx-faint cx-one-line">
           {focus === undefined
-            ? `${drawn.links.length} dependencies are drawn faint: point at a box to see its own, open a folder, or choose Show as table.`
-            : `Showing what ${label(focus)} uses and what uses it; the other dependencies are faint.`}
+            ? `${drawn.links.length - inCycle} dependencies are drawn faint: point at a box to see its own, open a folder, or choose Show as table.`
+            : `Showing what ${label(focus)} uses and what uses it; the other dependencies are faint${inCycle > 0 ? ", except those in a cycle" : ""}.`}
         </p>
       )}
       {hasCanvas && (
@@ -770,7 +783,7 @@ export function OverviewScreen() {
                         a={a}
                         b={b}
                         hot={hot}
-                        faint={focus !== undefined ? !hot : drawn.links.length > BUSY && !cycle}
+                        faint={!cycle && (focus !== undefined ? !hot : drawn.links.length > BUSY)}
                         cycle={cycle}
                         title={`${label(l.src)} uses ${label(l.dst)}: ${l.count} (${l.kinds.join(", ")})${cycle ? ", part of an import cycle" : ""}`}
                       />

@@ -18,6 +18,10 @@ export const OVERLAYS: readonly (readonly [OverlayKind, string])[] = [
 ];
 const LISTED = 100;
 
+/** The folder or file box a file is in; "." holds the project root's own files. */
+export const boxOf = (path: string, level: Level) =>
+  level === "file" ? path : path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : ".";
+
 /** What a box says for its mark: "3 of 12 unused", "in an import cycle". */
 export function markText(kind: OverlayKind, mark: Mark | undefined, level: Level): string {
   if (!mark) return kind === "cycles" ? "no files" : "no functions";
@@ -37,13 +41,14 @@ export function markStep(mark: Mark | undefined): 0 | 1 | 2 | 3 {
 export function overlaySummary(data: OverlayData, testsFound: number | undefined): string {
   const marked = data.marks.reduce((n, m) => n + m.marked, 0);
   const total = data.marks.reduce((n, m) => n + m.total, 0);
+  if (total === 0) return `No ${data.kind === "cycles" ? "files" : "functions"} here.`;
   if (data.kind === "cycles")
     return marked === 0
       ? "No file here is in an import cycle."
       : `${marked} of ${total} files here are in an import cycle: they import each other, directly or through others.`;
   if (data.kind === "unused")
     return marked === 0
-      ? "Every function here is used somewhere in the project."
+      ? "No function here looks unused."
       : `${marked} of ${total} functions here look unused: nothing in the project is seen using them. Check before you delete one.`;
   if (testsFound === 0) return "No tests found in this project yet. Find tests on the Tests screen first.";
   return marked === 0
@@ -80,10 +85,9 @@ export function OverlayPanel(props: {
         )}
       </section>
     );
-  const folder = (path: string) => (path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : ".");
   const picked = level === "cluster" ? undefined : selected;
   const cycles = (data?.cycles ?? []).filter(
-    (files) => picked === undefined || files.some((f) => (level === "file" ? f : folder(f)) === picked),
+    (files) => picked === undefined || files.some((f) => boxOf(f, level) === picked),
   );
   return (
     <section className="cx-overlay-panel" aria-labelledby="cx-overlay-title">
