@@ -1803,11 +1803,14 @@ class Store:
         )
         return [self._symbol(r) for r in rows]
 
-    def match_word(self, forms: Sequence[str], prefix: bool, limit: int) -> list[tuple[SymbolRow, float, bool]]:
+    def match_word(
+        self, forms: Sequence[str], prefix: bool, limit: int, side_first: bool = False
+    ) -> list[tuple[SymbolRow, float, bool]]:
         """Symbols with one of these words (or, with ``prefix``, a word starting with one) in their name,
         signature or docstring, best first, as
         (symbol, text rank, side): the rank is higher for a better match and for a rarer word, and ``side``
-        marks tests, generated files and type stubs, which a question about the code rarely means (ADR-82)."""
+        marks tests, generated files and type stubs, which a question about the code rarely means (ADR-82):
+        they come after every other match, or before with ``side_first``."""
         forms = [w for w in forms if w and all(ch.isalnum() or ch == "_" for ch in w)]
         if not forms:
             return []
@@ -1818,7 +1821,7 @@ class Store:
             )
             + " JOIN idx.symbols_fts fts ON fts.rowid=sy.sid WHERE symbols_fts MATCH ? AND NOT "
             + _FOLDED_OVERLOAD
-            + " ORDER BY side, rank LIMIT ?",
+            + f" ORDER BY side{' DESC' * side_first}, rank LIMIT ?",
             (" OR ".join(f'"{w}"' + "*" * prefix for w in forms), limit),
         )
         return [(self._symbol(r), -float(r["rank"]), bool(r["side"]) or bool(r["is_test"])) for r in rows]

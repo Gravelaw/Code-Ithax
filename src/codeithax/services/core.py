@@ -1552,7 +1552,7 @@ class Services:
 
         def changed(path: str) -> bool:
             row = ws.store.file_row(path)
-            return row is None or self._status_of(ws.root, row) == "stale"
+            return row is None or self._status_of(ws.root, row) != "fresh"  # also one that failed or was skipped
 
         with ws.store.snapshot():
             return explore.explore(ws.store, read, changed, question, budget, ids["expand"], ids["known"])

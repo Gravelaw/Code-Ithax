@@ -3263,8 +3263,8 @@ helper in `benchmarks/` with any other name. Ruled out: reading `asv.conf.json` 
      the budget (2,000 tokens by default, 300 to 20,000). Then, best first, each gets its whole source, or
      the lines that carry the question's words or use another step, until the budget is used. No one symbol
      takes over two fifths of it, unless it was asked for with `expand`; one of those that does not fit is
-     sent from its first line, with the line where it was cut. No line is sent twice: a method of a class
-     sent whole says which step holds it.
+     sent from its first line, with the line where it was cut. No line is sent twice: a method whose
+     lines another step has says which step that is.
   An answer is one text for agents, with the part of the ID that a file's symbols share written once and
   links by step number, and the same steps as data for the app. A symbol ID is the way back to what was cut (`expand`), so nothing
   is cached; `known` names symbols whose code the reader already has. Code of a file that changed since it

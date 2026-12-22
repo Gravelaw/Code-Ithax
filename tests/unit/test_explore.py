@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -103,7 +104,8 @@ def test_words_of_a_question() -> None:
         assert _is(word, forms(stem(word))), word
     # And its forms find each other.
     for same in ("save saves saved saving saver", "move moved moving", "hide hiding", "type types typing typed",
-                 "add adds added adding", "fix fixes fixed fixing", "log logs logged logging logger"):  # fmt: skip
+                 "add adds added adding", "fix fixes fixed fixing", "log logs logged logging logger",
+                 "copy copies copied copying", "try tries tried trying"):  # fmt: skip
         for word in same.split():
             assert all(_is(w, forms(stem(word))) for w in same.split()), word
 
@@ -254,6 +256,47 @@ def test_no_line_is_sent_twice(tmp_path: Path, services: Services) -> None:
         assert out["text"].count("return 11") == 1 and f"(in step {steps[cart]['step']})" in out["text"]
 
 
+def sent_lines(out: dict[str, Any]) -> list[str]:
+    """Every source line in the answer's code, without line numbers."""
+    code = [line for s in out["steps"] if s["code"] for line in s["code"].splitlines()]
+    return [re.sub(r"^\\d+: ", "", line).strip() for line in code if line.strip() and not line.startswith("[")]
+
+
+def test_no_line_is_sent_twice_when_the_class_is_cut(tmp_path: Path, services: Services) -> None:
+    methods = "".join(
+        f"    def cart_part_{n}(self):\n        cart_x_{n} = {n}\n        return {n}\n\n" for n in range(60)
+    )
+    wid = project(services, tmp_path / "p", {"a.py": f"class Cart:\n{methods}"})
+    cart, first = "py:a.py:Cart", "py:a.py:Cart.cart_part_0"
+    by_question = services.explore(wid, "cart")
+    asked = services.explore(wid, budget=1000, expand=[cart, first])
+    asked_last = services.explore(wid, "cart", 1000, expand=[cart])
+    details = [{s["id"]: s["detail"] for s in out["steps"]}[cart] for out in (by_question, asked, asked_last)]
+    assert details[1:] == ["start", "start"] and "whole" in {s["detail"] for s in by_question["steps"]}
+    for out in (by_question, asked, asked_last):
+        lines = sent_lines(out)
+        assert lines and len(lines) == len(set(lines)) and out["tokens"] <= out["budget"]
+    text = next(s for s in asked["steps"] if s["id"] == cart)["code"].splitlines()
+    assert text[0] == "class Cart:" and text[1].startswith("[from L2: in step ")
+
+
+def test_the_methods_of_a_known_class_are_known(tmp_path: Path, services: Services) -> None:
+    code = "class Cart:\n    def cart_total(self):\n        return 11\n\n\ndef cart_new():\n    return Cart()\n"
+    wid = project(services, tmp_path / "p", {"a.py": code})
+    steps = {s["name"]: s for s in services.explore(wid, "cart", known=["py:a.py:Cart"])["steps"]}
+    assert steps["cart_total"]["known"] and not steps["cart_total"]["code"] and steps["cart_new"]["code"]
+
+
+def test_a_test_is_found_among_many_matches_in_the_code(tmp_path: Path, services: Services) -> None:
+    files = {
+        "app.py": "".join(f"def order_{n}(): ...\n" for n in range(400)),
+        "tests/test_a.py": "".join(f"def test_a{n}(): ...\n" for n in range(40))
+        + "def test_the_order_is_right(): ...\n",
+    }
+    wid = project(services, tmp_path / "p", files)
+    assert services.explore(wid, "which tests cover order?")["steps"][0]["name"] == "test_the_order_is_right"
+
+
 def test_a_stub_comes_after_the_code(tmp_path: Path, services: Services) -> None:
     files = {
         "lib/parcel.pyi": "def alpha() -> int: ...\ndef beta() -> int: ...\n",
@@ -296,6 +339,12 @@ def test_a_file_changed_since_it_was_indexed_is_marked(services: Services, shop:
     steps = {s["id"]: s for s in out["steps"]}
     assert steps[ORDER]["stale"] and steps[PRICE]["code"]
     assert "## py:shop/orders.py: (changed since indexed" in out["text"]
+    # Too large to index now: the facts are those of the last pass, and the lines are not.
+    file.write_text("def intruder(): ...\n" * 200_000 + SHOP["shop/orders.py"])
+    services.jobs.wait(services.start_index(shop)["job_id"], timeout=120)
+    assert services.workspaces.get(shop).store.file_row("shop/orders.py").state == "skipped"  # type: ignore[union-attr]
+    out = services.explore(shop, "place order")
+    assert next(s for s in out["steps"] if s["id"] == ORDER)["stale"] and "intruder" not in out["text"]
 
 
 def test_what_it_cannot_answer(services: Services, shop: str) -> None:

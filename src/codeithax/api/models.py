@@ -750,12 +750,13 @@ class ExploreStepOut(BaseModel):
     doc: str  # its docstring's first sentence, '' when it has none
     matched: list[str]  # the question's words its own name, signature or docstring has
     via: str | None  # the match whose call or subclassing led here, when one did
-    known: bool  # named in `known`: its code is not sent again
+    known: bool  # named in `known`, or inside one that is: its code is not sent again
     stale: bool  # the file changed since it was indexed, so lines may be off
     # how much of its code `code` holds; "start" is the first lines of one named in `expand` that did not fit
     detail: Literal["whole", "start", "excerpt", "line"]
     code: str | None  # an excerpt's lines start with their line number
-    inside: int | None  # the step whose whole code already holds this one's lines
+    inside: int | None  # the step whose code already has this one's lines
+    cut: int | None  # with detail "start", the first line that was not sent
 
 
 class ExploreLinkOut(BaseModel):

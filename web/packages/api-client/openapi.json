@@ -2098,6 +2098,16 @@
               }
             ]
           },
+          "cut": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "detail": {
             "enum": [
               "whole",
@@ -2191,7 +2201,8 @@
           "stale",
           "detail",
           "code",
-          "inside"
+          "inside",
+          "cut"
         ],
         "type": "object"
       },

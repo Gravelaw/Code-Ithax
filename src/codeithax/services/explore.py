@@ -74,6 +74,8 @@ def stem(word: str) -> str:
     "resolv", logs gives "log", saving gives "save". ``forms`` finds the rest."""
     if len(word) == 5 and word.endswith("xes"):  # boxes, fixes
         return word[:3]
+    if len(word) in (5, 6) and word.endswith(("ied", "ies")):  # tried, copies
+        return word[:-3] + "y"
     for end in _ENDINGS:
         if word.endswith(end) and len(word) - len(end) >= 4 and not (end == "s" and word[-2] == "s"):
             word = word[: -len(end)]
@@ -86,7 +88,7 @@ def stem(word: str) -> str:
             continue
         if _drops_e(base):
             return base + "e"
-        if end in ("ing", "ings", "ed") and base[-1] not in "aeiou" and set(base) & set("aeiou"):
+        if end in ("ing", "ings", "ed") and base[-1] not in "aeiou" and set(base) & set("aeiouy"):
             return base  # adding, fixed
     return word[:-1] if len(word) == 4 and word.endswith("s") and word[-2] not in "su" else word
 
@@ -94,10 +96,13 @@ def stem(word: str) -> str:
 def forms(term: str) -> tuple[list[str], bool]:
     """What to search for a stem, and whether as the start of a word. A short stem starts too many other
     words (log: login, logic), so its own forms are listed instead: every word ``stem`` cuts to it."""
-    if len(term) > 3:
-        return [term, term[:-1] + "ing"] if len(term) == 4 and term[-1] == "e" else [term], True
+    if len(term) > 4:
+        return [term], True
+    if len(term) == 4:
+        return [term] + [term[:-1] + end for e, end in (("e", "ing"), ("y", "ie")) if term[-1] == e], True
     ends = ("", "s", "ed", "er", "ers", "ing", "ings", *(() if _drops_e(term) else ("e", "es")))
-    return [term + end for end in ends] + [term + term[-1] + end for end in _ENDINGS], False
+    odd = [term[:-1] + end for end in ("ied", "ies")] if term.endswith("y") else []
+    return odd + [term + end for end in ends] + [term + term[-1] + end for end in _ENDINGS], False
 
 
 def _is(word: str, wanted: tuple[list[str], bool]) -> bool:
@@ -178,7 +183,7 @@ def _match(store: Store, terms: Sequence[str], tests: bool) -> tuple[dict[str, _
         seen = False
         for word, weight in ((t, 1.0), *((a, 0.5) for a in _alike(t))):
             wanted = forms(word)
-            for sym, rank, side in store.match_word(*wanted, PER_WORD):
+            for sym, rank, side in store.match_word(*wanted, PER_WORD, side_first=tests):
                 hit = hits.setdefault(sym.id, _Hit(sym, side and not tests))
                 hit.text[t] = max(hit.text.get(t, 0.0), rank * weight)
                 if sym.kind in _CONTAINERS and not hit.side:  # what the file says it is about
@@ -282,25 +287,27 @@ def _signature(sym: SymbolRow, cap: int = 200) -> str:
     return text if len(text) <= cap else text[: cap - 1] + "…"
 
 
-def _excerpt(lines: list[str], start: int, terms: Sequence[str], names: set[str], cap: int) -> str:
-    """The lines that carry the question's words or use another symbol on the path, each with its number, in
-    at most ``cap`` tokens: those that say most first, then put back in the file's order."""
+def _excerpt(
+    lines: list[str], start: int, terms: Sequence[str], names: set[str], have: Collection[int], cap: int
+) -> dict[int, str]:
+    """The lines that carry the question's words or use another symbol on the path, by number, in at most
+    ``cap`` tokens: those that say most first, then in the file's order. Not those another step has."""
     wanted = [forms(t) for t in terms]
     worth: list[tuple[int, int, str]] = []
-    for i, line in enumerate(lines):
+    for i, line in enumerate(lines, start):
         found = set(_TOKEN.findall(line))
-        have = words(*found).split()
-        n = 2 * len(found & names) + sum(any(_is(w, f) for w in have) for f in wanted)
-        if n:
-            worth.append((-n, i, f"{start + i}: {line.rstrip()}"))
-    kept = []
+        said = words(*found).split()
+        n = 2 * len(found & names) + sum(any(_is(w, f) for w in said) for f in wanted)
+        if n and i not in have:
+            worth.append((-n, i, f"{i}: {line.rstrip()}"))
+    kept = {}
     for _n, i, text in sorted(worth):
         cost = tokens(text + "\n")
         if cost > cap:
             continue  # one very long line must not keep the others out
         cap -= cost
-        kept.append((i, text))
-    return "\n".join(text for _i, text in sorted(kept))
+        kept[i] = text
+    return dict(sorted(kept.items()))
 
 
 def explore(
@@ -349,6 +356,13 @@ def explore(
         for sid, e in store.edges_of([h.sym.id for h in shown], "out", _EDGES, Confidence.LOW)
         if e.other_id != sid
     ]
+    seen = store.symbols_by_id(known)  # a known class: its methods were read with it
+    read_already = {
+        h.sym.id
+        for h in shown
+        for k in seen
+        if k.path == h.sym.path and k.start_line <= h.sym.start_line and h.sym.end_line <= k.end_line
+    }
     stale = {path: changed(path) for path in {h.sym.path for h in shown}}
     while True:  # what is always sent must leave room for code: name fewer others, then keep fewer steps
         chosen = {h.sym.id: h for h in shown}
@@ -356,7 +370,7 @@ def explore(
         # Tests, generated files and stubs say how the code is used, so they come after it.
         main = [i for i, h in chosen.items() if not h.side]
         order = _reading_order(main, links) + _reading_order([i for i in chosen if i not in main], links)
-        steps = [_step(n, chosen[i], i in known, stale[chosen[i].sym.path]) for n, i in enumerate(order, 1)]
+        steps = [_step(n, chosen[i], i in read_already, stale[chosen[i].sym.path]) for n, i in enumerate(order, 1)]
         fixed = tokens(_text(steps, links, more, missing, asked)) if steps else 0
         if fixed <= budget * FIXED:
             break
@@ -388,7 +402,7 @@ def _step(n: int, h: _Hit, known: bool, stale: bool) -> dict[str, Any]:
         "step": n, "id": h.sym.id, "name": h.sym.name, "qualname": h.sym.qualname, "kind": h.sym.kind,
         "path": h.sym.path, "lang": h.sym.lang, "start_line": h.sym.start_line, "end_line": h.sym.end_line,
         "signature": _signature(h.sym), "doc": _doc(h.sym), "matched": sorted(h.text), "via": h.via or None,
-        "known": known, "stale": stale, "detail": "line", "code": None, "inside": None,
+        "known": known, "stale": stale, "detail": "line", "code": None, "inside": None, "cut": None,
     }  # fmt: skip
 
 
@@ -397,14 +411,17 @@ def _write(
     left: int, budget: int, asked: Collection[str],
 ) -> None:  # fmt: skip
     """Give each step as much of its code as the budget leaves: those asked for by name first, sharing what
-    is left (the shortest first, so the longest gets what they spare), then the best match first."""
+    is left (the shortest first, so the longest gets what they spare), then the best match first. No line is
+    sent twice: ``held`` is the step that has each line, by path and line number."""
     names = {h.sym.name for h in chosen.values()}
     wanted = sorted((i for i in chosen if i in asked), key=lambda i: chosen[i].sym.end_line - chosen[i].sym.start_line)
+    held: dict[tuple[str, int], dict[str, Any]] = {}
     for n, sid in enumerate([*wanted, *(i for i in chosen if i not in asked)]):
         sym, step = chosen[sid].sym, steps[sid]
-        within = [s for s in steps.values() if s["detail"] == "whole" and _holds(s, step)]
-        if within:  # its class was sent whole: no line is sent twice
-            step["inside"] = within[0]["step"]
+        span = range(sym.start_line, sym.end_line + 1)
+        have = {i: held[sym.path, i] for i in span if (sym.path, i) in held}
+        if len(have) == len(span):
+            step["inside"] = have[sym.start_line]["step"]
             continue
         if sid not in asked and (left <= 20 or step["known"]):
             continue
@@ -415,45 +432,61 @@ def _write(
         if not lines or (step["stale"] and not any(sym.name in line for line in lines[:5])):
             continue  # gone, or the file moved on since it was indexed: these are some other symbol's lines
         lines = [s.rstrip() for s in lines]
-        parts = [s for s in steps.values() if s["code"] is not None and _holds(step, s)]
+        others = {s["id"]: s for s in have.values()}.values()
+        parts = [s for s in others if _holds(step, s)]
         cost = tokens("\n".join(lines)) + 1
         spare = sum(tokens(s["code"]) + 1 for s in parts)  # what its parts took comes back when it is whole
-        if sid in asked:
-            cap = left // (len(wanted) - n)
-            if cost <= cap + spare and not part:
-                step["detail"], step["code"] = "whole", "\n".join(lines)
-            else:
-                step["detail"], step["code"] = "start", _start(lines, cap - 30)
-        elif cost <= min(left + spare, budget * 2 // 5):  # one long function must not take the whole answer
+        cap = left // (len(wanted) - n) if sid in asked else min(left, budget * 2 // 5)  # not all for one function
+        if not part and cost <= cap + spare and not any(s["detail"] == "start" for s in others if s not in parts):
             step["detail"], step["code"] = "whole", "\n".join(lines)
-        elif code := _excerpt(lines[1:], sym.start_line + 1, terms, names - {sym.name}, min(left, budget * 3 // 20)):
-            step["detail"], step["code"] = "excerpt", code
-        if step["code"] is not None:
-            left -= tokens(step["code"]) + (30 if step["detail"] == "start" else 1)
-        if step["detail"] == "whole":
             left += spare
             for s in parts:
-                s["detail"], s["code"], s["inside"] = "line", None, step["step"]
+                s["detail"], s["code"], s["cut"], s["inside"] = "line", None, None, step["step"]
+            for s in others:
+                if s["detail"] == "excerpt":  # of what is around it: without the lines sent here
+                    left += tokens(s["code"])
+                    kept = [t for t in s["code"].split("\n") if int(t.split(":", 1)[0]) not in span]
+                    s["code"] = "\n".join(kept) or None
+                    s["detail"] = "excerpt" if kept else "line"
+                    left -= tokens(s["code"] or "")
+            sent = list(span)
+        elif sid in asked:
+            step["detail"] = "start"
+            step["code"], sent = _start(lines, sym.start_line, have, cap - 30)
+            step["cut"] = sent[-1] + 1 if sent else sym.start_line
+            left -= 29
+        else:
+            some = min(left, budget * 3 // 20)
+            excerpt = _excerpt(lines[1:], sym.start_line + 1, terms, names - {sym.name}, have, some)
+            if not excerpt:
+                continue
+            step["detail"], step["code"], sent = "excerpt", "\n".join(excerpt.values()), list(excerpt)
+        left -= tokens(step["code"]) + 1
+        for i in sent:
+            if step["detail"] == "whole" or i not in have:
+                held[sym.path, i] = step
 
 
 def _holds(outer: dict[str, Any], inner: dict[str, Any]) -> bool:
-    return (
-        outer is not inner
-        and outer["path"] == inner["path"]
-        and bool(outer["start_line"] <= inner["start_line"] and inner["end_line"] <= outer["end_line"])
-    )
+    return bool(outer["start_line"] <= inner["start_line"] and inner["end_line"] <= outer["end_line"])
 
 
-def _start(lines: list[str], cap: int) -> str:
-    """As many of the first lines as fit in ``cap`` tokens."""
+def _start(lines: list[str], start: int, have: dict[int, dict[str, Any]], cap: int) -> tuple[str, list[int]]:
+    """As many of the first lines as fit in ``cap`` tokens, and their numbers. Lines another step has are
+    named, not sent again."""
     kept: list[str] = []
     room = cap * CHARS_PER_TOKEN
-    for line in lines:
-        room -= len(line) + 1
-        if room < 0:
-            break
-        kept.append(line)
-    return "\n".join(kept)
+    done = []
+    for i, line in enumerate(lines, start):
+        if i in have:
+            line = f"[from L{i}: in step {have[i]['step']}]" if have.get(i - 1) is not have[i] else ""
+        if line or i not in have:
+            room -= len(line) + 1
+            if room < 0:
+                break
+            kept.append(line)
+        done.append(i)
+    return "\n".join(kept), done
 
 
 def _text(
@@ -482,8 +515,7 @@ def _text(
         if s["code"]:
             out.append(s["code"])
         if s["detail"] == "start":
-            at = s["start_line"] + (s["code"].count("\n") + 1 if s["code"] else 0)
-            out.append(f"[cut: L{at}-{s['end_line']} not sent. Raise budget, or read those lines in the file]")
+            out.append(f"[cut: L{s['cut']}-{s['end_line']} not sent. Raise budget, or read those lines in the file]")
         elif s["detail"] == "line" and s["id"] in asked and not s["inside"]:
             out.append("[source not read: the file changed, is gone or is too large]")
     if links:
