@@ -107,10 +107,19 @@ are for exact follow-ups: every caller of one function, the tests to run for a c
 `concepts` lists the project's own words and what they mean, and leads from a word to its code. Words marked
 draft come from docstrings; the ones you approved come first, and `explore` uses them.
 
+Every answer is compact JSON of at most about 4,000 tokens. When a list was longer, the answer says so in
+`cut`, and the agent reads on with `more`.
+
+Some clients load the description of every tool before the first question, about 9,300 tokens for all 49.
+For those, start the server with 15 tools, about 2,700 tokens:
+
+```json
+{ "mcpServers": { "code-ithax": { "command": "codeithax", "args": ["mcp", "--tools", "core"] } } }
+```
+
 ## Good first questions
 
 - "Use code-ithax explore: how does a request get from the route to the database?"
-
 - "Use code-ithax: what calls `save` in this project, and which tests cover it?"
 - "Show the module graph of `src/` as Mermaid." (`export_graph`)
 - "This stack trace came from the test run: which recent changes are the likely cause?" (`trace_error`,

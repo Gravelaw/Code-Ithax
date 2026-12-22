@@ -99,6 +99,7 @@ describe("flows", () => {
     app([entry(list)], `/flows?entry=${encodeURIComponent(list)}`, {
       edges: [
         { src: list, dst: area, passed: true },
+        { src: area, dst: list, passed: true }, // back to the entry point: the flow starts there
         { src: list, dst: scale, passed: true },
         { src: area, dst: scale, passed: false },
       ],

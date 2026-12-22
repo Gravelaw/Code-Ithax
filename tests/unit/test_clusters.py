@@ -11,6 +11,7 @@ from codeithax.core.errors import CodeIthaxError
 from codeithax.graph import clusters as gc
 from codeithax.graph.clusters import Cluster, cluster_files, folder_of
 from codeithax.index.indexer import index_workspace
+from codeithax.mcp.lean import unpack
 from codeithax.services.core import Services
 from codeithax.store.repo import Store
 
@@ -309,7 +310,7 @@ async def test_list_clusters_over_mcp(ws: tuple[Services, str, Path]) -> None:
     services.update_cluster(wid, cart["id"], name="Shop")
     res = await build_mcp(LocalBackend(services)).call_tool("list_clusters", {"workspace": wid, "path_prefix": "cart"})
     sc = getattr(res, "structuredContent", None)
-    out = sc.get("result", sc) if sc else json.loads(res.content[0].text)
+    out = sc.get("result", sc) if sc else unpack(json.loads(res.content[0].text))
     got = {c["id"]: (c["name"], c["auto_name"]) for c in out["clusters"]}
     assert got[cart["id"]] == ("Shop", cart["name"])
     assert all(any(p.startswith("cart/") for p in c["members"]) for c in out["clusters"])

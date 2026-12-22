@@ -3316,7 +3316,8 @@ helper in `benchmarks/` with any other name. Ruled out: reading `asv.conf.json` 
      else the file, else the function. The home is shown with it, so a wrong draft can be traced.
   3. A person approves a word (with the drafted meaning or their own, and other words for it), hides it, or
      adds one the code does not have. Only these decisions are kept, in `concepts` (state.db version 20), by
-     the stems of the word, so they outlast an index rebuild.
+     the stems of the word, so they outlast an index rebuild. Letters of other alphabets and the signs of C++
+     and C# count. A field left out of a decision keeps what was written before.
   4. `explore` uses approved concepts only. A question that has the word, or another word for it, also looks
      for the rest of its words at nine tenths of the weight, and the answer starts with what the word means.
   5. Agents read concepts (MCP `concepts`), drafts marked as drafts. No tool lets an agent approve one.
@@ -3331,6 +3332,38 @@ helper in `benchmarks/` with any other name. Ruled out: reading `asv.conf.json` 
   stems only. Two things with one name are one concept. Decisions stay on this computer, as bookmarks do; a
   shared glossary would need files in the repository, as notes have (ADR-46). Ruled out: an LLM that writes
   meanings unasked, and an ontology language (OWL, RDF), which adds a second model beside the index.
+
+## ADR-84 Agents get lean answers, and what was cut on request
+
+- Status: accepted (2026-12-22, Graph lane). Adds NAV-07; applies the spec's "Rules for every tool".
+- Problem: an agent pays for every token of an answer, and keeps paying while it stays in its context. The
+  MCP SDK wrote answers as indented JSON and, for tools that return text, sent them a second time as
+  structured content. `focus_graph` two steps around a busy class was 43,000 tokens. The descriptions of
+  the tools alone are over 9,000, before the first question.
+- Decision (`mcp/lean.py`, one place for every tool):
+  1. Answers are JSON without spaces, line breaks or null fields. A list of three objects or more is a
+     table, `{"columns": [...], "rows": [...]}`, with the fields of an object inside an object named by
+     path (`symbol.id`). Text answers go out as they are, once. What a function of the project returned
+     (`json`) keeps its nulls: they are its result.
+  2. An answer is at most about 4,000 tokens. The list that is longest, not counting the lists inside it,
+     is cut first, so a class with 200 methods loses methods, not its name. `cut` says which list, how much
+     of it was sent and a handle; the tool `more` takes the handle and sends the next part. A table is cut
+     at whole rows, also one that the tool itself wrote (`query_graph`).
+  3. The newest 64 cut lists are kept in memory by the MCP server, as they were when the tool answered.
+     An older handle is refused with a message that says to ask again.
+  4. Schemas go out without the titles the SDK adds. `codeithax mcp --tools core` offers 15 tools of 49,
+     for clients that load every description at the start. The default stays all of them, because many
+     clients now load descriptions only when needed.
+- REST is unchanged: the app needs whole answers and pays no tokens. The service layer is shared as before.
+- Measured on this repository with 16 sample calls: 152,000 tokens before, 83,000 with the format alone,
+  27,000 with the cap. The eleven that needed no cut went from 16,800 to 9,700.
+  Tool definitions: 9,300 for all 49, 2,700 for the core 15 (10,900 before, for 48).
+- Consequences: an answer reads less well to a person, who has the app. A client that parsed the JSON must
+  read tables and take a missing field as null. Token counts are the estimate of ADR-82. One long text (a
+  diff) is not cut, as it is what was asked for and has its own limits; the lists beside it then still get
+  a quarter of the cap, so such an answer can be longer. The lines of a file are a list, so they are cut
+  and read on with `more`. Ruled out: compression that
+  drops facts it guesses to be unimportant, and a new text format, which models know less well than JSON.
 
 ## ADR-85 Named views are files in the project
 
@@ -3371,8 +3404,8 @@ helper in `benchmarks/` with any other name. Ruled out: reading `asv.conf.json` 
   1. An argument of a call that names a function is a `reads` edge from the function that hands it on, not a
      `calls` edge: at that line nothing is called, and call lists, call counts and the call tree stay true.
      Names of module functions and imports already had one. The Python adapter now also records a nested
-     function, a method of `self`, and an attribute of a local name (`services.list_tests`, where `services`
-     is a parameter).
+     function, a method of `self` or of a class of the file, and an attribute of a parameter, a local name or
+     the module's own variable (`services.list_tests`).
   2. For the last kind nothing in the file says what the name is, so no tier but Jedi binds it. It is stored
      with `refs.hidden`, never guessed by name, and goes back to hidden when its target is lost. It is not
      counted among the calls that could not be followed.

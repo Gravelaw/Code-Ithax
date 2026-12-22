@@ -18,6 +18,7 @@ from codeithax.index.upgrade import upgrade_calls
 from codeithax.lang.cpp.adapter import CppAdapter
 from codeithax.lang.javascript.adapter import JavaScriptAdapter
 from codeithax.lang.python.adapter import PythonAdapter
+from codeithax.mcp.lean import unpack
 from codeithax.mcp.server import RemoteBackend
 from codeithax.services.core import Services
 from codeithax.store.repo import TestRow as Row
@@ -281,11 +282,11 @@ async def test_mcp_rest_and_the_stdio_proxy_serve_flows(flows: tuple[Services, s
     mcp = build_mcp(LocalBackend(services))
     res = await mcp.call_tool("trace_flow", {"workspace": wid, "entry_id": "py:app/api.py:items", "depth": 2})
     sc = getattr(res, "structuredContent", None)
-    out = sc.get("result", sc) if sc else json.loads(res.content[0].text)
+    out = sc.get("result", sc) if sc else unpack(json.loads(res.content[0].text))
     assert len(out["flows"][0]["steps"]) == 3
     res = await mcp.call_tool("list_entry_points", {"workspace": wid, "kind": "test"})
     sc = getattr(res, "structuredContent", None)
-    out = sc.get("result", sc) if sc else json.loads(res.content[0].text)
+    out = sc.get("result", sc) if sc else unpack(json.loads(res.content[0].text))
     assert [e["name"] for e in out["entries"]] == ["test_save"]
 
     token, port = "t" * 40, 47151
@@ -498,6 +499,28 @@ def test_what_a_call_is_handed_through_a_local_name_is_a_read() -> None:
     ]
 
 
+def test_a_method_handed_on_through_a_module_name_is_followed(tmp_path: Path) -> None:
+    code = (
+        "import other\n\n\nclass Service:\n    def fetch(self):\n        return 1\n\n    @staticmethod\n"
+        "    def tidy():\n        return 2\n\n\nservice = Service()\n\n\ndef call(fn):\n    return fn()\n\n\n"
+        "def test_go():\n    call(service.fetch)\n    call(Service.tidy)\n    call(other.thing)\n"
+    )
+    services, wid = _open(tmp_path, {"m.py": code})
+    try:
+        ws = services.workspaces.get(wid)
+
+        def reached() -> set[str]:
+            flow = services.trace_flow(wid, entry_id="py:m.py:test_go")["flows"][0]
+            return {_short(e["dst"]) for e in flow["edges"] if e["passed"]}
+
+        assert reached() == {"m.py:Service.tidy"}  # a class of the file; what `service` is, only Jedi can say
+        assert [i["qualname"] for i in services.project_health(wid)["unused"]["items"]] == []
+        upgrade_calls(ws.root, ws.store, threading.Lock())
+        assert reached() == {"m.py:Service.tidy", "m.py:Service.fetch"}
+    finally:
+        services.close()
+
+
 def test_argparse_subcommands_are_commands() -> None:
     src = b"""import argparse
 from tool.build import build
@@ -535,6 +558,16 @@ def rebound(sub, others):
         f.set_defaults(func=index)
     g = h = (i := sub.add_parser("g"))
     g.set_defaults(func=index)
+    k = l = m = n = q = sub.add_parser("k")
+    lambda k: k.set_defaults(func=index)
+    [l.set_defaults(func=index) for l in others]
+    import m
+    m.set_defaults(func=index)
+    def n(): pass
+    n.set_defaults(func=index)
+    from others import x as q
+    q.set_defaults(func=index)
+    [k.set_defaults(func=index) for l in others]
 """
     assert [
         (e.kind, e.framework, e.detail, e.line, e.ref_col) for e in PythonAdapter().extract("m.py", src).entries
@@ -545,6 +578,7 @@ def rebound(sub, others):
         ("cli", "argparse", "late", 17, 28),
         ("cli", "argparse", "f", 34, 28),
         ("cli", "argparse", "g", 36, 24),
+        ("cli", "argparse", "k", 46, 25),
     ]
     assert PythonAdapter().extract("m.py", src.replace(b"import argparse", b"import other")).entries == []
 

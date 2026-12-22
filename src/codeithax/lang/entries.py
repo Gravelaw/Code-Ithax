@@ -138,27 +138,53 @@ def _subcommand(node: Node | None) -> str | None:
     return _string(first[0]) if first else None
 
 
+_COMPREHENSIONS = frozenset(
+    {"list_comprehension", "set_comprehension", "dictionary_comprehension", "generator_expression"}
+)
+
+
 def _scopes(node: Node) -> Iterator[Node]:
-    """The functions around ``node``, innermost first, then the file."""
+    """The functions, lambdas and comprehensions around ``node``, innermost first, then the file."""
     up = node.parent
     while up is not None:
-        if up.type == "function_definition" or up.parent is None:
+        if up.type in {"function_definition", "lambda"} | _COMPREHENSIONS or up.parent is None:
             yield up
         up = up.parent
 
 
-def _parameters(function: Node) -> set[str]:
-    """The names of a function's parameters; none for a file."""
-    params = function.child_by_field_name("parameters")
+def _binder(node: Node) -> Node:
+    """The function or file whose name an assignment, an import or a definition at ``node`` binds."""
+    return next(s for s in _scopes(node) if s.type == "function_definition" or s.parent is None)
+
+
+def _parameters(scope: Node) -> set[str]:
+    """The names a function, a lambda or a comprehension takes over from outside; none for a file."""
     out: set[str] = set()
+    if scope.type in _COMPREHENSIONS:
+        for clause in (c for c in scope.named_children if c.type == "for_in_clause"):
+            left = clause.child_by_field_name("left")
+            out |= {_text(n) for n in _walk(left, frozenset({"identifier"}))} if left is not None else set()
+        return out
+    params = scope.child_by_field_name("parameters")
     for p in params.named_children if params is not None else ():
         name = p.child_by_field_name("name") or (p if p.type == "identifier" else next(iter(p.named_children), None))
         out.add(_text(name))  # `/` and `*` alone name nothing
     return out
 
 
+_BINDS = frozenset(
+    {"assignment", "for_statement", "as_pattern", "named_expression", "function_definition", "class_definition",
+     "import_statement", "import_from_statement"}
+)  # fmt: skip
+
+
 def _rebound(node: Node) -> list[tuple[str, Node | None]]:
     """The names a node binds, each with its value when that is one expression (``p = ...``, ``(p := ...)``)."""
+    if node.type in {"function_definition", "class_definition"}:
+        return [(_text(node.child_by_field_name("name")), None)]
+    if node.type in {"import_statement", "import_from_statement"}:  # `import p.q` binds p, `import p as q` q
+        names = node.children_by_field_name("name")
+        return [(_text(n.child_by_field_name("alias") or n).split(".")[0], None) for n in names]
     if node.type == "as_pattern":  # `with ... as p`, `except E as p`
         target, value = node.child_by_field_name("alias"), None
     elif node.type == "named_expression":
@@ -188,10 +214,10 @@ def _argparse_entries(root: Node, facts: FileFacts) -> None:
                 return None
         return None
 
-    for node in _walk(root, frozenset({"assignment", "call", "for_statement", "as_pattern", "named_expression"})):
+    for node in _walk(root, _BINDS | {"call"}):
         if node.type != "call":
             for name, value in _rebound(node):
-                parsers[next(_scopes(node)).id, name] = _subcommand(value)
+                parsers[_binder(node).id, name] = _subcommand(value)
             continue
         parser = _method_call(node, "set_defaults")
         command = _subcommand(parser) or parser_of(node, _text(parser)) if parser is not None else None

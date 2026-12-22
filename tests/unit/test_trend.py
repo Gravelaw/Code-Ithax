@@ -12,6 +12,7 @@ import pytest
 
 from codeithax.core.errors import CodeIthaxError
 from codeithax.core.trust import set_trusted
+from codeithax.mcp.lean import unpack
 from codeithax.services.core import Services
 from conftest import make_venv
 
@@ -89,7 +90,7 @@ async def test_one_snapshot_per_commit_updated_by_test_runs(tmp_path: Path, serv
 
     res = await build_mcp(LocalBackend(services)).call_tool("get_stats_trend", {"workspace": wid, "limit": 5})
     sc = getattr(res, "structuredContent", None)
-    out = sc.get("result", sc) if sc else json.loads(res.content[0].text)
+    out = sc.get("result", sc) if sc else unpack(json.loads(res.content[0].text))
     assert [i["rev"] for i in out["items"]] == [i["rev"] for i in items]
 
     from fastapi.testclient import TestClient

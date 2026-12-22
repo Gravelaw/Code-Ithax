@@ -51,6 +51,7 @@ export const entryKey = (e: Entry) =>
  * what receives it calls it later (ADR-87). */
 export function handedOn(flow: Flow): Set<string> {
   const called = new Set(flow.edges.filter((e) => !e.passed).map((e) => e.dst));
+  called.add(flow.entry.id); // the flow starts there, whoever hands it on (`schedule(tick)` in tick)
   return new Set(flow.edges.filter((e) => e.passed && !called.has(e.dst)).map((e) => e.dst));
 }
 

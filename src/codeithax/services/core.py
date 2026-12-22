@@ -1582,7 +1582,7 @@ class Services:
         aliases: list[str] | None = None,
     ) -> dict[str, Any]:  # fmt: skip
         """Approve a word with a meaning and other words for it, or hide it (ADR-83)."""
-        return concepts.put(self.workspaces.get(wid), term, status, meaning, aliases or [])
+        return concepts.put(self.workspaces.get(wid), term, status, meaning, aliases)
 
     def forget_concept(self, wid: str, term: str) -> None:
         concepts.forget(self.workspaces.get(wid), term)

@@ -12,6 +12,7 @@ import pytest
 from codeithax.index import upgrade
 from codeithax.index.indexer import index_workspace
 from codeithax.index.upgrade import upgrade_calls
+from codeithax.mcp.lean import unpack
 from codeithax.services.core import Services
 from codeithax.store.repo import Store
 
@@ -970,7 +971,7 @@ async def test_include_disputed_travels_over_rest_and_both_mcp_backends(tmp_path
     async def tool(mcp: object, name: str, args: dict[str, object]) -> dict[str, object]:
         res = await mcp.call_tool(name, args)  # type: ignore[attr-defined]
         sc = getattr(res, "structuredContent", None)
-        return dict(sc.get("result", sc)) if sc else dict(json.loads(res.content[0].text))
+        return dict(sc.get("result", sc)) if sc else dict(unpack(json.loads(res.content[0].text)))
 
     remote = RemoteBackend(base, token)
     await remote.client.aclose()

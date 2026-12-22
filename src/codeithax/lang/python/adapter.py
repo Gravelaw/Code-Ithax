@@ -310,6 +310,7 @@ class _Extractor:
         self._anon: Counter[str] = Counter()
         self._module_names: dict[str, str] = {}  # top-level name -> qualname
         self._class_members: dict[str, dict[str, str]] = {}
+        self._arguments: list[Reference] = []  # dotted arguments of calls whose first name no local hides
         # owner qualname -> (names local to it, names it declares global); module code has neither
         self._scopes: dict[str, tuple[set[str], set[str]]] = {}
         # owner -> names its own imports bind, or its enclosing functions' imports bind (read through them)
@@ -621,6 +622,8 @@ class _Extractor:
             head = dotted.partition(".")[0]
             if not shadowed(head, hidden):
                 ref(kind, target, dotted)
+                if kind == EdgeKind.READS and dotted != head and _is_argument(target):
+                    self._arguments.append(refs[-1])
             elif kind == EdgeKind.READS:
                 passed(target, dotted)
             return True
@@ -723,6 +726,12 @@ class _Extractor:
 
     def _resolve_locals(self) -> None:
         aliases = {i.alias for i in self.facts.imports}
+        for r in self._arguments:  # `call(service.fetch)`: `service` is the module's own variable or class
+            head = str(r.qualifier).split(".")[0]
+            if head in self._module_names and head not in aliases:
+                r.passed = True
+                if r.qualifier in self._class_members:
+                    r.local_target = f"__member__:{r.qualifier}:{r.name}"
 
         def resolvable(r: Reference) -> bool:
             if r.kind not in (EdgeKind.READS, EdgeKind.WRITES):

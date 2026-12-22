@@ -12,6 +12,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 
 from codeithax.api.app import create_app
 from codeithax.core.editor_config import save_command
+from codeithax.mcp.lean import pack, unpack
 from codeithax.mcp.server import LocalBackend, build_mcp
 from codeithax.services.core import Services
 
@@ -410,7 +411,7 @@ async def _tool(mcp: Any, name: str, args: dict[str, Any]) -> Any:
     if getattr(res, "structuredContent", None):
         sc = res.structuredContent
         return sc.get("result", sc)
-    return json.loads(res.content[0].text)
+    return unpack(json.loads(res.content[0].text))
 
 
 async def test_project_stats_over_rest_and_mcp(services: Services, py_small: Path) -> None:
@@ -625,7 +626,7 @@ async def test_trace_error_over_rest_and_mcp(services: Services, py_small: Path)
         assert drawn["path"] == ["py:pkg/app.py:main", "py:pkg/app.py:total_area"]
         assert [e["indexed"] for e in drawn["edges"] if e["on_path"]] == [True]
         gargs = {"workspace": wid, "error_id": err["id"], "around": 2, "include_disputed": True}
-        assert await _tool(build_mcp(LocalBackend(services)), "error_graph", gargs) == drawn
+        assert await _tool(build_mcp(LocalBackend(services)), "error_graph", gargs) == unpack(pack(drawn))
         assert await remote.call("error_graph", **gargs) == drawn
         await remote.client.aclose()
         assert c.get(f"/api/v1/ws/{wid}/errors/nope/suspects").status_code == 404
