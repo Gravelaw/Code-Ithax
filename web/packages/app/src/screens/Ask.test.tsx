@@ -1,0 +1,258 @@
+import { createApiClient } from "@codeithax/api-client";
+import { asksWhereItStarts } from "@codeithax/ui-core/views/Ask.tsx";
+import { wordsOf } from "@codeithax/ui-core/views/ask/ConceptPanel.tsx";
+import { bestStep, linesThatAnswer } from "@codeithax/ui-core/views/ask/ReadingPath.tsx";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { createMemoryHistory } from "@tanstack/react-router";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, describe, expect, it } from "vitest";
+import { App } from "../App.tsx";
+
+const step = (n: number, name: string, more: object = {}) => ({
+  step: n,
+  id: `py:shop.py:${name}`,
+  name,
+  qualname: name,
+  kind: "function",
+  path: "shop.py",
+  lang: "py",
+  start_line: n * 10,
+  end_line: n * 10 + 2,
+  signature: `def ${name}()`,
+  doc: `Does ${name}.`,
+  matched: [],
+  via: null,
+  known: false,
+  stale: false,
+  detail: "line",
+  code: null,
+  inside: null,
+  cut: null,
+  ...more,
+});
+const ANSWER = {
+  question: "how is a parcel sent",
+  words: ["parcel", "sent"],
+  concepts: [{ term: "parcel", meaning: "What we ship." }],
+  missing: ["zebra"],
+  budget: 2000,
+  tokens: 900,
+  steps: [
+    step(1, "post"),
+    step(2, "send_parcel", { matched: ["parcel"], detail: "excerpt", code: "21:   book()", end_line: 120 }),
+    step(3, "Label", { kind: "class" }),
+  ],
+  links: [
+    { src: "py:shop.py:post", dst: "py:shop.py:send_parcel", kind: "calls", confidence: "medium" },
+    { src: "py:shop.py:send_parcel", dst: "py:shop.py:Label", kind: "inherits", confidence: "medium" },
+    { src: "py:shop.py:send_parcel", dst: "py:shop.py:gone", kind: "calls", confidence: "low" },
+  ],
+  more: [{ id: "py:shop.py:weigh", name: "weigh", kind: "function", path: "shop.py" }],
+  text: "",
+};
+type Word = { term: string; status: string; meaning: string; aliases: string[] };
+const word = (w: Partial<Word>) => ({
+  term: "parcel",
+  status: "draft",
+  meaning: "A box.",
+  drafted_meaning: "A box.",
+  aliases: [],
+  home: { id: "py:shop.py:Parcel", name: "Parcel", kind: "class", path: "shop.py" },
+  symbols: 5,
+  files: 2,
+  ...w,
+});
+
+function setup(path: string, answer: object = ANSWER) {
+  const words = new Map([
+    ["parcel", word({})],
+    ["turtle", word({ term: "turtle", status: "hidden", meaning: "", home: null } as Partial<Word>)],
+  ]);
+  const asked: string[] = [];
+  const sent: [string, string, unknown][] = [];
+  const fetch = (async (req: Request) => {
+    const url = new URL(req.url);
+    const term = url.searchParams.get("term") ?? "";
+    let status = 200;
+    let body: unknown = { items: [], total: 0 };
+    if (url.pathname.endsWith("/ws"))
+      body = [{ id: "w1", name: "demo", root: "/p/demo", langs: ["py"], trusted: false }];
+    else if (url.pathname.endsWith("/explore")) {
+      asked.push(url.searchParams.get("q") ?? "");
+      body = answer;
+    } else if (url.pathname.endsWith("/source")) {
+      const start = Number(url.searchParams.get("start"));
+      const end = Number(url.searchParams.get("end"));
+      const lines = Array.from({ length: end - start + 1 }, (_, i) => `line_${start + i}`);
+      body = { path: "shop.py", start_line: start, lines, stale: false };
+    } else if (url.pathname.endsWith("/concepts")) {
+      const hidden = url.searchParams.get("status") === "hidden";
+      const items = [...words.values()].filter((w) => (w.status === "hidden") === hidden);
+      body = { items, counts: { approved: 0, hidden: 1, draft: 1 } };
+    } else if (url.pathname.endsWith("/concept")) {
+      if (req.method !== "GET") sent.push([req.method, term, req.method === "PUT" ? await req.json() : null]);
+      if (req.method === "DELETE") {
+        words.set(term, word({ term }));
+        return new Response(null, { status: 204 });
+      }
+      if (req.method === "PUT") words.set(term, word({ term, ...(sent.at(-1)?.[2] as Partial<Word>) }));
+      const w = words.get(term) ?? [...words.values()].find((x) => x.aliases.some((a) => term === `${a}s`));
+      if (w)
+        body = {
+          ...w,
+          code: [{ id: "py:shop.py:Parcel", name: "Parcel", kind: "class", path: "shop.py", doc: "A box." }],
+          related: [{ term: "carrier", uses: 2, used_by: 0 }],
+        };
+      else {
+        status = 404;
+        body = { status: 404, detail: `no concept ${term}` };
+      }
+    }
+    return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+  }) as typeof globalThis.fetch;
+  const history = createMemoryHistory({ initialEntries: [path] });
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <App api={createApiClient({ baseUrl: "http://127.0.0.1:9", fetch })} history={history} />
+    </QueryClientProvider>,
+  );
+  return { user: userEvent.setup(), asked, sent, history };
+}
+
+describe("Ask", () => {
+  afterEach(cleanup);
+
+  it("answers a question with the code to read, in order", async () => {
+    const { user, asked, history } = setup("/ask");
+    await user.type(await screen.findByLabelText("Your question"), "how is a parcel sent");
+    await user.click(screen.getByRole("button", { name: "Ask" }));
+    const path = await screen.findByRole("list", { name: "Reading order" });
+    expect(asked).toEqual(["how is a parcel sent"]);
+    expect(history.location.search).toContain("q=how");
+    expect(
+      screen.getByText(/3 places to read, callers before what they call\. Not found in the code: zebra\./),
+    ).toBeTruthy();
+    expect(screen.getByText(/What we ship\./)).toBeTruthy();
+    // The step that says most of the question's words is open; its line that answers is marked.
+    const heads = within(path).getAllByRole("button", { expanded: false });
+    expect(heads.map((h) => h.id)).toEqual(["cx-ask-step-1", "cx-ask-step-3"]);
+    expect((await within(path).findByText("line_21")).closest("mark")).toBeTruthy();
+    expect(within(path).getByText("line_20").closest("mark")).toBeNull();
+    // Long code is cut, and the rest is one press away.
+    expect(within(path).queryByText("line_120")).toBeNull();
+    await user.click(within(path).getByRole("button", { name: "Show all 101 lines" }));
+    expect(await within(path).findByText("line_120")).toBeTruthy();
+    // How it joins the others leads there.
+    expect(within(path).getByText("Builds on")).toBeTruthy();
+    await user.click(within(path).getByRole("button", { name: "3 Label" }));
+    expect(document.activeElement?.id).toBe("cx-ask-step-3");
+    expect(document.activeElement?.getAttribute("aria-expanded")).toBe("true");
+    expect(
+      within(screen.getByRole("list", { name: "Also matches" })).getByRole("link", { name: "weigh" }),
+    ).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Clear" }));
+    expect(await screen.findByRole("list", { name: "Words" })).toBeTruthy();
+  });
+
+  it("says when nothing matches, and leads a question about the start to Flows", async () => {
+    setup("/ask?q=where does it start", { ...ANSWER, steps: [], links: [], more: [], concepts: [] });
+    expect(await screen.findByText(/Nothing in the code matches these words/)).toBeTruthy();
+    const main = screen.getByRole("main");
+    expect(within(main).getByRole("link", { name: "Flows" }).getAttribute("href")).toBe("/flows");
+  });
+
+  it("approves a word with other words for it, hides it and takes it back", async () => {
+    const { user, sent } = setup("/ask");
+    await user.click(await screen.findByRole("button", { name: /^parcel/ }));
+    const panel = await screen.findByRole("complementary", { name: "Inspector" });
+    expect(await within(panel).findByText(/Draft · from/)).toBeTruthy();
+    expect(within(panel).getByText("uses it 2×")).toBeTruthy();
+    await user.click(within(panel).getByRole("button", { name: "Edit" }));
+    await user.clear(within(panel).getByLabelText("Meaning"));
+    await user.type(within(panel).getByLabelText("Meaning"), "What we ship.");
+    await user.type(within(panel).getByLabelText("Other words for it"), "shipment, , box ");
+    await user.click(within(panel).getByRole("button", { name: "Approve" }));
+    expect(await within(panel).findByText("Also called shipment, box.")).toBeTruthy();
+    expect(sent.at(-1)).toEqual([
+      "PUT",
+      "parcel",
+      { status: "approved", meaning: "What we ship.", aliases: ["shipment", "box"] },
+    ]);
+    await user.click(within(panel).getByRole("button", { name: "Hide" }));
+    expect(await within(panel).findByText(/Hidden · from/)).toBeTruthy();
+    expect(sent.at(-1)?.[2]).toEqual({ status: "hidden", meaning: "What we ship.", aliases: ["shipment", "box"] });
+    await user.click(within(panel).getByRole("button", { name: "Back to the draft" }));
+    expect(await within(panel).findByText(/Draft · from/)).toBeTruthy();
+    expect(sent.at(-1)?.[0]).toBe("DELETE");
+  });
+
+  it("decides on the word it shows when it was opened by another word for it, and closes the form", async () => {
+    const { user, sent } = setup("/ask?word=parcel");
+    const panel = await screen.findByRole("complementary", { name: "Inspector" });
+    await user.click(await within(panel).findByRole("button", { name: "Edit" }));
+    await user.type(within(panel).getByLabelText("Other words for it"), "shipment");
+    await user.click(within(panel).getByRole("button", { name: "Approve" }));
+    await within(panel).findByText("Also called shipment.");
+    await user.type(await screen.findByLabelText("Find a word"), "shipments");
+    await user.click(await screen.findByRole("button", { name: "Add “shipments”" }));
+    expect(await within(panel).findByRole("heading", { name: "parcel" })).toBeTruthy();
+    // Saved with nothing changed: the form closes all the same.
+    await user.click(await within(panel).findByRole("button", { name: "Edit" }));
+    await user.click(within(panel).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(within(panel).queryByLabelText("Meaning")).toBeNull());
+    await user.click(within(panel).getByRole("button", { name: "Back to the draft" }));
+    await waitFor(() =>
+      expect(sent.map(([how, term]) => `${how} ${term}`)).toEqual(["PUT parcel", "PUT parcel", "DELETE parcel"]),
+    );
+  });
+
+  it("adds a word the code does not have, and shows the hidden ones", async () => {
+    const { user, sent } = setup("/ask");
+    await user.type(await screen.findByLabelText("Find a word"), "Parcel");
+    await screen.findByRole("button", { name: /^parcel/ });
+    expect(screen.queryByRole("button", { name: /^Add/ })).toBeNull(); // it is there already
+    await user.clear(screen.getByLabelText("Find a word"));
+    await user.type(screen.getByLabelText("Find a word"), "CI/CD");
+    await user.click(await screen.findByRole("button", { name: "Add “CI/CD”" }));
+    const panel = await screen.findByRole("complementary", { name: "Inspector" });
+    expect(await within(panel).findByText(/not one of the project's words yet/)).toBeTruthy();
+    const add = within(panel).getByRole("button", { name: "Add word" });
+    expect((add as HTMLButtonElement).disabled).toBe(true);
+    await user.type(within(panel).getByLabelText("Meaning"), "How we release.");
+    await user.click(add);
+    await waitFor(() =>
+      expect(sent).toEqual([["PUT", "CI/CD", { status: "approved", meaning: "How we release.", aliases: [] }]]),
+    );
+    await user.clear(screen.getByLabelText("Find a word"));
+    await user.click(screen.getByRole("button", { name: "Show 1 hidden" }));
+    expect(await screen.findByRole("button", { name: /^turtle/ })).toBeTruthy();
+  });
+
+  it("is offered by the palette and the symbol search for more than one word", async () => {
+    const { user, asked, history } = setup("/explorer");
+    await user.type(await screen.findByLabelText("Find a symbol"), "send a parcel");
+    const link = await screen.findByRole("link", { name: "Ask “send a parcel” in plain words" });
+    expect(link.getAttribute("href")).toContain("/ask?q=send");
+    await user.keyboard("{Control>}k{/Control}");
+    const field = await screen.findByRole("searchbox", { name: "Go to a symbol, file or command" });
+    await user.type(field, "parcel");
+    expect(screen.queryByRole("menuitem", { name: /^Ask:/ })).toBeNull();
+    await user.type(field, " sent");
+    await user.click(await screen.findByRole("menuitem", { name: "Ask: parcel sent" }));
+    await waitFor(() => expect(asked).toEqual(["parcel sent"]));
+    expect(history.location.pathname).toBe("/ask");
+  });
+
+  it("reads excerpts, picks the step to open and knows a question about the start", () => {
+    expect([...linesThatAnswer({ detail: "excerpt", code: "3: a\n17:   b: 4" })]).toEqual([3, 17]);
+    expect(linesThatAnswer({ detail: "whole", code: "3: a" }).size).toBe(0);
+    const s = (matched: string[], detail: "whole" | "line") => ({ matched, detail });
+    const [a, b, c] = [s(["x"], "line"), s(["x"], "whole"), s([], "whole")];
+    expect(bestStep([a, b, c])).toBe(b);
+    expect(bestStep([])).toBeUndefined();
+    expect(wordsOf(" a, b c,, ")).toEqual(["a", "b c"]);
+    expect(asksWhereItStarts("Where does it start?")).toBe(true);
+    expect(asksWhereItStarts("Where is the restart handled?")).toBe(false);
+  });
+});

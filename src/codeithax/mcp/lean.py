@@ -22,6 +22,7 @@ CAP = 4_000  # tokens in one answer
 KEPT = 64  # lists kept for ``more``, the newest
 TABLE = 3  # objects from which a table is shorter
 MANY = 8  # different lists cut in one answer, before whole objects are
+VERBATIM = frozenset({"json", "inputs"})  # what a function of the project returned or was given: its own data
 COLUMNS = 24  # a list of more different fields than this is no table
 
 
@@ -42,8 +43,7 @@ def _flat(row: dict[str, Any]) -> dict[str, Any]:
 def pack(value: Any) -> Any:
     """``value`` without nulls, its lists of objects as tables."""
     if isinstance(value, dict):
-        # What a function of the project returned (``json``) is that program's data: its nulls stay.
-        return {k: v if k == "json" else pack(v) for k, v in value.items() if v is not None or k == "json"}
+        return {k: v if k in VERBATIM else pack(v) for k, v in value.items() if v is not None or k in VERBATIM}
     if not isinstance(value, list | tuple):
         return value
     if len(value) >= TABLE and all(isinstance(v, dict) for v in value):
@@ -93,9 +93,10 @@ def _rows(rows: list[Any], path: str, columns: list[str] | None) -> list[_List]:
     for i, row in enumerate(rows):
         cells = zip(columns, row, strict=True) if columns else [("", row)]
         for name, cell in cells:
-            # A short list in a list is one row (a pair, a point) and stays whole.
-            if isinstance(cell, dict) or (isinstance(cell, list) and (name or len(cell) > COLUMNS)):
-                inner += _lists(cell, f"{path}[{i}].{name}" if name else f"{path}[{i}]")
+            if isinstance(cell, dict | list):
+                found = _lists(cell, f"{path}[{i}].{name}" if name else f"{path}[{i}]")
+                # A short list in a list is one row (a pair, a point): only what is in it can be cut.
+                inner += [x for x in found if name or x.rows is not cell or len(cell) > COLUMNS]
     if len(rows) < 2:
         return inner
     return [_List(path, rows, columns, len(_dumps(rows)) - sum(x.own for x in inner)), *inner]

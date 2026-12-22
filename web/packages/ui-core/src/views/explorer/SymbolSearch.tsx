@@ -1,4 +1,5 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import {
   Input,
@@ -94,6 +95,13 @@ export function SymbolSearch(props: {
         <p className="cx-faint">
           Type a function, class or other name to open its code, callers and tests here. Files, on the left, lists every
           file and its symbols.
+        </p>
+      )}
+      {/\s/.test(q) && (
+        <p>
+          <Link to="/ask" search={{ q }}>
+            Ask “{q}” in plain words
+          </Link>
         </p>
       )}
       {q && (

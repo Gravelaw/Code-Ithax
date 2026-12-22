@@ -48,6 +48,8 @@ def test_what_a_function_returned_keeps_its_nulls() -> None:
     for value in (None, {"a": None}, [{"a": None}, {"a": 1}, {}]):
         done = {"error": None, "value": {"type": "x", "repr": repr(value), "json": value}}
         assert json.loads(Answers().write(done)) == {"value": done["value"]}
+    given = {"args": [{"a": None}], "kwargs": {"x": None}}
+    assert json.loads(Answers().write({"inputs": given, "case": None})) == {"inputs": given}
 
 
 def everything(answers: Answers, text: str) -> dict[str, list[Any]]:
@@ -151,6 +153,10 @@ def test_long_lists_in_a_list_and_the_lines_of_a_file_are_cut() -> None:
     body = json.loads(text)
     assert tokens(text) <= CAP and [c["list"] for c in body["cut"]] == ["value.json[0]"]
     assert body["value"]["json"][0] + rest(body["cut"][0]) == list(range(9000)) and body["value"]["json"][1] == [1, 2]
+    text = answers.write({"value": {"json": [["ok", list(range(9000))], ["b", [1]]]}})
+    body = json.loads(text)
+    assert tokens(text) <= CAP and [c["list"] for c in body["cut"]] == ["value.json[0][1]"]
+    assert body["value"]["json"][0][1] + rest(body["cut"][0]) == list(range(9000))
     lines = [f"line {i} of the file" for i in range(3000)]
     text = answers.write({"path": "a.py", "start_line": 1, "end_line": 3000, "lines": lines})
     body = json.loads(text)
