@@ -500,8 +500,9 @@ def build_mcp(backend: Backend, tools: Literal["all", "core"] = "all") -> MCPSer
         "is listed once with the level it was first reached at; truncated means limit nodes cut the walk. "
         "include_disputed also follows calls a precise indexer checked and did not confirm, marked disputed. "
         "unfollowed counts calls the index could not bind that may belong to this walk (callers: unbound calls "
-        "with a node's name; callees: unbound calls the nodes make): when it is over 0, an empty or short "
-        "list is not the whole answer."
+        "with a node's name; callees: unbound calls the nodes make), and "
+        "disputed the disputed calls left out: when either is over 0, an empty or short list is not the whole "
+        "answer."
     )
 
     @tool(description="Who calls a symbol, and who calls those, as a graph of nodes and edges." + calls_help)

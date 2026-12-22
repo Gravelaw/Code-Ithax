@@ -181,6 +181,8 @@ def test_impact_counts_the_callers_it_left_out_and_follows_them_when_asked(proj:
     out = services.impact(wid, symbol_id=save)
     assert out["affected"] == [] and out["hidden"] == {"disputed": 1, "low_confidence": 1}
     # One call up from write there is only save: its own callers are past the depth, not left out.
+    assert services.call_hierarchy(wid, write, "in", depth=1)["disputed"] == 0
+    assert services.call_hierarchy(wid, write, "in", depth=2)["disputed"] == 1
     assert services.impact(wid, symbol_id=write, depth=1)["hidden"] == {"disputed": 0, "low_confidence": 0}
     assert services.impact(wid, symbol_id=write, depth=2)["hidden"] == {"disputed": 1, "low_confidence": 1}
     low = services.impact(wid, symbol_id=save, min_confidence="low")

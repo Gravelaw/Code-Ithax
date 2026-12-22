@@ -2243,6 +2243,7 @@ describe("pruneCalls", () => {
       edges: [e("a", "b"), e("b", "c"), e("a", "d")],
       truncated: false,
       unfollowed: 0,
+      disputed: 0,
     });
     expect(pruneCalls(tree, NO_FILTERS)).toEqual({ kept: tree, hidden: 0 });
     const { kept, hidden } = pruneCalls(tree, { ...NO_FILTERS, symbols: ["function"] });
@@ -2270,6 +2271,7 @@ describe("buildCallTree", () => {
       edges: [e("a", "b"), e("b", "a")],
       truncated: false,
       unfollowed: 0,
+      disputed: 0,
     });
     expect(tree[0]?.node.id).toBe("b");
     expect(tree[0]?.children[0]?.node.id).toBe("a");

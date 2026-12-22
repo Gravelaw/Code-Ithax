@@ -882,8 +882,10 @@ def test_reads_can_include_disputed_edges(tmp_path: Path, services: Services) ->
     assert refs["total"] == 1 and refs["items"][0]["disputed"] is True
     assert services.find_references(wid, ENGINE_START)["total"] == 0
     tree = services.call_hierarchy(wid, ENGINE_START, "in", include_disputed=True)
-    assert [(e["src"], e["disputed"]) for e in tree["edges"]] == [(GO, True)]
-    assert services.call_hierarchy(wid, ENGINE_START, "in")["edges"] == []
+    assert [(e["src"], e["disputed"]) for e in tree["edges"]] == [(GO, True)] and tree["disputed"] == 0
+    short = services.call_hierarchy(wid, ENGINE_START, "in")
+    assert short["edges"] == [] and short["disputed"] == 1
+    assert services.call_hierarchy(wid, GO, "out")["disputed"] == 1
     focus = services.focus_graph(wid, ENGINE_START, hops=1, include_disputed=True)
     assert [(e["src"], e["disputed"]) for e in focus["edges"] if e["kind"] == "calls"] == [(GO, True)]
     assert not [e for e in services.focus_graph(wid, ENGINE_START, hops=1)["edges"] if e["kind"] == "calls"]
