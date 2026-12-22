@@ -65,7 +65,7 @@ export function BookmarksScreen() {
               ws={ws}
               mark={chosen}
               categories={categories}
-              onDeleted={() => navigate({ to: "/bookmarks", search: {} })}
+              onDeleted={() => navigate({ to: "/bookmarks", resetScroll: false, search: {} })}
             />
           ) : (
             <p className="cx-empty">
@@ -118,7 +118,7 @@ export function BookmarksScreen() {
               type="button"
               className="cx-edge-row"
               aria-pressed={b.id === selected}
-              onClick={() => navigate({ to: "/bookmarks", search: { mark: b.id } })}
+              onClick={() => navigate({ to: "/bookmarks", resetScroll: false, search: { mark: b.id } })}
             >
               <span className="cx-mono">{symbolName(b.anchor_symbol)}</span>{" "}
               <span className="cx-faint">

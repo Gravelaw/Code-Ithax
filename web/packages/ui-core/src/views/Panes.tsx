@@ -188,7 +188,8 @@ export function Panes({
   picked,
 }: {
   /** The row picked in the main pane's list, shown in the inspector: with the panes stacked, picking another
-   * scrolls the inspector into view. Left out on screens whose main pane shows the pick itself. */
+   * scrolls the inspector into view. A screen that keeps the pick in its URL navigates with
+   * `resetScroll: false`, or the router would then take the page to its top. Left out on screens whose main pane shows the pick itself. */
   picked?: string;
   /** What the inspector shows (the open symbol and tab): a folded inspector opens when it changes, so a
    * symbol or tab link is never opened out of sight. */

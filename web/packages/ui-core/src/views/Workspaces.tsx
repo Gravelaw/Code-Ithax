@@ -91,7 +91,7 @@ export function WorkspacesScreen() {
       setRoot("");
       setIndexError(undefined);
       await client.invalidateQueries({ queryKey: ["workspaces"] });
-      navigate({ to: "/workspaces", search: { ws: w.id } });
+      navigate({ to: "/workspaces", resetScroll: false, search: { ws: w.id } });
       // Opening a folder starts no index pass (the CLI starts one after it), so start it here; the folder
       // is added whether or not this starts.
       try {
@@ -146,7 +146,10 @@ export function WorkspacesScreen() {
             {all.map((w) => (
               <tr key={w.id} aria-current={w.id === selected ? "true" : undefined}>
                 <td>
-                  <Button className="cx-link" onPress={() => navigate({ to: "/workspaces", search: { ws: w.id } })}>
+                  <Button
+                    className="cx-link"
+                    onPress={() => navigate({ to: "/workspaces", resetScroll: false, search: { ws: w.id } })}
+                  >
                     {w.name}
                   </Button>
                   <span className="cx-faint cx-ws-root">{w.root}</span>
@@ -249,7 +252,7 @@ function WorkspaceDetails({
       onRemoved(ws.name, left);
       if (isOpen) choose(undefined);
       await client.invalidateQueries({ queryKey: ["workspaces"] });
-      navigate({ to: "/workspaces", search: {} });
+      navigate({ to: "/workspaces", resetScroll: false, search: {} });
     },
   });
   const d = detail.data;

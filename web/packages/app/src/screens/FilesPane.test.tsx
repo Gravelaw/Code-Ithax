@@ -491,19 +491,32 @@ describe("the Files pane on other screens", () => {
     const wide = window.matchMedia;
     window.matchMedia = ((q: string) => ({ matches: q === "(max-width: 900px)" })) as typeof window.matchMedia;
     const box = vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
-      return { top: this.getAttribute("data-key") === AREA ? 340 : 40 } as DOMRect;
+      if (this.classList.contains("cx-side-body")) return { top: 40, bottom: 140 } as DOMRect;
+      const top = this.getAttribute("data-key") === AREA ? 340 : 60;
+      return { top, bottom: top + 30 } as DOMRect;
     });
+    const toTop = vi.spyOn(window, "scrollTo").mockImplementation(() => {});
     onTestFinished(() => {
       delete (Element.prototype as Partial<Element>).scrollIntoView;
       window.matchMedia = wide;
       box.mockRestore();
+      toTop.mockRestore();
     });
-    setup("/bookmarks", { marks: true });
+    const { history } = setup("/bookmarks", { marks: true });
     const list = await screen.findByRole("list", { name: "Bookmarks" });
     await user.click(await within(list).findByText("Shape.area"));
     await waitFor(() => expect(scrolled).toEqual(["Inspector"]));
-    await waitFor(() => expect(document.querySelector(".cx-side-body")?.scrollTop).toBe(300));
+    await waitFor(() => expect(document.querySelector(".cx-side-body")?.scrollTop).toBe(230));
     expect(scrolled).toEqual(["Inspector"]);
+    // The router does not take the page back to its top after the pick.
+    await waitFor(() => expect(history.location.search).toContain("mark=b1"));
+    toTop.mockClear();
+    await user.click(within(list).getByText("get"));
+    await waitFor(() => expect(scrolled).toEqual(["Inspector", "Inspector"]));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(toTop).not.toHaveBeenCalled();
+    // get's file row is in view already: the list stays where it is.
+    expect(document.querySelector(".cx-side-body")?.scrollTop).toBe(230);
   });
 
   it("on Flows, Enter on a step opens it on the Explorer", async () => {

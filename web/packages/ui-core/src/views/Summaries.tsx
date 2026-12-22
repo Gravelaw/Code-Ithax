@@ -55,7 +55,10 @@ export function SummariesScreen() {
       ),
   });
   const items = list.data?.items ?? [];
-  const open = useCallback((summary: string) => navigate({ to: "/summaries", search: { summary } }), [navigate]);
+  const open = useCallback(
+    (summary: string) => navigate({ to: "/summaries", resetScroll: false, search: { summary } }),
+    [navigate],
+  );
   return (
     <Panes
       picked={selected}

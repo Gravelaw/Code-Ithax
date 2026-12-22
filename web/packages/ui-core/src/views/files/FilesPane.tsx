@@ -146,8 +146,13 @@ function useScrollTo(id: string | undefined, drawn: boolean) {
     const go = (el: HTMLElement) => {
       const list = el.closest(".cx-side-body");
       // With the panes stacked the page scrolls too: move the list only, not the page off what was picked.
-      if (list && isStacked()) list.scrollTop += el.getBoundingClientRect().top - list.getBoundingClientRect().top;
-      else el.scrollIntoView?.({ block: "nearest" });
+      if (list && isStacked()) {
+        const row = el.getBoundingClientRect();
+        const box = list.getBoundingClientRect();
+        // As block "nearest" does: a row in view stays where it is.
+        if (row.top < box.top) list.scrollTop += row.top - box.top;
+        else if (row.bottom > box.bottom) list.scrollTop += row.bottom - box.bottom;
+      } else el.scrollIntoView?.({ block: "nearest" });
       set({ scrollTo: undefined });
     };
     const now = find();

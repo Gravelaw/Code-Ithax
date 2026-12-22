@@ -33,13 +33,14 @@ After the fixes, axe reports no violations on any screen listed above, in either
 
 1.4.10 asks that content reads without scrolling both ways at 320 by 256 CSS pixels, a 1280 by 1024
 window at 400%. `scripts/reflow_check.mjs` opens every screen, the inspector's daily tabs, the zoom levels
-and the palette at that size and fails on what breaks it. It failed on every screen that has the shell:
+and the palette at that size, with tests, a note, a bookmark, a traced error and a change to show, picks a row
+in seven lists, and fails on what breaks it. (Summaries has no draft there, since writing one needs a model.) It failed on every screen that has the shell:
 
 | What | Before | Fix |
 |---|---|---|
 | The panes stacked but still shared one window's height | The main pane was 48 px tall, all padding, and the inspector 40 px | At 900 px and under the page scrolls and each pane is as tall as its content; Files keeps a scroll bar of its own |
 | Top bar and status line | One row, 359 px wide, cut off | Both wrap |
-| Choices such as Tests' views, the Overview's path field, long paths in Flows | Ran past the right edge | They wrap |
+| Choices such as Tests' views, the Overview's path field, long paths in Flows, long words in notes, the uses under Split | Ran past the right edge | They wrap |
 | Split's code | The whole pane was as wide as the longest line, at any window size | The code scrolls in its own box |
 | The palette | Ran past the bottom of the window | Its list takes the height that is left |
 

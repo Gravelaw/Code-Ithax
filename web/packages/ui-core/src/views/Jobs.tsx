@@ -87,7 +87,7 @@ export function JobsScreen() {
   const active = all.filter((j) => ACTIVE.includes(j.state));
   const ended = all.filter((j) => !ACTIVE.includes(j.state));
   const chosen = all.find((j) => j.id === selected);
-  const open = (id: string) => navigate({ to: "/jobs", search: { job: id } });
+  const open = (id: string) => navigate({ to: "/jobs", resetScroll: false, search: { job: id } });
   return (
     <Panes
       picked={selected}

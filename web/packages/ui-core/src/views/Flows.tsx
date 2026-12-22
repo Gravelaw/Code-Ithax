@@ -182,7 +182,7 @@ export function SymbolFlows({ ws, id }: { ws: string; id: string }) {
                 type="button"
                 className="cx-edge-row"
                 title={f.steps.map((s) => s.name).join(" → ")}
-                onClick={() => navigate({ to: "/flows", search: { entry: f.entry.id } })}
+                onClick={() => navigate({ to: "/flows", resetScroll: false, search: { entry: f.entry.id } })}
               >
                 <span className="cx-tag">{KIND_WORD[f.entry.kind] ?? f.entry.kind}</span>{" "}
                 <span className="cx-mono">{f.entry.name}</span>{" "}
@@ -311,7 +311,7 @@ export function FlowsScreen() {
               type="button"
               className="cx-edge-row"
               aria-pressed={e.id === selected}
-              onClick={() => navigate({ to: "/flows", search: { entry: e.id } })}
+              onClick={() => navigate({ to: "/flows", resetScroll: false, search: { entry: e.id } })}
             >
               <span className="cx-tag">{KIND_WORD[e.kind] ?? e.kind}</span> <span className="cx-mono">{e.name}</span>{" "}
               <span className="cx-faint">

@@ -359,7 +359,9 @@ export function ChangesScreen() {
                           aria-label={`${CHANGE[x.change] ?? x.change} ${qualName(x.symbol_id)} ${x.path} · ${what}`}
                           aria-current={x.symbol_id === selected ? "true" : undefined}
                           title={x.symbol_id}
-                          onClick={() => navigate({ to: "/changes", search: { symbol: x.symbol_id } })}
+                          onClick={() =>
+                            navigate({ to: "/changes", resetScroll: false, search: { symbol: x.symbol_id } })
+                          }
                         >
                           {qualName(x.symbol_id)}
                         </button>

@@ -200,7 +200,7 @@ export function NotesScreen() {
                 ws={ws}
                 note={chosen}
                 showSymbol
-                onDeleted={() => navigate({ to: "/notes", search: {} })}
+                onDeleted={() => navigate({ to: "/notes", resetScroll: false, search: {} })}
               />
             </>
           ) : selected && one.isError && !gone ? (
@@ -265,7 +265,7 @@ export function NotesScreen() {
               type="button"
               className="cx-note-card"
               aria-current={n.id === selected ? "true" : undefined}
-              onClick={() => navigate({ to: "/notes", search: { note: n.id } })}
+              onClick={() => navigate({ to: "/notes", resetScroll: false, search: { note: n.id } })}
             >
               <NoteCard n={n} />
             </button>
