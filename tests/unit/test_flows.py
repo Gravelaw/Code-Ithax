@@ -480,6 +480,49 @@ def test_a_property_runs_where_it_is_read_and_is_not_handed_on(tmp_path: Path) -
         services.close()
 
 
+def test_a_flow_goes_through_a_property_read_on_the_way_to_a_call(tmp_path: Path) -> None:
+    code = (
+        "class Link:\n    def send(self):\n        pass\n\n\nclass TestC:\n    @property\n    def conn(self):\n"
+        "        return self.make()\n\n    def make(self):\n        return Link()\n\n"
+        "    def test_go(self):\n        self.conn.send()\n"
+    )
+    services, wid = _open(tmp_path, {"m.py": code})
+    try:
+        flow = services.trace_flow(wid, entry_id="py:m.py:TestC.test_go")["flows"][0]
+        got = {(_short(e["src"]), _short(e["dst"])) for e in flow["edges"]}
+        assert {("m.py:TestC.test_go", "m.py:TestC.conn"), ("m.py:TestC.conn", "m.py:TestC.make")} <= got
+    finally:
+        services.close()
+
+
+@pytest.mark.parametrize(
+    ("line", "reads"),
+    [
+        ("self.p.go()", 1),
+        ("self.p.a.go()", 1),
+        ("return self.p.a", 1),
+        ("cls.p", 1),
+        ("call(self.p.a)", 1),
+        ("call(self.p)", 1),
+        ("self.p.a = 1", 1),
+        ("self.p += 1", 1),
+        ("self.p.a += 1", 1),
+        ("self.p = 1", 0),
+        ("self.other.go()", 0),
+        ("box.p.go()", 0),
+        ("f = lambda self: self.p.go()", 0),
+        ("def inner(): return self.p", 1),
+        ("def inner(self): return self.p", 0),
+        ("def inner():\n            def deep(): self.p.go()", 1),
+        ("match box:\n            case self.p: pass", 1),
+    ],
+)
+def test_a_property_read_through_self_is_a_read_in_every_form(line: str, reads: int) -> None:
+    src = f"class C:\n    @property\n    def p(self): pass\n    def go(self, box, cls):\n        {line}\n"
+    refs = PythonAdapter().extract("m.py", src.encode()).references
+    assert sum(r.local_target == "C.p" and not r.hidden for r in refs if r.kind == EdgeKind.READS) == reads
+
+
 def test_what_a_call_is_handed_through_a_local_name_is_a_read() -> None:
     src = b"""class C:
     def start(self, box, name):
