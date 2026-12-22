@@ -3238,3 +3238,44 @@ helper in `benchmarks/` with any other name. Ruled out: reading `asv.conf.json` 
   The roots only say where Jedi reads source: the guards on compiled modules and trust are unchanged. On
   Code-Ithax's own repository, confirmed calls went from 3,002 to 7,715 and disputed ones from 1,357 to
   393. `INDEX_SCHEMA_VERSION` is 43, so existing indexes are built and checked again.
+
+## ADR-82 Explore: a question in plain words is answered by a small ranked walk, within a token budget
+
+- Status: accepted (2026-12-22, Graph lane). Adds NAV-05; symbol search (NAV-01) is unchanged.
+- Problem: a person new to a project, and an agent at the start of a task, have a question and not a
+  name. Symbol search asks for every word at once, so "How is a background job cancelled?" found nothing
+  in this repository. The graph reads that could answer cost too much: here, a 2-hop focus graph of one
+  method took about 37,000 tokens, the outline of a large file 32,000 and the top module graph 24,000.
+- Decision: `explore` (service, `GET /explore`, MCP) answers in four steps, all from the index and the
+  files, with no model.
+  1. Words: names written as code are kept whole and in parts; other words are cut to a stem; words every
+     question has are dropped. Each word is matched on its own (FTS5, `bm25`), together with a short list
+     of words alike in code (remove, delete, drop) at half weight. A symbol's score is the sum over the
+     words it covers, times the share of words covered; a word that only its class, its module's
+     docstring or its path has counts for less. Tests, generated files and stubs count a quarter unless
+     the question is about tests.
+  2. Walk: the 24 best pass part of their score along calls, inheritance and overrides of medium
+     confidence or better, divided by the square root of their fan-out. What is reached is damped by how
+     many symbols use it, so a helper that everything calls does not fill the answer. Each further symbol
+     of one name counts 0.6 of the one before: it is mostly a wrapper (a route, a tool) of the first.
+  3. Order: callers before what they call, staying in one file where that leaves a choice; tests last.
+  4. Budget: every step gets a line, and fewer steps are kept when the lines alone would take over 70% of
+     the budget (2,000 tokens by default, 300 to 20,000). Then, best first, each gets its whole source, or
+     the lines that carry the question's words or use another step, until the budget is used. No one symbol
+     takes over two fifths of it, unless it was asked for with `expand`; one of those that does not fit is
+     sent from its first line, with the line where it was cut. No line is sent twice: a method whose
+     lines another step has says which step that is.
+  An answer is one text for agents, with the part of the ID that a file's symbols share written once and
+  links by step number, and the same steps as data for the app. A symbol ID is the way back to what was cut (`expand`), so nothing
+  is cached; `known` names symbols whose code the reader already has. Code of a file that changed since it
+  was indexed is marked, and left out when the symbol is no longer at its lines.
+- Measured (`scripts/bench_explore.py`; the expected symbols were picked by reading the code): on ten
+  questions about this repository, used to tune it, 65% of the 23 expected symbols were in answers of
+  about 1,900 tokens. On eight questions about httpx 0.27.2, which it was not tuned on, 81% of 16. Symbol
+  search found none of either. On the 5,300-file, 106,000-line benchmark project an answer takes 0.12 to
+  0.18 s.
+- Consequences: token counts are an estimate (3.5 characters a token), as no tokenizer is shipped. English
+  questions only. Words that share no stem and are not on the list are missed ("sent back" for
+  `set_cookie_header`); `missing` names words that matched nothing. A word list and weights are tuned by
+  the question sets, so a change to them must show both. Ruled out: embeddings (a model download, or code
+  leaving the machine), and an LLM rewriting the question (an agent already does that).

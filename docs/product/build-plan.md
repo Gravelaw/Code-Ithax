@@ -411,6 +411,17 @@ through the app, then fix what they hit)
    own import path; a title line above no longer hides a generated mark; #316, #317), the `skipped` count
    on the precise job (#318) and in Index status (#319). The Journeys lane ended with them.
 
+**Graph lane** (owner, 2026-12-22: join the ideas of CodeGraph, NVIDIA Auto Ontology and Headroom in one
+graph that people and agents can both walk; `docs/clean-room/nav-05-explore.md`)
+
+1. Done: `explore`, a question in plain words to a reading path within a token budget (NAV-05, ADR-82;
+   `GET /explore`, MCP `explore`), and the question sets that measure it.
+2. Next: the project's concepts as part of the graph: terms drafted from names, docstrings and folders,
+   tied to the symbols that carry them, corrected and certified by people, and used by `explore`.
+3. Then: smaller answers from the other MCP tools (compact text, caps by tokens) and fewer tool
+   descriptions sent up front (about 9,500 tokens for the 46 tools before `explore`).
+4. Then: an Ask screen for NAV-05 and the concepts.
+
 **Design and frontend review lane** (owner, 2026-12-22: review the design and the frontend of the
 application, then fix what it finds). IDs such as D1 and C1 are findings in
 `docs/reviews/design-frontend-2026-12.md`. Windows of 900 px or less, 400% zoom and reflow belong to the

@@ -736,6 +736,55 @@ class StartHereOut(BaseModel):
     truncated: bool  # more than 100 such links
 
 
+class ExploreStepOut(BaseModel):
+    step: int  # its place in the reading order, from 1
+    id: str
+    name: str
+    qualname: str
+    kind: str
+    path: str
+    lang: str
+    start_line: int
+    end_line: int
+    signature: str
+    doc: str  # its docstring's first sentence, '' when it has none
+    matched: list[str]  # the question's words its own name, signature or docstring has
+    via: str | None  # the match whose call or subclassing led here, when one did
+    known: bool  # named in `known`, or inside one that is: its code is not sent again
+    stale: bool  # the file changed since it was indexed, so lines may be off
+    # how much of its code `code` holds; "start" is the first lines of one named in `expand` that did not fit
+    detail: Literal["whole", "start", "excerpt", "line"]
+    code: str | None  # an excerpt's lines start with their line number
+    inside: int | None  # the step whose code already has this one's lines
+    cut: int | None  # with detail "start", the first line that was not sent
+
+
+class ExploreLinkOut(BaseModel):
+    src: str
+    dst: str
+    kind: str
+    confidence: str
+
+
+class ExploreMoreOut(BaseModel):
+    id: str
+    name: str
+    kind: str
+    path: str
+
+
+class ExploreOut(BaseModel):
+    question: str
+    words: list[str]  # what was looked for: names from the question, and the stems of its other words
+    missing: list[str]  # those nothing in the index matches
+    budget: int
+    tokens: int  # about how many `text` takes
+    steps: list[ExploreStepOut]  # in reading order: callers before what they call
+    links: list[ExploreLinkOut]  # calls and subclassing between the steps
+    more: list[ExploreMoreOut]  # the next best matches, by name only
+    text: str  # the same answer as one text, as agents get it
+
+
 class SummaryContextOut(BaseModel):
     path: str  # the folder, '' for the project
     kind: Literal["module", "readme"]
