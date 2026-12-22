@@ -418,9 +418,10 @@ graph that people and agents can both walk; `docs/clean-room/nav-05-explore.md`)
 
 1. Done: `explore`, a question in plain words to a reading path within a token budget (NAV-05, ADR-82;
    `GET /explore`, MCP `explore`), and the question sets that measure it.
-2. Next: the project's concepts as part of the graph: terms drafted from names, docstrings and folders,
-   tied to the symbols that carry them, corrected and certified by people, and used by `explore`.
-3. Then: smaller answers from the other MCP tools (compact text, caps by tokens) and fewer tool
+2. Done: concepts, the project's own words drafted from names, files and docstrings, approved or corrected
+   by the user and used by `explore` (NAV-06, ADR-83; `GET /concepts`, MCP `concepts`); docstrings of Python
+   modules and classes are indexed.
+3. Next: smaller answers from the other MCP tools (compact text, caps by tokens) and fewer tool
    descriptions sent up front (about 9,500 tokens for the 46 tools before `explore`).
 4. Then: an Ask screen for NAV-05 and the concepts.
 

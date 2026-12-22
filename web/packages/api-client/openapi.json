@@ -1047,6 +1047,248 @@
         ],
         "type": "object"
       },
+      "ConceptCodeOut": {
+        "properties": {
+          "doc": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "kind",
+          "path",
+          "doc"
+        ],
+        "type": "object"
+      },
+      "ConceptDetailOut": {
+        "properties": {
+          "aliases": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "code": {
+            "items": {
+              "$ref": "#/components/schemas/ConceptCodeOut"
+            },
+            "type": "array"
+          },
+          "drafted_meaning": {
+            "type": "string"
+          },
+          "files": {
+            "type": "integer"
+          },
+          "home": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ConceptHomeOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "meaning": {
+            "type": "string"
+          },
+          "related": {
+            "items": {
+              "$ref": "#/components/schemas/ConceptLinkOut"
+            },
+            "type": "array"
+          },
+          "status": {
+            "enum": [
+              "draft",
+              "approved",
+              "hidden"
+            ],
+            "type": "string"
+          },
+          "symbols": {
+            "type": "integer"
+          },
+          "term": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "term",
+          "status",
+          "meaning",
+          "drafted_meaning",
+          "aliases",
+          "home",
+          "symbols",
+          "files",
+          "code",
+          "related"
+        ],
+        "type": "object"
+      },
+      "ConceptHomeOut": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "kind",
+          "path"
+        ],
+        "type": "object"
+      },
+      "ConceptIn": {
+        "properties": {
+          "aliases": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "meaning": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "status": {
+            "default": "approved",
+            "enum": [
+              "approved",
+              "hidden"
+            ],
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "ConceptLinkOut": {
+        "properties": {
+          "term": {
+            "type": "string"
+          },
+          "used_by": {
+            "type": "integer"
+          },
+          "uses": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "term",
+          "uses",
+          "used_by"
+        ],
+        "type": "object"
+      },
+      "ConceptOut": {
+        "properties": {
+          "aliases": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "drafted_meaning": {
+            "type": "string"
+          },
+          "files": {
+            "type": "integer"
+          },
+          "home": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ConceptHomeOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "meaning": {
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "draft",
+              "approved",
+              "hidden"
+            ],
+            "type": "string"
+          },
+          "symbols": {
+            "type": "integer"
+          },
+          "term": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "term",
+          "status",
+          "meaning",
+          "drafted_meaning",
+          "aliases",
+          "home",
+          "symbols",
+          "files"
+        ],
+        "type": "object"
+      },
+      "ConceptsOut": {
+        "properties": {
+          "counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ConceptOut"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "items",
+          "counts"
+        ],
+        "type": "object"
+      },
       "CoverSymbolOut": {
         "properties": {
           "id": {
@@ -1982,6 +2224,21 @@
         ],
         "type": "object"
       },
+      "ExploreConceptOut": {
+        "properties": {
+          "meaning": {
+            "type": "string"
+          },
+          "term": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "term",
+          "meaning"
+        ],
+        "type": "object"
+      },
       "ExploreLinkOut": {
         "properties": {
           "confidence": {
@@ -2033,6 +2290,12 @@
           "budget": {
             "type": "integer"
           },
+          "concepts": {
+            "items": {
+              "$ref": "#/components/schemas/ExploreConceptOut"
+            },
+            "type": "array"
+          },
           "links": {
             "items": {
               "$ref": "#/components/schemas/ExploreLinkOut"
@@ -2076,6 +2339,7 @@
         "required": [
           "question",
           "words",
+          "concepts",
           "missing",
           "budget",
           "tokens",
@@ -8176,6 +8440,203 @@
           }
         },
         "summary": "Update Cluster"
+      }
+    },
+    "/api/v1/ws/{ws}/concept": {
+      "delete": {
+        "description": "Drop what was decided: a word of the code is a draft again.",
+        "operationId": "forget_concept_api_v1_ws__ws__concept_delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ws",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "term",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Forget Concept"
+      },
+      "get": {
+        "description": "One concept: its code, the most used first, and the concepts it works with.",
+        "operationId": "get_concept_api_v1_ws__ws__concept_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ws",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "term",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConceptDetailOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Concept"
+      },
+      "put": {
+        "description": "Approve a word with a meaning and other words for it, or hide it. A word the code lacks can be added.",
+        "operationId": "put_concept_api_v1_ws__ws__concept_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ws",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "term",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConceptIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConceptDetailOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Concept"
+      }
+    },
+    "/api/v1/ws/{ws}/concepts": {
+      "get": {
+        "description": "The project's own words, each with a meaning and the code behind it (NAV-06): approved ones first,\nthen drafts found in the code. Hidden ones only with status=hidden.",
+        "operationId": "list_concepts_api_v1_ws__ws__concepts_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ws",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "default": "",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "default": "",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConceptsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Concepts"
       }
     },
     "/api/v1/ws/{ws}/definition": {

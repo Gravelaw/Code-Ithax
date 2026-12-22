@@ -33,6 +33,11 @@ CREATE TABLE IF NOT EXISTS bookmarks (                         -- ADR-48: anchor
   anchor_state TEXT NOT NULL DEFAULT 'attached', anchor_peers TEXT,
   created_at TEXT NOT NULL, updated_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS concepts (                          -- ADR-83: what the user decided about a word
+  key TEXT PRIMARY KEY, term TEXT NOT NULL,                      -- key: the stems of the term's words
+  status TEXT NOT NULL, meaning TEXT NOT NULL,                   -- approved|hidden
+  aliases TEXT NOT NULL DEFAULT '[]', updated_at TEXT NOT NULL   -- aliases: JSON list of other words for it
+);
 CREATE TABLE IF NOT EXISTS node_styles (symbol_id TEXT PRIMARY KEY, label TEXT, color TEXT, tooltip TEXT);
 CREATE TABLE IF NOT EXISTS saved_views (id TEXT PRIMARY KEY, name TEXT NOT NULL, spec TEXT NOT NULL, created_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS cluster_pins (cluster_key TEXT PRIMARY KEY, name TEXT NOT NULL);  -- never written; cluster_overrides holds renames and pins
