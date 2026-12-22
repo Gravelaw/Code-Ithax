@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -41,6 +42,12 @@ def test_a_list_of_objects_is_a_table_and_nulls_are_left_out() -> None:
     assert pack(rows(2)) == [{k: v for k, v in r.items() if v is not None} for r in rows(2)]  # two: no shorter
     odd = [{"a": 1}, {"b": [{"x": 1}] * 3}, {"a": 0}]
     assert unpack(pack(odd)) == [{"a": 1}, {"b": [{"x": 1}] * 3}, {"a": 0}]
+
+
+def test_what_a_function_returned_keeps_its_nulls() -> None:
+    for value in (None, {"a": None}, [{"a": None}, {"a": 1}, {}]):
+        done = {"error": None, "value": {"type": "x", "repr": repr(value), "json": value}}
+        assert json.loads(Answers().write(done)) == {"value": done["value"]}
 
 
 def everything(answers: Answers, text: str) -> dict[str, list[Any]]:
@@ -162,6 +169,26 @@ async def test_agents_read_the_rest_with_more(services: Services, tmp_path: Path
     assert "function_number_599" not in text and "function_number_" in more.content[0].text  # type: ignore[union-attr]
     with pytest.raises(ToolError, match="no longer kept"):
         await mcp.call_tool("more", {"handle": "nope"})
+
+
+@pytest.mark.anyio
+async def test_nothing_names_a_tool_that_the_core_set_leaves_out(services: Services) -> None:
+    class Facts:
+        async def call(self, method: str, **params: Any) -> Any:
+            return {"path": "a.py", "start_line": 1, "end_line": 2}
+
+    async def texts(which: Any) -> set[str]:
+        mcp = build_mcp(Facts(), which)
+        args = {"workspace": "w", "symbol_id": "py:a.py:f"}
+        prompts = [await mcp.get_prompt(p.name, {a.name: args[a.name] for a in p.arguments or [] if a.name in args})
+                   for p in await mcp.list_prompts()]  # fmt: skip
+        assert len(prompts) == 3
+        said = [mcp.instructions or "", *((t.description or "") for t in await mcp.list_tools())]
+        return set(re.findall(r"\w+", " ".join([*said, *(str(m.content) for p in prompts for m in p.messages)])))
+
+    left_out = {t.name for t in await build_mcp(LocalBackend(services)).list_tools()} - CORE
+    assert not left_out & await texts("core")
+    assert {"get_callees", "diff_symbol", "get_code_for_test", "untested_lines", "list_tests"} <= await texts("all")
 
 
 @pytest.mark.anyio

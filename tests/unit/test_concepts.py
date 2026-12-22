@@ -179,6 +179,14 @@ def test_words_that_differ_by_a_sign_or_an_alphabet_are_different_words(services
         assert [c["term"] for c in services.explore(shop, f"what about {term}?")["concepts"]] == [term]
 
 
+def test_other_words_widen_the_search_for_a_term_that_no_name_has(services: Services, shop: str) -> None:
+    for term in ("Müller", "C++"):
+        services.put_concept(shop, term, meaning="Who sends.", aliases=["parcel"])
+        steps = services.explore(shop, f"how is {term} handled")["steps"]
+        assert "py:shop/parcels.py:send_parcel" in [s["id"] for s in steps]
+        services.forget_concept(shop, term)
+
+
 def test_marks_are_part_of_a_word_and_an_accent_has_one_form(services: Services, shop: str) -> None:
     assert said("हिन्दी") == ["हिन्दी"] and said("cafe\u0301") == said("caf\u00e9") == ["caf\u00e9"]
     for term in ("हिन्दी", "हिन्दू"):

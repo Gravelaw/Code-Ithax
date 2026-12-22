@@ -310,6 +310,10 @@ def build_mcp(backend: Backend, tools: Literal["all", "core"] = "all") -> MCPSer
 
         return register
 
+    def offered(*names: str) -> list[str]:
+        """Those of ``names`` that this server has, for texts that point to them."""
+        return [n for n in names if tools == "all" or n in CORE]
+
     @tool(description="The next part of a list that was cut: `handle` is the `more` value of its `cut` entry.")
     async def more(*, handle: str) -> str:
         if (part := answers.more(handle)) is None:
@@ -893,7 +897,7 @@ def build_mcp(backend: Backend, tools: Literal["all", "core"] = "all") -> MCPSer
         "workspace's agent policy: by default the user must allow each run in Code-Ithax. Then the answer is "
         "state 'pending' with an approval_id: tell the user, and once they allow it call run_tests again "
         "with the same arguments and that approval_id. 'started' gives a job_id: poll job_status, then read "
-        "results with list_tests."
+        f"results with {offered('list_tests', 'get_tests_for')[0]}."
     )
     async def run_tests(
         *,
@@ -1043,7 +1047,7 @@ def build_mcp(backend: Backend, tools: Literal["all", "core"] = "all") -> MCPSer
         return await backend.call("job_status", workspace=workspace, job_id=job_id)
 
     _resources(mcp, backend)
-    _prompts(mcp, backend)
+    _prompts(mcp, backend, offered)
     return mcp
 
 
@@ -1101,9 +1105,9 @@ def _context(title: str, data: Any) -> str:
     return f"{title}:\n```json\n{json.dumps(data, indent=1)}\n```"
 
 
-def _prompts(mcp: MCPServer, backend: Backend) -> None:
-    """Prompts (ADR-69): a user message with the index's facts already fetched, and which tools
-    to call for more. ``workspace`` is an id or an absolute folder path, as for tools."""
+def _prompts(mcp: MCPServer, backend: Backend, offered: Callable[..., list[str]]) -> None:
+    """Prompts (ADR-69): a user message with the index's facts already fetched, and which of the
+    ``offered`` tools to call for more. ``workspace`` is an id or an absolute folder path, as for tools."""
 
     async def call(method: str, **params: Any) -> Any:
         try:
@@ -1125,8 +1129,9 @@ def _prompts(mcp: MCPServer, backend: Backend) -> None:
         return "\n\n".join([
             f"Explain `{symbol_id}`: what it does, its inputs and outputs, side effects, and how the rest "
             "of the code uses it. Ground each claim in the source and the call edges below; say when an "
-            "edge has low confidence. For more, call get_callers, get_callees, find_references or "
-            f"get_tests_for with workspace `{workspace}`.",
+            "edge has low confidence. For more, call "
+            f"{', '.join(offered('get_callers', 'get_callees', 'find_references', 'get_tests_for'))} "
+            f"with workspace `{workspace}`.",
             _context("The symbol, from the Code-Ithax index", sym),
         ])  # fmt: skip
 
@@ -1136,8 +1141,8 @@ def _prompts(mcp: MCPServer, backend: Backend) -> None:
         return "\n\n".join([
             "Review these uncommitted changes as a careful reviewer: correctness bugs first, then missing "
             "tests and risky callers. For each changed symbol, call impact (with its symbol_id) to see what "
-            "depends on it, diff_symbol for its text before and after, and get_tests_for for the tests to "
-            f"run. Use workspace `{workspace}`. Report findings with file and line.",
+            f"depends on it{', diff_symbol for its text before and after,' * bool(offered('diff_symbol'))} and "
+            f"get_tests_for for the tests to run. Use workspace `{workspace}`. Report findings with file and line.",
             _context("Changed symbols, from the Code-Ithax index", changes),
         ])  # fmt: skip
 
@@ -1147,9 +1152,11 @@ def _prompts(mcp: MCPServer, backend: Backend) -> None:
         tests = await call("tests_for", workspace=workspace, symbol_id=symbol_id)
         return "\n\n".join([
             f"Write tests for `{symbol_id}`. Follow the framework, folder and style of the project's "
-            "existing tests (get_code_for_test shows one). Cover its normal results, edge cases and errors, "
-            "and the behaviour its callers rely on. Do not repeat what the tests below already cover; "
-            f"untested_lines shows lines no test reaches. Use workspace `{workspace}`.",
+            f"existing tests{' (get_code_for_test shows one)' * bool(offered('get_code_for_test'))}. "
+            "Cover its normal results, edge cases and errors, and the behaviour its callers rely on. Do not "
+            "repeat what the tests below already cover"
+            f"{'; untested_lines shows lines no test reaches' * bool(offered('untested_lines'))}. "
+            f"Use workspace `{workspace}`.",
             _context("The symbol, from the Code-Ithax index", sym),
             _context("Tests linked to it now", tests),
         ])  # fmt: skip

@@ -42,7 +42,8 @@ def _flat(row: dict[str, Any]) -> dict[str, Any]:
 def pack(value: Any) -> Any:
     """``value`` without nulls, its lists of objects as tables."""
     if isinstance(value, dict):
-        return {k: pack(v) for k, v in value.items() if v is not None}
+        # What a function of the project returned (``json``) is that program's data: its nulls stay.
+        return {k: v if k == "json" else pack(v) for k, v in value.items() if v is not None or k == "json"}
     if not isinstance(value, list | tuple):
         return value
     if len(value) >= TABLE and all(isinstance(v, dict) for v in value):

@@ -377,6 +377,8 @@ def explore(
         raise CodeIthaxError("not_found", f"no symbol {lost[0]}")
 
     glossary, also = _mentioned(question, concepts)
+    # Words of a concept that no search for a name finds (Müller, C++) are looked for by its other words.
+    terms += [w for w in also if w not in terms and not (w.isascii() and w.isalnum())]
     hits, missing = _match(store, terms, tests, also)
     top = max((h.score for h in hits.values()), default=1.0) or 1.0
     for sid, sym in asked.items():  # asked for by name: always first
