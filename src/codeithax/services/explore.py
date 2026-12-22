@@ -424,8 +424,9 @@ def _write(
         have = {i: held[sym.path, i] for i in span if (sym.path, i) in held}
         if step["known"] and sid not in asked:
             continue
-        if len(have) == len(span):
-            step["inside"] = have[sym.start_line]["step"]
+        had = {i for i in span if (sym.path, i) in old and i not in have} if sid not in asked else set()
+        if have and len(have) + len(had) == len(span):
+            step["inside"] = have[min(have)]["step"]
             continue
         if sid not in asked and left <= 20:
             continue
@@ -436,7 +437,6 @@ def _write(
         if not lines or (step["stale"] and not any(sym.name in line for line in lines[:5])):
             continue  # gone, or the file moved on since it was indexed: these are some other symbol's lines
         lines = [s.rstrip() for s in lines]
-        had = {i for i in span if (sym.path, i) in old} if sid not in asked else set()
         whole = "\n".join(_without(lines, sym.start_line, had))
         others = {s["id"]: s for s in have.values()}.values()
         parts = [s for s in others if _holds(step, s)]
@@ -473,7 +473,8 @@ def _write(
                 held[sym.path, i] = step
     for step in steps.values():
         if step["inside"]:  # the step that has it in the end: a later one may have taken it over
-            step["inside"] = held[step["path"], step["start_line"]]["step"]
+            places = ((step["path"], i) for i in range(step["start_line"], step["end_line"] + 1))
+            step["inside"] = next(held[at]["step"] for at in places if at in held)
 
 
 def _without(lines: list[str], start: int, had: Collection[int]) -> list[str]:

@@ -300,6 +300,20 @@ def test_a_known_method_is_left_out_of_its_class(tmp_path: Path, services: Servi
     assert "return 11" in services.explore(wid, expand=["py:a.py:Cart"], known=["py:a.py:Cart.cart_total"])["text"]
 
 
+def test_what_is_asked_for_is_sent_also_when_it_is_known(tmp_path: Path, services: Services) -> None:
+    code = "class Cart:\n    def cart_total(self):\n        def cart_in():\n            return 11\n        return cart_in\n"
+    code += "\n    def cart_clear(self):\n        return 22\n"
+    wid = project(services, tmp_path / "p", {"a.py": code})
+    total = "py:a.py:Cart.cart_total"
+    nested = next(i["id"] for i in services.search_symbols(wid, "cart_in")["items"])
+    for known in (total, nested):
+        out = services.explore(wid, "cart", expand=[total], known=[known])
+        assert out["text"].count("return 11") == 1 and "return 22" in out["text"]
+    # Not asked for: the method is in its class, but for the function the reader knows.
+    out = services.explore(wid, "cart", known=[nested])
+    assert "return 11" not in out["text"] and out["text"].count("return cart_in") == 1
+
+
 def test_inside_names_the_step_that_has_the_code(tmp_path: Path, services: Services) -> None:
     code = "def outer():\n    def mid():\n        def inner():\n            return 1\n        return inner\n"
     wid = project(services, tmp_path / "p", {"a.py": code})
