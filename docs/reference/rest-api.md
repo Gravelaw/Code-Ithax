@@ -30,6 +30,10 @@ schema is `web/packages/api-client/openapi.json` in the repository.
 | PATCH | `/api/v1/ws/{ws}/bookmarks/{mark_id}` | Change a bookmark's category or comment, or move it to another symbol (which ends its review). |
 | GET | `/api/v1/ws/{ws}/clusters` | Module clusters (ADPT-01) with a file under a path prefix, largest first, with their files. |
 | PATCH | `/api/v1/ws/{ws}/clusters/{cluster_id}` | Rename a module cluster ('' gives back the computed name), or pin it so that it keeps its files when the clusters are computed again (ADPT-01, ADR-47). Kept in state.db. |
+| DELETE | `/api/v1/ws/{ws}/concept` | Drop what was decided: a word of the code is a draft again. |
+| GET | `/api/v1/ws/{ws}/concept` | One concept: its code, the most used first, and the concepts it works with. |
+| PUT | `/api/v1/ws/{ws}/concept` | Approve a word with a meaning and other words for it, or hide it. A word the code lacks can be added. |
+| GET | `/api/v1/ws/{ws}/concepts` | The project's own words, each with a meaning and the code behind it (NAV-06): approved ones first, then drafts found in the code. Hidden ones only with status=hidden. |
 | GET | `/api/v1/ws/{ws}/definition` | What the name at a 1-based line and column refers to. |
 | GET | `/api/v1/ws/{ws}/editor` | Where a symbol (id) or an indexed file (path, first line) is on disk, and links that open it in VS Code or a JetBrains IDE. Give one of id and path. |
 | POST | `/api/v1/ws/{ws}/editor/open` | Run the user's editor command on a symbol (id) or an indexed file (path); 409 when none is set. |
