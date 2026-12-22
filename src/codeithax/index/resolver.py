@@ -25,7 +25,6 @@ from __future__ import annotations
 
 import posixpath
 import weakref
-from collections import Counter
 from collections.abc import Callable, Collection, Iterable, Mapping
 from typing import Any
 
@@ -78,16 +77,23 @@ class SourceRoots:
         self._packages = _packages(paths)
         self._imports = imports
         self._leads: dict[str, set[str]] = {}  # top-level name -> the names its files import, under any root
-        tops: dict[str, set[str]] = {}  # root -> the top-level names under it
+        self._roots = {r for p in paths if (r := _source_root(p, self._packages))}
+        under: dict[str, set[str]] = {}  # name -> the roots ("" the workspace) it can be imported from
         for path in paths:
-            self._leads.setdefault(path.split("/")[0], set()).update(imports.get(path, ()))
-            root = _source_root(path, self._packages)
-            if root is not None:
+            folders = [""] + [path[:i] for i, c in enumerate(path) if c == "/"]
+            for root in folders:
+                if root and root not in self._roots:
+                    continue
+                # Any file or folder below a root can be imported, a script or a folder with no __init__.py
+                # too; only a project's own folder (one/ of one/calc/) is no module of the workspace.
                 top = path[len(root) + 1 if root else 0 :].split("/")[0].removesuffix(".pyi").removesuffix(".py")
-                tops.setdefault(root, set()).add(top)
                 self._leads.setdefault(top, set()).update(imports.get(path, ()))
-        seen = Counter(name for names in tops.values() for name in names)
-        self._shared = {r: {n for n in names if seen[n] > 1} for r, names in sorted(tops.items()) if r}
+                if root or top not in self._roots:
+                    under.setdefault(top, set()).add(root)
+        self._shared: dict[str, set[str]] = {r: set() for r in sorted(self._roots)}
+        for name, roots in under.items():
+            for root in roots - {""} if len(roots) > 1 else ():
+                self._shared[root].add(name)
 
     def _own(self, path: str) -> str | None:
         """The file's source root; for a script in no package, the nearest root it lies in (the folder of
@@ -96,7 +102,7 @@ class SourceRoots:
         folder = path
         while root is None and "/" in folder:
             folder = folder.rsplit("/", 1)[0]
-            root = folder if folder in self._shared else None
+            root = folder if folder in self._roots else None
         return root
 
     def of(self, path: str) -> tuple[str, ...]:

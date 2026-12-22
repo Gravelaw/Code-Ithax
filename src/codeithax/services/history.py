@@ -218,6 +218,7 @@ def uncommitted(ws: Workspace, path_prefix: str = "", limit: int = 1000) -> dict
         "elsewhere": elsewhere[:limit],
         "elsewhere_total": len(elsewhere),
         "unread": unread[:limit],
+        "unread_total": len(unread),
     }
 
 

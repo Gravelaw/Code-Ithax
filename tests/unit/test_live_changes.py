@@ -82,7 +82,11 @@ def test_a_change_outside_every_function_names_its_file(
     unread = lambda rel, data, ad: None if rel == "calc.py" else real(rel, data, ad)  # noqa: E731
     monkeypatch.setattr(history, "symbols_of", unread)
     got = services.uncommitted_changes(wid)
-    assert (got["elsewhere"], got["unread"]) == (["limits.py"], ["calc.py"])  # not compared, but never "no change"
+    assert (got["elsewhere"], got["unread"], got["unread_total"]) == (
+        ["limits.py"],
+        ["calc.py"],
+        1,
+    )  # not compared, but never "no change"
 
 
 def test_a_symbol_diff_between_versions_follows_its_renames(tmp_path: Path, services: Services, via: str) -> None:

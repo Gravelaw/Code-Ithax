@@ -19,6 +19,7 @@ const CHANGES: Uncommitted = {
   elsewhere: [] as string[],
   elsewhere_total: 0,
   unread: [] as string[],
+  unread_total: 0,
   items: [
     {
       symbol_id: "py:app/area.py:area",
@@ -268,8 +269,14 @@ describe("changes", () => {
     expect(await screen.findByText("No uncommitted changes since HEAD (c0ffee01).")).toBeTruthy();
     cleanup();
     // A file that could not be parsed did change.
-    app("/changes", { changes: { ...CHANGES, items: [], total: 0, files: 0, unread: ["app/odd.py"] } });
+    app("/changes", {
+      changes: { ...CHANGES, items: [], total: 0, files: 0, unread: ["app/odd.py"], unread_total: 3 },
+    });
     expect(await screen.findByText("app/odd.py")).toBeTruthy();
+    expect(screen.getByText(/ and 2 more/)).toBeTruthy();
+    expect(
+      screen.getByText(/^No function or class changed in the files that could be compared since HEAD/),
+    ).toBeTruthy();
     expect(screen.queryByText(/No uncommitted changes/)).toBeNull();
     cleanup();
     // A changed constant is no changed function: the file is named, never "no changes".

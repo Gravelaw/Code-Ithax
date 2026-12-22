@@ -226,6 +226,7 @@ function setup(at: string, opts: { lateWorkspaces?: boolean; marks?: boolean } =
           elsewhere: [],
           elsewhere_total: 0,
           unread: [],
+          unread_total: 0,
         };
       // Notes, bookmarks, styles and the reading order: none.
       return { items: [], total: 0, categories: [], styles: [], steps: [], found: false, path: "" };

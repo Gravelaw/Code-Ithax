@@ -325,7 +325,7 @@ export function ChangesScreen() {
       {c && c.head !== null && (
         <p className="cx-faint">
           {c.items.length === 0 && c.elsewhere.length + c.unread.length > 0
-            ? `No function or class changed since HEAD (${c.head.slice(0, 8)}).`
+            ? `No function or class changed${c.unread.length > 0 ? " in the files that could be compared" : ""} since HEAD (${c.head.slice(0, 8)}).`
             : c.items.length === 0
               ? `No uncommitted changes since HEAD (${c.head.slice(0, 8)}).`
               : `Changed since HEAD (${c.head.slice(0, 8)}), staged or not.`}
@@ -353,6 +353,7 @@ export function ChangesScreen() {
       {c && c.unread.length > 0 && (
         <p className="cx-empty">
           Changed, but could not be read to compare: <span className="cx-mono">{c.unread.join(", ")}</span>
+          {c.unread_total > c.unread.length && ` and ${c.unread_total - c.unread.length} more`}
         </p>
       )}
       {/* Grouped by file, each a table: Symbol, Change, What changed (the mockup's Changes board). */}

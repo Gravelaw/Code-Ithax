@@ -6364,6 +6364,9 @@
               "type": "string"
             },
             "type": "array"
+          },
+          "unread_total": {
+            "type": "integer"
           }
         },
         "required": [
@@ -6374,7 +6377,8 @@
           "items",
           "elsewhere",
           "elsewhere_total",
-          "unread"
+          "unread",
+          "unread_total"
         ],
         "type": "object"
       },

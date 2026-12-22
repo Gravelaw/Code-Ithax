@@ -113,17 +113,30 @@ def test_source_roots_leave_out_a_name_two_projects_share() -> None:
     assert roots.of("one/main.py") == ("one", "lib", "src")  # a script beside the package it imports
     assert roots.of("top/n.py") == ("lib", "one", "src", "two")  # no way to calc: no guess to make
     assert roots.of("top/far.py") == ("lib", "src")  # to calc by way of tool
+    same = SourceRoots(["calc/calc/__init__.py", "tests/t.py"], {"tests/t.py": {"calc"}})
+    assert same.of("tests/t.py") == ("calc",)  # the project's folder, named as its package, is no module
 
 
-def test_a_shared_name_behind_another_import_never_confirms_the_wrong_project(tmp_path: Path, store: Store) -> None:
+@pytest.mark.parametrize(
+    ("module", "files"),
+    [
+        ("shop", {"two/shop/__init__.py": "from calc.a import price\n"}),
+        ("main", {"two/main.py": "from calc.a import price\n"}),  # a script beside the package
+        ("helpers.x", {"two/helpers/x.py": "from calc.a import price\n"}),  # a folder with no __init__.py
+        ("main", {"one/main.py": SHOP, "two/main.py": SHOP}),  # two scripts of one name
+        ("calc.a", {"calc/a.py": SHOP}),  # a folder of the workspace itself, no __init__.py
+    ],
+)
+def test_a_shared_name_never_confirms_a_call_to_the_wrong_project(
+    tmp_path: Path, store: Store, module: str, files: dict[str, str]
+) -> None:
     calc = {f"{r}/calc/{f}": s for r in ("one", "two") for f, s in (("__init__.py", ""), ("a.py", SHOP))}
-    shop = {"two/shop/__init__.py": "from calc.a import price\n", "top/__init__.py": ""}
-    root = _write(
-        tmp_path / "p", {**calc, **shop, "top/m.py": "from shop import price\n\n\ndef pay():\n    price(1)\n"}
-    )
+    user = f"from {module} import price\n\n\ndef pay():\n    price(1)\n"
+    root = _write(tmp_path / "p", {**calc, **files, "top/__init__.py": "", "top/m.py": user})
     index_workspace(root, store)
     upgrade_calls(root, store, threading.Lock())
-    assert not [d for s, d, k, c in store.edge_snapshot() if k == "calls" and s.endswith(":pay") and c == "high"]
+    high = {d for s, d, k, c in store.edge_snapshot() if k == "calls" and s.endswith(":pay") and c == "high"}
+    assert high <= {"py:calc/a.py:price"}
 
 
 @pytest.mark.parametrize(
