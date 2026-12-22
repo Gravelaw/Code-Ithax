@@ -1,5 +1,6 @@
 import { createRootRoute, createRoute, redirect } from "@tanstack/react-router";
 import type { ReactNode } from "react";
+import { AskScreen } from "./views/Ask.tsx";
 import { BookmarksScreen } from "./views/Bookmarks.tsx";
 import { ChangesScreen } from "./views/Changes.tsx";
 import { ErrorsScreen } from "./views/Errors.tsx";
@@ -44,6 +45,16 @@ export function makeRouteTree(Root: () => ReactNode) {
       ...(typeof s.tab === "string" ? { tab: s.tab } : {}),
       ...(ZOOMS.includes(s.zoom as Zoom) ? { zoom: s.zoom as Zoom } : {}),
       ...(VIEW_MODES.includes(s.view as ViewMode) ? { view: s.view as ViewMode } : {}),
+    }),
+  });
+  const ask = createRoute({
+    getParentRoute: () => root,
+    path: "/ask",
+    component: AskScreen,
+    // ?q=<question> is what was asked, so an answer is a link; ?word=<term> is the word in the inspector.
+    validateSearch: (s: Record<string, unknown>): { q?: string; word?: string } => ({
+      ...(s.q !== undefined && s.q !== "" ? { q: String(s.q) } : {}),
+      ...(s.word !== undefined && s.word !== "" ? { word: String(s.word) } : {}),
     }),
   });
   const overview = createRoute({
@@ -147,6 +158,7 @@ export function makeRouteTree(Root: () => ReactNode) {
   return root.addChildren([
     home,
     explorer,
+    ask,
     errors,
     overview,
     stats,

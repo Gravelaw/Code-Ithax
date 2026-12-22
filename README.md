@@ -13,6 +13,8 @@ or by insane Valve programmers.
 
 ## What it does
 
+- **Ask in plain words.** Ask answers "How is a job cancelled?" with the code to read, in order, and explains
+  the words the project uses for its own things. It needs no model.
 - **A map of the project.** Overview shows folders, files or module clusters and which ones use which.
   Click a folder to zoom in.
 - **One symbol at a time.** Explorer finds any function, class, method or variable by name or docstring

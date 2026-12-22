@@ -1,0 +1,93 @@
+/* Ask (NAV-05, NAV-06): a question, its reading path, and the project's words. */
+.cx-ask-form,
+.cx-ask-links,
+.cx-ask-examples {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+  margin: 0 0 var(--space-3);
+}
+.cx-ask-form {
+  align-items: flex-end;
+}
+.cx-ask-form .cx-field-label {
+  flex: 1 1 20rem;
+  max-width: 40rem;
+}
+.cx-ask-form .cx-button,
+.cx-ask-links .cx-button {
+  margin: 0;
+}
+.cx-ask-links:empty {
+  display: none;
+}
+.cx-ask-meaning,
+.cx-ask-doc {
+  max-width: var(--measure);
+  margin: 0 0 var(--space-2);
+}
+.cx-ask-steps {
+  margin: 0 0 var(--space-5);
+  padding: 0;
+  list-style: none;
+}
+.cx-ask-step {
+  border-top: 1px solid var(--soft);
+}
+.cx-ask-head,
+.cx-ask-word {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-2);
+  width: 100%;
+  min-height: var(--row-height);
+  padding: var(--space-2);
+  border: 0;
+  border-radius: var(--radius-md);
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.cx-ask-head:hover,
+.cx-ask-word:hover {
+  background: var(--hover);
+}
+.cx-ask-head:focus-visible,
+.cx-ask-word:focus-visible {
+  outline: var(--focus-ring-width) solid var(--focus-ring);
+  outline-offset: -2px;
+}
+.cx-ask-n {
+  min-width: 2ch;
+  font-variant-numeric: tabular-nums;
+}
+.cx-ask-body {
+  padding: 0 var(--space-2) var(--space-2) var(--space-7);
+}
+.cx-ask-joined {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-2);
+}
+.cx-ask-words {
+  max-width: 60rem;
+}
+.cx-ask-word[aria-current] {
+  background: var(--accent-soft);
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+.cx-ask-term {
+  flex: 0 0 10rem;
+  font-weight: var(--type-label-weight);
+}
+.cx-ask-word > :nth-child(2) {
+  flex: 1 1 16rem;
+}
+.cx-ask-panel textarea.cx-input {
+  height: auto;
+}
