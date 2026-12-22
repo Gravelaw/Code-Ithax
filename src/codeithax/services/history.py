@@ -137,7 +137,9 @@ def _same(a: bytes, b: bytes) -> bool:
 def uncommitted(ws: Workspace, path_prefix: str = "", limit: int = 1000) -> dict[str, Any]:
     """What the working folder changed against HEAD, per symbol (HIST-02, ADR-54): each file the index
     reads or HEAD holds under ``path_prefix`` whose content differs from HEAD's, both versions parsed and
-    their symbols compared as the walker compares a commit's. Reads git objects and the files only:
+    their symbols compared as the walker compares a commit's. ``elsewhere`` lists the changed files none of
+    whose functions or classes changed (a constant, an import, module code), so an edit never reads as no
+    change. Reads git objects and the files only:
     never ``git status``, which can run a repository's filters."""
     if not 1 <= limit <= MAX_CHANGES:
         raise CodeIthaxError("bad_request", f"limit must be 1 to {MAX_CHANGES}")
@@ -163,6 +165,7 @@ def uncommitted(ws: Workspace, path_prefix: str = "", limit: int = 1000) -> dict
         )
         before: dict[str, Any] = {}
         after: dict[str, Any] = {}
+        changed_files: set[str] = set()
         for rel in paths:
             there, now_ = _on_disk(ws.root, rel)
             oid = committed.get(rel)
@@ -173,6 +176,7 @@ def uncommitted(ws: Workspace, path_prefix: str = "", limit: int = 1000) -> dict
             then = source.blob(oid, blob_limit(rel)) if oid is not None else b""
             if then is None or (now_ is not None and _same(then, now_)):
                 continue  # HEAD's side cannot be read (too large, binary), or only line endings differ
+            changed_files.add(rel)
             ad = adapter_for(Path(rel).name, adapters)
             assert ad is not None
             old_syms = symbols_of(rel, then, ad) if oid is not None else {}
@@ -196,12 +200,19 @@ def uncommitted(ws: Workspace, path_prefix: str = "", limit: int = 1000) -> dict
             for c in changes
         ]
         items.sort(key=lambda i: (i["path"], i["symbol_id"]))
-        files = len({i["path"] for i in items} | {where[i["old_symbol_id"]] for i in items if i["old_symbol_id"]})
+        with_symbols = {i["path"] for i in items} | {where[i["old_symbol_id"]] for i in items if i["old_symbol_id"]}
     except HistoryError as e:
         raise CodeIthaxError("bad_request", str(e)) from e
     finally:
         source.close()
-    return {"head": head, "files": files, "total": len(items), "truncated": len(items) > limit, "items": items[:limit]}
+    return {
+        "head": head,
+        "files": len(with_symbols),
+        "total": len(items),
+        "truncated": len(items) > limit,
+        "items": items[:limit],
+        "elsewhere": sorted(changed_files - with_symbols),
+    }
 
 
 def _version(ws: Workspace, source: GitSource, prefix: str, rev: str | None, ids: list[str]) -> dict[str, Any] | None:

@@ -1731,6 +1731,12 @@ helper in `benchmarks/` with any other name. Ruled out: reading `asv.conf.json` 
   `pass` and the docstring; the module is the entry, as for a guard. A file with a guard keeps the guard's
   entry, and one with nothing to run has none. Index schema 41 (42: comments before the docstring are skipped). Rules out treating any other file's
   module-level code as an entry point: it runs on import, not from outside.
+- Addendum 5 (2026-12-22, change detection follows reads): `impact` walks `reads` edges beside `calls`
+  when the thing read is a constant, variable, attribute, function or method, so a change to a constant
+  reaches the code that uses it, and a function handed on by name (a callback) reaches the code that hands
+  it on. A read of a class or a module is not followed: `isinstance(x, Store)` or an import would make
+  most of a project "affected". A name used only as a call's receiver (`PATTERN.sub(...)`) has no `reads`
+  edge, so that use is still missed.
 
 ## ADR-52 Suspects of an error are ranked on request from coverage, distance, changes, writes and tests
 
@@ -1857,6 +1863,10 @@ helper in `benchmarks/` with any other name. Ruled out: reading `asv.conf.json` 
   (a process per request, and a binary to ship; it can be added as an optional view later), branch and
   tag names as revisions, the git index (staged versus unstaged: both count as uncommitted), and
   submodules.
+- Addendum (2026-12-22, HIST-02): a changed file in which no function or class changed (an edited
+  constant, import or other module-level line) had no row, so the screen said nothing was uncommitted.
+  `GET /history/uncommitted` and MCP `uncommitted_changes` list such files as `elsewhere`. Module-level
+  symbols are still not compared one by one, as in the walker (ADR-38).
 
 ## ADR-55 Hotspots score a symbol's changes in a window of walked commits times its size now
 
@@ -3218,6 +3228,16 @@ helper in `benchmarks/` with any other name. Ruled out: reading `asv.conf.json` 
   result as `skipped`, not among the files checked, and its edges keep their state. A refusal fails the
   `precise` job with cause `untrusted`, as the server's own check does, so the user is asked for trust
   rather than shown a check that confirmed nothing. Only the worker's `main` takes over its log.
+  Third addendum (2026-12-22, IDX-07). Jedi was given only the workspace folder to import from, and looked
+  there after the installed packages. In a project whose packages sit in `src/` or a subfolder, an import
+  was not found, or was found in an installed copy, so correct calls were never confirmed and method calls
+  were disputed, which hides them. Each file is now sent with its import roots: its own source root (the
+  folder above its top package), then the workspace's other source roots whose top-level names no other
+  root shares, so two sample projects that both have an `app.py` never answer for each other. They are
+  placed after the standard library and before the first `site-packages`; the workspace folder stays last.
+  The roots only say where Jedi reads source: the guards on compiled modules and trust are unchanged. On
+  Code-Ithax's own repository, confirmed calls went from 3,002 to 7,715 and disputed ones from 1,357 to
+  393. `INDEX_SCHEMA_VERSION` is 43, so existing indexes are built and checked again.
 
 ## ADR-82 Explore: a question in plain words is answered by a small ranked walk, within a token budget
 
@@ -3245,13 +3265,13 @@ helper in `benchmarks/` with any other name. Ruled out: reading `asv.conf.json` 
      takes over two fifths of it, unless it was asked for with `expand`; one of those that does not fit is
      sent from its first line, with the line where it was cut. No line is sent twice: a method of a class
      sent whole says which step holds it.
-  An answer is one text for agents, with the part of the ID that a file's symbols share written once and links by step number, and
-  the same steps as data for the app. A symbol ID is the way back to what was cut (`expand`), so nothing
+  An answer is one text for agents, with the part of the ID that a file's symbols share written once and
+  links by step number, and the same steps as data for the app. A symbol ID is the way back to what was cut (`expand`), so nothing
   is cached; `known` names symbols whose code the reader already has. Code of a file that changed since it
   was indexed is marked, and left out when the symbol is no longer at its lines.
 - Measured (`scripts/bench_explore.py`; the expected symbols were picked by reading the code): on ten
-  questions about this repository, used to tune it, 70% of the 23 expected symbols were in answers of
-  about 1,800 tokens. On eight questions about httpx 0.27.2, which it was not tuned on, 81% of 16. Symbol
+  questions about this repository, used to tune it, 65% of the 23 expected symbols were in answers of
+  about 1,900 tokens. On eight questions about httpx 0.27.2, which it was not tuned on, 81% of 16. Symbol
   search found none of either. On the 5,300-file, 106,000-line benchmark project an answer takes 0.12 to
   0.18 s.
 - Consequences: token counts are an estimate (3.5 characters a token), as no tokenizer is shipped. English

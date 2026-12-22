@@ -40,7 +40,8 @@ Explorer search (#22), inspector Code and Relations tabs (#27), file tree (#29),
 check (#50), review minors (#56), Focus graph and filter bar (#60 to #82), show disputed calls (#89),
 combined graph and code view in the browser app (ADPT-06, #97).
 
-**Now** (as of 2026-12-14, after #321; the lanes below are finished unless they name a next item)
+**Now** (as of 2026-12-22; the lanes below are finished unless they name a next item. Next for this list:
+"Journeys by career level" under the Journeys lane, items 2 to 9 in order)
 
 1. Done (#324): the beta-run and tutorial-run bugs #321 and #323 left (VIEW-01, VIEW-02, STATS-05,
    WS-01, NAV-02, ADPT-02, TRACE-04, NOTE-01): Project stats says finding tests needs trust on an
@@ -415,6 +416,39 @@ graph that people and agents can both walk; `docs/clean-room/nav-05-explore.md`)
    descriptions sent up front (about 9,500 tokens for the 46 tools before `explore`).
 4. Then: an Ask screen for NAV-05 and the concepts.
 
+**Journeys by career level** (owner, 2026-12-22: user journey maps from a beginner to a principal
+software developer). Each level was walked through the browser app on Code-Ithax's own repository
+(491 files, 1,420 tests); the map with screenshots is the "Six developer journeys" artifact. Wrong answers
+come first, then what stops a reader, then what is missing. The design and frontend review, and the
+graph lane (concepts, guided exploring), keep their own lists.
+
+1. This PR: three wrong answers. Calls between files of a `src/` or nested project were never confirmed by
+   Jedi, or were hidden as disputed (IDX-07); Impact ignored code that reads a changed constant or is handed
+   a function by name (ADPT-03); Changes said nothing was uncommitted after an edit outside every function
+   (HIST-02).
+2. Mid-level, senior: functions passed by value (`call(services.list_tests, ...)`,
+   `set_defaults(fn=cmd_index)`) leave no call edge, so a route's flow stops after two steps and a command
+   says "Nothing calls it". Record the reference on the call that receives it, shown as "passed to", and
+   follow it in Flows (ADPT-02, VIEW-08, IDX-03). `argparse` subcommands listed under Commands in Flows.
+3. Junior: a constant used only as a receiver (`PATTERN.sub(...)`) gets a `reads` edge (IDX-03).
+4. Beginner: Reading mode links the names it shows and steps to the next function, as the Code tab does
+   (VIEW-03); the search box finds files, as its hint says (NAV-01); the Overview offers a place to start
+   when the README links to no code, and opens on the code before fixtures (VIEW-01, ADR-80); the Run tab
+   names a function's parameters instead of asking for a JSON array (RUN-01).
+5. Senior: Vitest, Jest and Mocha tests in a subfolder project (`web/`) are found, or the screen says they
+   were not looked for (TEST-01); suspects for a failing test include code changed since HEAD (TRACE-05);
+   Edges changed leaves out calls to names outside the project (HIST-06).
+6. Mid-level: a web client's call to a path (`api.GET("/api/v1/...")`) linked to the route that serves it,
+   and never to an unrelated constant called `GET` (IDX-05). Needs a spec line first.
+7. Staff: colour overlays and saved views on the graph (VIEW-07, VIEW-09: Must in the spec, not built);
+   dependency rules that say which folders may use which, checked on each index pass (needs a spec line);
+   cluster names a person can recognise, and one-file clusters folded together (ADPT-01).
+8. Principal: a warning when shared notes are written to a folder git ignores (NOTE-04); a project trend
+   filled in from history rather than from the first index onwards (STATS-08); decision records and other
+   docs linked to the code they name (needs a spec line).
+9. Junior: progress while coverage of the whole suite is measured (it stayed at 0% for over six minutes),
+   and "first index" instead of "because files changed" (TEST-04, IDX-09).
+
 ## Repository layout
 
 One monorepo holds the Python engine, the frontend, the adapters and the test fixtures. Each adapter is its own package folder so it can be tested alone.
@@ -637,7 +671,7 @@ A plain `[ ]` is not started. A pull request that finishes or advances a task up
 
 - [x] Export: JSON, GraphML, DOT, Mermaid. Done: the focus and module graphs over REST and MCP (ADR-67), and the web app's Export (Download, Copy) on the Overview and the Focus graph
 
-- [ ] *In progress.* Beta with 5–10 outside users on real repos; fix list; 1.0 release (the owner's own runs so far: first run #254, #257, #258; NumPy and learner journeys #305 to #319; beta run from a clone #321; its leftovers and the tutorial run #324). Open: outside users, the 1.0 release
+- [ ] *In progress.* Beta with 5–10 outside users on real repos; fix list; 1.0 release (the owner's own runs so far: first run #254, #257, #258; NumPy and learner journeys #305 to #319; six career-level journeys, 2026-12-22; beta run from a clone #321; its leftovers and the tutorial run #324). Open: outside users, the 1.0 release
 
 ### Backlog: after 1.0
 

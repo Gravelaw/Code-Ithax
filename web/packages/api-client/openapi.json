@@ -2116,6 +2116,16 @@
           "id": {
             "type": "string"
           },
+          "inside": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "kind": {
             "type": "string"
           },
@@ -2180,7 +2190,8 @@
           "known",
           "stale",
           "detail",
-          "code"
+          "code",
+          "inside"
         ],
         "type": "object"
       },
@@ -6527,6 +6538,12 @@
       },
       "UncommittedOut": {
         "properties": {
+          "elsewhere": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "files": {
             "type": "integer"
           },
@@ -6558,7 +6575,8 @@
           "files",
           "total",
           "truncated",
-          "items"
+          "items",
+          "elsewhere"
         ],
         "type": "object"
       },
