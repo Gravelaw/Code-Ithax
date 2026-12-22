@@ -70,9 +70,11 @@ function setup(path: string, answer: object = ANSWER) {
     ["turtle", word({ term: "turtle", status: "hidden", meaning: "", home: null } as Partial<Word>)],
   ]);
   const asked: string[] = [];
+  const paths: string[] = [];
   const sent: [string, string, unknown][] = [];
   const fetch = (async (req: Request) => {
     const url = new URL(req.url);
+    paths.push(url.pathname);
     const term = url.searchParams.get("term") ?? "";
     let status = 200;
     let body: unknown = { items: [], total: 0 };
@@ -112,12 +114,13 @@ function setup(path: string, answer: object = ANSWER) {
     return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
   }) as typeof globalThis.fetch;
   const history = createMemoryHistory({ initialEntries: [path] });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+    <QueryClientProvider client={client}>
       <App api={createApiClient({ baseUrl: "http://127.0.0.1:9", fetch })} history={history} />
     </QueryClientProvider>,
   );
-  return { user: userEvent.setup(), asked, sent, history };
+  return { user: userEvent.setup(), asked, sent, history, paths, words, client };
 }
 
 describe("Ask", () => {
@@ -139,6 +142,9 @@ describe("Ask", () => {
     expect(heads.map((h) => h.id)).toEqual(["cx-ask-step-1", "cx-ask-step-3"]);
     expect((await within(path).findByText("line_21")).closest("mark")).toBeTruthy();
     expect(within(path).getByText("line_20").closest("mark")).toBeNull();
+    // A screen reader is told what was found, not the code.
+    expect(screen.getByText(/3 places to read/).closest("[role=status]")).toBeTruthy();
+    expect(path.closest("[role=status], [aria-live]")).toBeNull();
     // Long code is cut, and the rest is one press away.
     expect(within(path).queryByText("line_120")).toBeNull();
     await user.click(within(path).getByRole("button", { name: "Show all 101 lines" }));
@@ -205,6 +211,22 @@ describe("Ask", () => {
     await waitFor(() =>
       expect(sent.map(([how, term]) => `${how} ${term}`)).toEqual(["PUT parcel", "PUT parcel", "DELETE parcel"]),
     );
+  });
+
+  it("keeps what is being typed when the code is indexed again, and asks for no word without a project", async () => {
+    const { user, paths, words, client, sent } = setup("/ask?word=parcel");
+    const panel = await screen.findByRole("complementary", { name: "Inspector" });
+    await user.click(await within(panel).findByRole("button", { name: "Edit" }));
+    await user.type(within(panel).getByLabelText("Meaning"), " Always one.");
+    words.set("parcel", word({ meaning: "A crate." }));
+    await client.invalidateQueries({ queryKey: ["concept"] });
+    await within(panel).findByText("A crate."); // read anew
+    expect((within(panel).getByLabelText("Meaning") as HTMLTextAreaElement).value).toBe("A box. Always one.");
+    await user.click(within(panel).getByRole("button", { name: "Approve" }));
+    expect(await within(panel).findByText("A box. Always one.", { selector: "p" })).toBeTruthy();
+    await waitFor(() => expect(within(panel).queryByLabelText("Meaning")).toBeNull());
+    expect(sent.at(-1)?.[2]).toEqual({ status: "approved", meaning: "A box. Always one.", aliases: [] });
+    expect(paths.filter((p) => p.endsWith("/concept") && !p.includes("/ws/w1/"))).toEqual([]);
   });
 
   it("adds a word the code does not have, and shows the hidden ones", async () => {

@@ -202,8 +202,9 @@ def get(ws: Workspace, term: str) -> dict[str, Any]:
 
 def _get(store: Store, key: str, term: str) -> dict[str, Any]:
     entries, found = _entries(store, key)  # a word of the code too rare to be listed is a draft too
-    if key not in entries:
-        key = next((k for k, c in entries.items() if key and key in map(term_key, c["aliases"])), key)
+    if key not in entries or entries[key]["status"] == "draft":  # another word for one the user decided on is that one
+        same = [k for k, c in entries.items() if key and key in map(term_key, c["aliases"])]
+        key = min(same, key=lambda k: entries[k]["status"] != "approved", default=key)
     if key not in entries:
         raise CodeIthaxError("not_found", f"no concept {term}")
     entry, w = entries[key], found.get(key, _Word())

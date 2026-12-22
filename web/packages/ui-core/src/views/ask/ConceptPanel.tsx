@@ -75,7 +75,7 @@ export function ConceptPanel(props: {
           This is not one of the project's words yet. Add it with a meaning, and with other words the code uses for it.
         </p>
       )}
-      <Decide key={`${c?.status}:${c?.meaning}:${c?.aliases}`} ws={ws} term={c?.term ?? term} concept={c} />
+      <Decide ws={ws} term={c?.term ?? term} concept={c} />
       {c && c.code.length > 0 && (
         <>
           <h3 className="cx-focus-title">Its code</h3>
@@ -119,18 +119,21 @@ export function ConceptPanel(props: {
 function Decide({ ws, term, concept }: { ws: string; term: string; concept: Concept | null }) {
   const api = useApi();
   const client = useQueryClient();
-  const [meaning, setMeaning] = useState(concept?.meaning ?? "");
-  const [aliases, setAliases] = useState((concept?.aliases ?? []).join(", "));
-  const [editing, setEditing] = useState(concept === null);
+  const now = { meaning: concept?.meaning ?? "", aliases: (concept?.aliases ?? []).join(", ") };
+  // What is being typed. It stays when the code is indexed again and the word is read anew.
+  const [draft, setDraft] = useState<typeof now | null>(null);
+  const editing = draft !== null || concept === null;
+  const { meaning, aliases } = draft ?? now;
   const path = { params: { path: { ws }, query: { term } } };
   const save = useMutation({
     mutationFn: async (d: Decision | null) => {
       if (d) await api.PUT("/api/v1/ws/{ws}/concept", { ...path, body: d });
       else await api.DELETE("/api/v1/ws/{ws}/concept", path);
     },
-    onSuccess: () => {
-      setEditing(false);
-      for (const key of ["concept", "concepts", "explore"]) void client.invalidateQueries({ queryKey: [key, ws] });
+    onSuccess: async () => {
+      for (const key of ["concepts", "explore"]) void client.invalidateQueries({ queryKey: [key, ws] });
+      await client.invalidateQueries({ queryKey: ["concept", ws] });
+      setDraft(null); // once the word shown is the one saved
     },
   });
   const as = (status: Decision["status"]) =>
@@ -151,7 +154,7 @@ function Decide({ ws, term, concept }: { ws: string; term: string; concept: Conc
               rows={3}
               maxLength={MAX_MEANING}
               value={meaning}
-              onChange={(e) => setMeaning(e.target.value)}
+              onChange={(e) => setDraft({ meaning: e.target.value, aliases })}
             />
           </label>
           <label className="cx-field-label">
@@ -159,7 +162,7 @@ function Decide({ ws, term, concept }: { ws: string; term: string; concept: Conc
             <input
               className="cx-input"
               value={aliases}
-              onChange={(e) => setAliases(e.target.value)}
+              onChange={(e) => setDraft({ meaning, aliases: e.target.value })}
               placeholder="with commas between them"
             />
           </label>
@@ -172,7 +175,7 @@ function Decide({ ws, term, concept }: { ws: string; term: string; concept: Conc
           </button>
         )}
         {!editing && (
-          <button type="button" className="cx-button" onClick={() => setEditing(true)}>
+          <button type="button" className="cx-button" onClick={() => setDraft(now)}>
             Edit
           </button>
         )}

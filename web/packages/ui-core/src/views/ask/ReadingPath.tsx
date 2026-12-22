@@ -98,10 +98,27 @@ function Joined({ words, steps, onStep }: { words: string; steps: Step[]; onStep
   );
 }
 
+/** What a question found, in a line. */
+export function Found({ answer: { steps, missing } }: { answer: Answer }) {
+  if (steps.length === 0)
+    return (
+      <p className="cx-empty">
+        Nothing in the code matches these words. Clear the question to see the words this project uses, or ask with a
+        name from the code.
+      </p>
+    );
+  return (
+    <p className="cx-faint">
+      {steps.length === 1 ? "1 place to read." : `${steps.length} places to read, callers before what they call.`}
+      {missing.length > 0 && ` Not found in the code: ${missing.join(", ")}.`}
+    </p>
+  );
+}
+
 /** The answer to a question (NAV-05): the symbols to read in order, callers first, each with what it is,
  * how it joins the others, and its code when opened. */
 export function ReadingPath({ ws, answer, onWord }: { ws: string; answer: Answer; onWord: (term: string) => void }) {
-  const { steps, links, more, missing, concepts } = answer;
+  const { steps, links, more, concepts } = answer;
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set(bestStep(steps) ? [bestStep(steps)?.id ?? ""] : []));
   const toggle = (id: string) =>
     setOpen((was) => {
@@ -126,17 +143,8 @@ export function ReadingPath({ ws, answer, onWord }: { ws: string; answer: Answer
           : {c.meaning || "no meaning written yet"}
         </p>
       ))}
-      {steps.length === 0 ? (
-        <p className="cx-empty">
-          Nothing in the code matches these words. Clear the question to see the words this project uses, or ask with a
-          name from the code.
-        </p>
-      ) : (
+      {steps.length > 0 && (
         <>
-          <p className="cx-faint">
-            {steps.length === 1 ? "1 place to read." : `${steps.length} places to read, callers before what they call.`}
-            {missing.length > 0 && ` Not found in the code: ${missing.join(", ")}.`}
-          </p>
           <ol className="cx-ask-steps" aria-label="Reading order">
             {steps.map((s) => {
               const isOpen = open.has(s.id);

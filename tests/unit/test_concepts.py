@@ -236,6 +236,16 @@ def test_a_word_too_rare_to_be_listed_is_still_a_draft(services: Services, shop:
     assert services.get_concept(shop, "billing")["status"] == "draft"
 
 
+def test_another_word_for_an_approved_one_is_that_one_also_when_the_code_has_it(services: Services, shop: str) -> None:
+    services.put_concept(shop, "parcel", meaning="What we ship.", aliases=["billing", "carrier", "shipment"])
+    for term in ("billing", "carrier", "shipment"):  # rare in the code, a draft of its own, not in the code
+        assert (services.get_concept(shop, term)["term"], services.get_concept(shop, term)["status"]) == (
+            "parcel", "approved",
+        )  # fmt: skip
+    services.put_concept(shop, "carrier", meaning="Who delivers.")  # decided on by itself
+    assert services.get_concept(shop, "carrier")["meaning"] == "Who delivers."
+
+
 def test_one_cookie_and_many_cookies_are_the_same_word(services: Services, shop: str) -> None:
     services.put_concept(shop, "cookie", meaning="A small box.", aliases=["parcel"])
     for question in ("how is a cookie set", "how are cookies set"):
