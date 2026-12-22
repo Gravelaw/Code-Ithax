@@ -188,6 +188,46 @@ def test_a_project_beside_its_src_is_no_exception(tmp_path: Path, store: Store, 
     assert not [d for s, d, k, c in store.edge_snapshot() if k == "calls" and "test_pay" in s and c == "high"]
 
 
+def test_a_fixture_imported_by_the_path_from_the_workspace_is_no_guess(tmp_path: Path, store: Store) -> None:
+    calc = {f"{r}/calc/{f}": s for r in ("one", "two") for f, s in (("__init__.py", ""), ("a.py", SHOP))}
+    conf = "import pytest\nfrom one.calc.a import Cart\n\n\n@pytest.fixture\ndef cart():\n    return Cart()\n"
+    test = {"tests/conftest.py": conf, "tests/test_m.py": "def test_pay(cart):\n    cart.total()\n"}
+    root = _write(tmp_path / "p", {**calc, **test})
+    index_workspace(root, store)
+    upgrade_calls(root, store, threading.Lock())
+    got = {(d, c) for s, d, k, c in store.edge_snapshot() if k == "calls" and s.endswith(":test_pay")}
+    assert got == {("py:one/calc/a.py:Cart.total", "high")}
+
+
+@pytest.mark.parametrize("project", ["calc", "proj"])  # named as its package, or not
+def test_a_project_named_as_its_package_follows_its_imports(tmp_path: Path, store: Store, project: str) -> None:
+    files = {f"{project}/calc/__init__.py": "", f"{project}/calc/a.py": "from helpers.x import price\n"}
+    files[f"{project}/calc/b.py"] = "from calc.a import price\n\n\ndef pay():\n    price(1)\n"
+    for r in ("one", "two"):
+        files |= {
+            f"{r}/helpers/__init__.py": "",
+            f"{r}/helpers/x.py": f"from u{r} import price\n",
+            f"{r}/u{r}.py": SHOP,
+        }
+    root = _write(tmp_path / "p", files)
+    index_workspace(root, store)
+    upgrade_calls(root, store, threading.Lock())
+    assert not [d for s, d, k, c in store.edge_snapshot() if k == "calls" and s.endswith(":pay") and c == "high"]
+
+
+def test_a_project_folder_shares_its_name_with_another_projects_package() -> None:
+    from codeithax.index.resolver import SourceRoots
+
+    paths = [
+        "api/app/__init__.py",
+        "api/app/x.py",
+        "backend/api/__init__.py",
+        "backend/api/app/__init__.py",
+        "top/m.py",
+    ]
+    assert "backend" not in SourceRoots(paths, {"top/m.py": {"api.app.x"}}).of("top/m.py")
+
+
 def test_a_folder_of_the_workspace_answers_before_a_nested_project_of_its_name(tmp_path: Path, store: Store) -> None:
     user = "from calc.a import price\n\n\ndef pay():\n    price(1)\n"
     files = {"one/calc/__init__.py": "", "one/calc/a.py": SHOP, "calc/a.py": SHOP}

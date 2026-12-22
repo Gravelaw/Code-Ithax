@@ -81,34 +81,48 @@ class SourceRoots:
 
     def __init__(self, paths: Collection[str], imports: Mapping[str, Collection[str]]) -> None:
         self._packages = _packages(paths)
-        self._modules = {p: set(modules) for p, modules in imports.items()}
-        self._behind: dict[str, set[str]] = {}  # top-level name -> the modules its files import, in full
-        self._leads: dict[str, set[str]] = {}  # top-level name -> the names its files import, under any root
         self._roots = {r for p in paths if (r := _source_root(p, self._packages))}
-        self._imports = {p: self._names(p, modules) for p, modules in imports.items()}
-        under: dict[str, set[str]] = {}  # name -> the roots ("" the workspace) it can be imported from
-        for path in paths:
-            folders = [""] + [path[:i] for i, c in enumerate(path) if c == "/"]
-            for root in folders:
-                if root and root not in self._roots:
-                    continue
-                # Any file or folder below a root can be imported, a script or a folder with no __init__.py
-                # too; only a project's own folder (one/ of one/calc/) is no module of the workspace.
-                top = _top(path, root)
-                self._leads.setdefault(top, set()).update(self._imports.get(path, ()))
-                self._behind.setdefault(top, set()).update(self._modules.get(path, ()))
-                if root or top not in self._roots:
-                    under.setdefault(top, set()).add(root)
+        # Any file or folder below a root can be imported by the name it has there, a script or a folder with
+        # no __init__.py too. name -> the roots ("" the workspace) it can be imported from.
+        self._from: dict[str, set[str]] = {}
+        offers = {
+            p: [
+                (_top(p, r), r)
+                for r in ["", *(p[:i] for i, c in enumerate(p) if c == "/")]
+                if not r or r in self._roots
+            ]
+            for p in paths
+        }
+        for names in offers.values():
+            for name, root in names:
+                self._from.setdefault(name, set()).add(root)
         self._shared: dict[str, set[str]] = {r: set() for r in sorted(self._roots)}
-        for name, roots in under.items():
-            for root in roots - {""} if len(roots) > 1 else ():
+        for name, roots in self._from.items():
+            # calc/ of calc/calc/ is a project's folder: Python takes the package in it before the plain folder
+            claims = roots - {""} if name in roots else roots
+            for root in claims - {""} if len(claims) > 1 else ():
                 self._shared[root].add(name)
+        self._modules = {p: set(modules) for p, modules in imports.items()}
+        self._imports = {p: self._names(p, modules) for p, modules in imports.items()}
+        self._leads: dict[str, set[str]] = {}  # top-level name -> the names its files import, under any root
+        self._behind: dict[str, set[str]] = {}  # top-level name -> the modules its files import, in full
+        for path, names in offers.items():
+            for name, _ in names:
+                self._leads.setdefault(name, set()).update(self._imports.get(path, ()))
+                self._behind.setdefault(name, set()).update(self._modules.get(path, ()))
 
     def _names(self, path: str, modules: Collection[str]) -> set[str]:
         """The top-level names of the modules a file imports, as its own root sees them: ``from . import a`` in
-        ``backend/app/m.py`` is stored as ``backend.app`` and imports ``app``."""
-        prefix = (self._own(path) or "").replace("/", ".") + "."
-        return {(m.removeprefix(prefix) if prefix != "." else m).split(".")[0] for m in modules}
+        ``backend/app/m.py`` is stored as ``backend.app`` and imports ``app``. In ``calc/calc/b.py``, ``calc.a``
+        may be either the package's ``a`` or that same reading of a relative import: both names count."""
+        own = self._own(path)
+        names = {m.split(".")[0] for m in modules}
+        if not own:
+            return names
+        prefix, head = own.replace("/", ".") + ".", own.split("/")[0]
+        inside = {m.removeprefix(prefix).split(".")[0] for m in modules if m.startswith(prefix)}
+        plain = {m.split(".")[0] for m in modules if not m.startswith(prefix)}
+        return inside | (names if own in self._from.get(head, ()) else plain)
 
     def _own(self, path: str) -> str | None:
         """The file's source root; for a script in no package, the nearest root it lies in (the folder of
@@ -120,11 +134,14 @@ class SourceRoots:
             root = folder if folder in self._roots else None
         return root
 
+    def _sources(self, path: str) -> list[str]:
+        """The files whose imports decide what Jedi meets in a file: itself, and the ``conftest.py`` files over
+        it, whose fixtures a test's parameters come from."""
+        return [path, *(f"{path[:i]}conftest.py" for i in [0, *(i + 1 for i, c in enumerate(path) if c == "/")])]
+
     def _used(self, path: str) -> set[str]:
-        """The top-level names a file's imports lead to, with those of the ``conftest.py`` files over it: Jedi
-        takes a test's parameters from their fixtures."""
-        folders = [""] + [path[: i + 1] for i, c in enumerate(path) if c == "/"]
-        ahead = [n for p in (path, *(f"{f}conftest.py" for f in folders)) for n in self._imports.get(p, ())]
+        """The top-level names a file's imports lead to."""
+        ahead = [n for p in self._sources(path) for n in self._imports.get(p, ())]
         used: set[str] = set()
         while ahead:
             name = ahead.pop()
@@ -150,7 +167,8 @@ class SourceRoots:
         ):
             return False
         named = target.removesuffix(".pyi").removesuffix(".py").removesuffix("/__init__").replace("/", ".")
-        modules = self._modules.get(path, set()).union(*(self._behind.get(n, ()) for n in self._used(path)))
+        modules: set[str] = set().union(*(self._modules.get(p, ()) for p in self._sources(path)))
+        modules.update(*(self._behind.get(n, ()) for n in self._used(path)))
         return not any(named == m or named.startswith(m + ".") for m in modules)
 
 
