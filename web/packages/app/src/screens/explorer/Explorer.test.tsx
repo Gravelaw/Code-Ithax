@@ -1153,7 +1153,7 @@ describe("explorer", () => {
     });
     // A graph node says it is bookmarked, and in which category.
     const run = await screen.findByRole("button", { name: "function run in main.py, bookmarked as Docs" });
-    expect(within(run).getByRole("img").classList.contains("cx-note-mark-review")).toBe(false);
+    expect(within(run).getByRole("img", { hidden: true }).classList.contains("cx-note-mark-review")).toBe(false);
     // The symbol in focus is read out with its bookmark needing review.
     expect(
       screen.getByRole("button", { name: /total_area in app\/area\.py \(in focus\), bookmarked, needing review$/ }),
@@ -1851,6 +1851,8 @@ describe("focus graph", () => {
     // The mock serves lines 3 and 4: line 4 holds a use, so it is marked.
     await waitFor(() => expect(fig.querySelector("mark")?.textContent).toBe("    return w * h"));
     expect(within(fig).getByRole("button", { name: /calls in run :4/ })).toBeTruthy();
+    // The code scrolls sideways in its own box, so it takes focus and the keys scroll it (2.1.1).
+    expect(fig.querySelector("pre")?.tabIndex).toBe(0);
     await user.click(within(code).getByRole("button", { name: "Show more code" }));
     expect(await within(code).findByRole("figure", { name: "main.py, lines 2, 4, 9" })).toBeTruthy();
     expect(within(code).getByText("3 uses")).toBeTruthy();

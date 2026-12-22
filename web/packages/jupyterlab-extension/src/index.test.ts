@@ -7,6 +7,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const posted = new Map<string, unknown[]>();
+const frameTitles: string[] = []; // each framed page's own name
 const loads = new Map<string, () => void>(); // a framed page's load, fired by the test
 vi.mock("@jupyterlab/ui-components", () => {
   class IFrame {
@@ -18,6 +19,9 @@ vi.mock("@jupyterlab/ui-components", () => {
     constructor(public options: { sandbox: string[] }) {
       const frame = {
         contentWindow: { postMessage: (m: unknown) => posted.get(this.id || this.url)?.push(m) },
+        setAttribute: (name: string, value: string) => {
+          if (name === "title") frameTitles.push(value);
+        },
         addEventListener: (type: string, f: () => void) => {
           if (type === "load") loads.set(this.id || this.url, f);
         },
@@ -98,6 +102,7 @@ let resize: () => void = () => {};
 beforeEach(() => {
   posted.clear();
   loads.clear();
+  frameTitles.length = 0;
   requests.length = 0;
   server.cells = ["c1", "c2"];
   server.failures = 0;
@@ -197,6 +202,8 @@ describe("the JupyterLab extension", () => {
       { kind: "show", ws: "w1", to: "/explorer?symbol=py%3An.ipynb%3Acell%5Bc2%5D&view=split" },
     ]);
     expect(activated).toEqual(["codeithax-main", "codeithax-main"]);
+    // The side panel's frame and the graph's each have a name a screen reader says (WCAG 4.1.2).
+    expect(frameTitles).toEqual(["Code-Ithax", "Code-Ithax"]);
   });
 
   it("marks each code cell with open notes once a view opens, and the marker opens the cell's Notes tab", async () => {

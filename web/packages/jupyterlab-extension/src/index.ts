@@ -48,6 +48,8 @@ function frame(url: string | null, label: string): IFrame {
   f.title.label = label;
   f.title.icon = graphIcon;
   f.title.caption = "Code-Ithax";
+  // The frame element's own name, which a screen reader says before going in (WCAG 4.1.2).
+  f.node.querySelector("iframe")?.setAttribute("title", "Code-Ithax");
   return f;
 }
 

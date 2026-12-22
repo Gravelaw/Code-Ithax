@@ -12,6 +12,7 @@ import "./errors.css";
 import { ScrollCanvas } from "../ScrollCanvas.tsx";
 import { type ErrorGraph, layoutPath, pathSteps, stepLine } from "./pathLayout.ts";
 import { useSuspects } from "./suspects.ts";
+import "../a11y.css";
 
 const PAD = 16;
 // Line style and end marker per kind (design/system/components/GraphEdge/README.md).
@@ -78,6 +79,7 @@ export function ErrorPath(props: { ws: string; id: string; suspects: number; onO
   const steps = g ? pathSteps(g) : [];
   const stepOf = new Map(steps.map((sid, i) => [sid, i + 1]));
   const last = g?.path[g.path.length - 1];
+  /** What a node says after its kind and name. */
   const words = (n: ErrorGraph["nodes"][number]) => {
     const where = `${n.path}${n.line ? `:${n.line}` : ""}`;
     const what =
@@ -85,7 +87,7 @@ export function ErrorPath(props: { ws: string; id: string; suspects: number; onO
         ? `step ${stepOf.get(n.id)} of ${steps.length}${after.has(n.id) ? ", after frames left out" : ""}${n.id === last ? ", raised the error" : ""}`
         : (ROLE[n.role] ?? n.role);
     const r = rank.get(n.id);
-    return `${n.kind} ${n.name} in ${where}, ${what}${r ? `, suspect ${r}` : ""}`;
+    return `in ${where}, ${what}${r ? `, suspect ${r}` : ""}`;
   };
   // An error deleted elsewhere: the inspector says so, and there is no path to draw.
   if (graph.error instanceof ApiError && graph.error.problem.status === 404) return null;
@@ -207,13 +209,17 @@ export function ErrorPath(props: { ws: string; id: string; suspects: number; onO
                     <button
                       type="button"
                       className={cls}
-                      aria-label={words(n)}
                       title={`${n.id}${n.line ? ` · line ${n.line}` : ""}`}
                       onClick={() => onOpen(n.id)}
                     >
-                      {n.role === "path" && <span className="cx-kind-tag">{stepOf.get(n.id)}</span>}
-                      <span className="cx-kind-tag">{n.kind}</span> <span className="cx-mono">{n.name}</span>
-                      {r && <span className="cx-tag">{`suspect ${r}`}</span>}
+                      {n.role === "path" && (
+                        <span className="cx-kind-tag" aria-hidden="true">
+                          {stepOf.get(n.id)}
+                        </span>
+                      )}
+                      <span className="cx-kind-tag">{n.kind}</span> <span className="cx-mono">{n.name}</span>{" "}
+                      <span className="cx-visually-hidden">{words(n)}</span>
+                      {r && <span className="cx-tag" aria-hidden="true">{`suspect ${r}`}</span>}
                     </button>
                   </foreignObject>
                 );

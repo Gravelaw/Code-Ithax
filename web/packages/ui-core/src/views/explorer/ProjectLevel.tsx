@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { must, useApi } from "../../api.tsx";
+import { folderFilesKey } from "../overview/key.ts";
 import { fitLabel } from "../overview/label.ts";
 import { BOX, layout } from "../overview/layout.ts";
 import "../overview/overview.css";
@@ -22,7 +23,7 @@ export function ProjectLevel({ ws, path, onOpen }: { ws: string; path: string; o
   const prefix = folderOf(path);
   // The same query, under the same key, as the Overview's view of one folder's own files.
   const graph = useQuery({
-    queryKey: ["modules", ws, prefix, "file", true, "low", undefined],
+    queryKey: folderFilesKey(ws, prefix),
     queryFn: async () => {
       const data = must(
         (

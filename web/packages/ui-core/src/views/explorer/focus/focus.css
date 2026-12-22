@@ -24,6 +24,7 @@
   font-size: var(--type-meta-size);
 }
 .cx-fnode {
+  position: relative; /* holds the words kept for screen readers */
   box-sizing: border-box;
   display: flex;
   align-items: center;
@@ -41,6 +42,9 @@
   text-align: left;
   white-space: nowrap;
   cursor: pointer;
+}
+.cx-fnode-marks {
+  display: contents;
 }
 .cx-fnode:hover {
   background: var(--hover);

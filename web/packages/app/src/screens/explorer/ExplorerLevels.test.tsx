@@ -254,12 +254,13 @@ function setup(path: string, opts: { isTest?: boolean; testsFound?: number; doub
     return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
   }) as unknown as typeof globalThis.fetch;
   const history = createMemoryHistory({ initialEntries: [path] });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+    <QueryClientProvider client={client}>
       <App api={createApiClient({ baseUrl: "http://127.0.0.1:1", fetch })} history={history} />
     </QueryClientProvider>,
   );
-  return { requests, history };
+  return { requests, history, client };
 }
 
 afterEach(cleanup);
@@ -373,6 +374,17 @@ describe("Explorer zoom levels", () => {
     await waitFor(() => expect(history.location.search).toBe(""));
     expect(screen.queryByRole("region", { name: "Project level" })).toBeNull();
     expect(await screen.findAllByText(/billing\/tax.py/)).not.toHaveLength(0);
+  });
+
+  it("shares the Project level's answer with the Overview's view of the same folder", async () => {
+    const { history, client } = setup(`/explorer?symbol=${encodeURIComponent(ID)}&zoom=project`);
+    const project = await screen.findByRole("region", { name: "Project level" });
+    await within(project).findByRole("button", { name: "tax.py 3 symbols" });
+    history.push("/overview?path=billing");
+    await screen.findByRole("heading", { name: "Overview" });
+    await waitFor(() => expect(client.isFetching()).toBe(0));
+    const kept = client.getQueryCache().findAll({ queryKey: ["modules", "w1", "billing"] });
+    expect(kept.map((q) => [q.state.dataUpdateCount > 1, q.getObserversCount()])).toEqual([[true, 1]]);
   });
 
   it("keeps the level while other symbols open, and shows the legend on request", async () => {
