@@ -14,7 +14,7 @@ from pathlib import Path
 
 from codeithax.core.models import CODE_TABLES
 
-INDEX_SCHEMA_VERSION = 45
+INDEX_SCHEMA_VERSION = 46
 # 2: imports table (Python import resolution); 3: files.mtime_ns, files.error;
 # 4: files.content_hash is the hash of the facts held, even for failed and skipped files; imports.id
 # 5: no table change. Since #16 the Python adapter extracts definitions and calls inside
@@ -100,6 +100,8 @@ INDEX_SCHEMA_VERSION = 45
 #     third addendum), so calls it left unconfirmed or disputed are checked again.
 # 45: no table change. The Python adapter reads the docstrings of modules and classes, not only of functions,
 #     so Python files are read again.
+# 46: no table change. A file that may meet a module name two source roots offer is checked with the roots in
+#     several orders, and no root is left out, so more calls are confirmed: checked again.
 STATE_SCHEMA_VERSION = 20  # 2: index on test_runs(test_id), for each test's last result
 # 3: index on coverage_links(symbol_id), for the tests that cover one symbol (/tests/for)
 # 4: observed_calls, the calls seen during test runs (ADR-35)
