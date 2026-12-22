@@ -218,6 +218,18 @@ export function Panes({
     shownPick.current = picked;
     if (picked !== undefined && isStacked()) pane.current?.scrollIntoView({ block: "nearest" });
   }, [picked]);
+  const main = useRef<HTMLElement>(null);
+  useEffect(() => {
+    // Picking the row that is picked already changes nothing above, yet its inspector can be out of sight.
+    const el = main.current;
+    if (picked === undefined || !el) return;
+    const again = (e: MouseEvent) => {
+      const button = e.target instanceof Element ? e.target.closest("button") : null;
+      if (button?.closest('[aria-current="true"]') && isStacked()) pane.current?.scrollIntoView({ block: "nearest" });
+    };
+    el.addEventListener("click", again);
+    return () => el.removeEventListener("click", again);
+  }, [picked]);
   return (
     <>
       {side && (
@@ -225,7 +237,11 @@ export function Panes({
           {side.content}
         </SidePane>
       )}
-      <main className={inspector === undefined ? "cx-main cx-main-wide" : "cx-main"} aria-labelledby="cx-title">
+      <main
+        ref={main}
+        className={inspector === undefined ? "cx-main cx-main-wide" : "cx-main"}
+        aria-labelledby="cx-title"
+      >
         <h1 id="cx-title" className={quietTitle ? "cx-visually-hidden" : "cx-title"}>
           {title}
         </h1>

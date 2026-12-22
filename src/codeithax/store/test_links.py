@@ -99,7 +99,7 @@ def wanted_links(c: sqlite3.Connection) -> set[tuple[int, int, int, int, int]]:
     file_of = {int(t[0]): int(t[1]) for t in tests}
     links: set[tuple[int, int, int, int, int]] = set()
     for test, node, conf, res in c.execute(_STATIC_SQL, (json.dumps(sorted(file_of)),)):
-        links.add((int(test), int(node), int(res), int(conf), file_of[int(test)]))
+        links.add((test, node, res, conf, file_of[test]))
     names: dict[tuple[str, str], list[int]] = defaultdict(list)  # (family, code name) -> tests
     stems: dict[tuple[str, str], list[int]] = defaultdict(list)  # (family, file stem) -> test modules
     for sid, _, kind, name, lang, _ in tests:

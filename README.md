@@ -45,7 +45,8 @@ set with `codeithax llm`, with secrets redacted first. See the [threat model](do
 ## Quick start
 
 You need [uv](https://docs.astral.sh/uv/), git 2.42 or newer (the repository uses SHA-256 object IDs),
-Node.js 22.22.2 or newer and pnpm (`corepack enable pnpm`). On Windows, use Git Bash or WSL.
+Node.js 22 (22.22.2 or newer) or 24 and pnpm 10 (`corepack enable pnpm`, or `npm install -g pnpm@10` where
+Node has no corepack, as from Node 25). On Windows, use Git Bash or WSL.
 
 ```bash
 git clone https://github.com/Gravelaw/Code-Ithax.git

@@ -71,7 +71,7 @@ use_web_pnpm() {
     [[ -z "$web_pnpm_error" ]] && web_pnpm_error="$c: $why"
   done
   if [[ -z "$web_pnpm_error" ]]; then
-    web_pnpm_error="pnpm is missing. Turn it on with Node's corepack: corepack enable pnpm"
+    web_pnpm_error="pnpm is missing. Turn it on with Node's corepack: corepack enable pnpm. Where Node has no corepack (Node 25 and newer), install it: npm install -g pnpm@$pinned"
   else
     web_pnpm_error="pnpm $major could not start ($web_pnpm_error). If corepack cannot download pnpm $pinned (a proxy or TLS error), install it without corepack: npm install -g pnpm@$pinned, or set PNPM to a pnpm $major program. Behind a proxy that re-signs TLS, NODE_EXTRA_CA_CERTS=<its certificate file> lets corepack reach the registry."
   fi
