@@ -280,6 +280,7 @@ class UncommittedOut(BaseModel):
     total: int
     truncated: bool
     items: list[UncommittedChangeOut]
+    elsewhere: list[str]  # changed files whose functions and classes did not: a constant, an import, module code
 
 
 class SymbolVersionOut(BaseModel):

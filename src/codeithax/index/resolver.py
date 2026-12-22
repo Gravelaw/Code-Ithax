@@ -25,7 +25,8 @@ from __future__ import annotations
 
 import posixpath
 import weakref
-from collections.abc import Callable, Collection
+from collections import Counter
+from collections.abc import Callable, Collection, Iterable
 from typing import Any
 
 from codeithax.core.models import EdgeKind
@@ -49,6 +50,44 @@ def _source_rank(path: str) -> int:
     return 0 if path.endswith((".ts", ".tsx", ".mts", ".cts")) else 1
 
 
+def _packages(paths: Iterable[str]) -> set[str]:
+    """The folders that are Python packages (they hold an ``__init__.py`` or its stub)."""
+    return {p.rsplit("/", 1)[0] for p in paths if p.rsplit("/", 1)[-1] in {"__init__.py", "__init__.pyi"}}
+
+
+def _source_root(path: str, packages: set[str]) -> str | None:
+    """The folder a Python file's module name counts from: the nearest one above it that is not a package
+    ("" is the workspace). None for a file outside any package, unless its folder is a conventional
+    source root: scripts/json.py never captures ``import json``."""
+    folder = root = path.rsplit("/", 1)[0] if "/" in path else ""
+    while root and root in packages:
+        root = root.rsplit("/", 1)[0] if "/" in root else ""
+    return root if not root or root != folder or root.rsplit("/", 1)[-1] in SOURCE_ROOTS else None
+
+
+class SourceRoots:
+    """The folders Python would import a workspace's own modules from, besides the workspace itself
+    (``src`` of a src layout, a nested project's folder), for Jedi's import path. ``of(path)`` lists the
+    file's own root first, then every root whose top-level names no other root has: a name two roots share
+    is ambiguous, and only a file under one of them can say which it means (as ``ModuleIndex`` never
+    guesses between two modules of one name)."""
+
+    def __init__(self, paths: Collection[str]) -> None:
+        self._packages = _packages(paths)
+        tops: dict[str, set[str]] = {}  # root -> the top-level names under it
+        for path in paths:
+            root = _source_root(path, self._packages)
+            if root is not None:
+                top = path[len(root) + 1 if root else 0 :].split("/")[0]
+                tops.setdefault(root, set()).add(top.removesuffix(".pyi").removesuffix(".py"))
+        seen = Counter(name for names in tops.values() for name in names)
+        self.shared = tuple(sorted(r for r, names in tops.items() if r and all(seen[n] == 1 for n in names)))
+
+    def of(self, path: str) -> tuple[str, ...]:
+        own = _source_root(path, self._packages)
+        return self.shared if not own or own in self.shared else (own, *self.shared)
+
+
 class ModuleIndex:
     """Module name -> module symbol, the way Python would find the module.
 
@@ -62,9 +101,7 @@ class ModuleIndex:
 
     def __init__(self, entries: list[tuple[str, int, int]], namer: Callable[[str], str], python: bool = True) -> None:
         self.python = python  # Python's rules: source roots, packages, dotted submodules, scripts' neighbours
-        packages = {
-            p.rsplit("/", 1)[0] for p, _, _ in entries if p.rsplit("/", 1)[-1] in {"__init__.py", "__init__.pyi"}
-        }
+        packages = _packages(p for p, _, _ in entries)
         self.by_name: dict[str, set[int]] = {}
         self.file_of: dict[int, int] = {}
         self.path_of: dict[int, str] = {}  # file id -> path
@@ -73,13 +110,7 @@ class ModuleIndex:
             self.file_of[sid] = file_id
             self.path_of[file_id] = path
             names = {namer(path)}
-            folder = path.rsplit("/", 1)[0] if "/" in path else ""
-            root = folder
-            while root and root in packages:
-                root = root.rsplit("/", 1)[0] if "/" in root else ""
-            # A file outside any package only gets a bare name under a conventional source root, so
-            # scripts/json.py never captures `import json`.
-            if python and root and (root != folder or root.rsplit("/", 1)[-1] in SOURCE_ROOTS):
+            if python and (root := _source_root(path, packages)):
                 names.add(namer(path[len(root) + 1 :]))
             for name in names - {""}:
                 self.by_name.setdefault(name, set()).add(sid)

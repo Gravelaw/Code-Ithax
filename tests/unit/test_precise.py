@@ -63,6 +63,53 @@ def test_a_call_the_name_fallback_cannot_decide_gets_an_edge(tmp_path: Path, sto
     assert not any(d == CAR_START for _, d, _ in _calls(store))
 
 
+SHOP = "def price(x):\n    return x\n\n\nclass Cart:\n    def total(self):\n        return 1\n"
+PAY = "from shopx.a import Cart, price\n\n\ndef pay():\n    c = Cart()\n    return price(c.total())\n"
+
+
+@pytest.mark.parametrize("top", ["src/", "examples/shop/", ""])
+def test_calls_between_files_are_confirmed_wherever_the_package_lies(tmp_path: Path, store: Store, top: str) -> None:
+    files = {f"{top}shopx/__init__.py": "", f"{top}shopx/a.py": SHOP, f"{top}shopx/b.py": PAY}
+    root = _write(tmp_path / "p", files)
+    index_workspace(root, store)
+    rep = upgrade_calls(root, store, threading.Lock())
+    assert rep.disputed == 0  # c.total() is a name match: unanswered it would be disputed, so hidden
+    got = {(d.split(":")[2], c) for s, d, k, c in store.edge_snapshot() if k == "calls" and s.endswith(":pay")}
+    assert got == {("Cart", "high"), ("price", "high"), ("Cart.total", "high")}
+
+
+def test_an_installed_copy_never_answers_for_the_workspace_but_the_standard_library_does(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from codeithax.precise import jedi_upgrade
+    from codeithax.precise.jedi_upgrade import CallSite, JediResolver
+
+    installed = tmp_path / "env" / "site-packages"
+    _write(installed, {"shopx/__init__.py": "", "shopx/a.py": SHOP})
+    root = _write(
+        tmp_path / "p",
+        {"src/shopx/__init__.py": "", "src/shopx/a.py": SHOP, "src/json.py": "def dumps(x):\n    return x\n"},
+    )
+    env = jedi_upgrade._environment()
+    path = [p for p in env.get_sys_path() if Path(p).name not in jedi_upgrade._INSTALLED]
+    monkeypatch.setattr(type(env), "get_sys_path", lambda self: [*path, str(installed)])
+    code = "import json\nfrom shopx.a import price\n\n\ndef pay():\n    price(1)\n    json.dumps(1)\n"
+    sites = [CallSite(1, 6, 4, "price"), CallSite(2, 7, 4, "dumps")]
+    found, checked = JediResolver(root).resolve("src/shopx/b.py", code.encode(), sites, ["src"])
+    assert [(t.ref_id, t.path) for t in found] == [(1, "src/shopx/a.py")]
+    assert checked == {1, 2}  # json was looked up, and is the standard library's
+
+
+def test_source_roots_leave_out_a_name_two_projects_share() -> None:
+    from codeithax.index.resolver import SourceRoots
+
+    paths = ["src/app/__init__.py", "src/app/m.py", "one/calc/__init__.py", "two/calc/__init__.py", "scripts/json.py"]
+    roots = SourceRoots([*paths, "lib/tool.py", "top/__init__.py"])
+    assert roots.of("scripts/json.py") == ("lib", "src")  # a plain folder is no root
+    assert roots.of("top/__init__.py") == ("lib", "src")  # the workspace itself is on the path anyway
+    assert roots.of("two/calc/__init__.py") == ("two", "lib", "src")  # its own calc, never one's
+
+
 def test_a_file_changed_since_indexing_is_left_alone(tmp_path: Path, store: Store) -> None:
     root = _write(tmp_path / "p", {"a.py": ENGINE, "b.py": USER})
     index_workspace(root, store)
@@ -699,7 +746,7 @@ class _Unchecked:
         self.refused = False
         self.asked = 0
 
-    def resolve(self, path: str, data: bytes, sites: object) -> None:
+    def resolve(self, path: str, data: bytes, sites: object, roots: object = ()) -> None:
         self.asked += 1
         self.refused = self.refuse
         return None

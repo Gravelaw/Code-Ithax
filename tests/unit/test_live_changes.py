@@ -63,6 +63,18 @@ def test_uncommitted_changes_per_symbol(tmp_path: Path, services: Services, via:
         services.uncommitted_changes(wid, "", 0)
 
 
+def test_a_change_outside_every_function_names_its_file(tmp_path: Path, services: Services, via: str) -> None:
+    r = Repo(tmp_path)
+    r.commit("first", {"limits.py": "MAX = 3\n\n" + ADD, "calc.py": "MIN = 1\n\n" + ADD, "eol.py": "A = 1\n"})
+    (tmp_path / "limits.py").write_text("MAX = 4\n\n" + ADD)  # a constant only
+    (tmp_path / "calc.py").write_text("MIN = 2\n\n" + ADD.replace("a + b", "b + a"))  # and a function
+    (tmp_path / "eol.py").write_bytes(b"A = 1\r\n")
+    wid = _index(services, tmp_path)
+    got = services.uncommitted_changes(wid)
+    assert [i["symbol_id"] for i in got["items"]] == ["py:calc.py:add"]
+    assert got["elsewhere"] == ["limits.py"]
+
+
 def test_a_symbol_diff_between_versions_follows_its_renames(tmp_path: Path, services: Services, via: str) -> None:
     r = Repo(tmp_path)
     r.commit("first", {"calc.py": ADD})
