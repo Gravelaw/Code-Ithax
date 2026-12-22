@@ -15,6 +15,7 @@ from codeithax.index.indexer import index_workspace
 from codeithax.lang.cpp.adapter import CppAdapter
 from codeithax.lang.javascript.adapter import JavaScriptAdapter
 from codeithax.lang.python.adapter import PythonAdapter
+from codeithax.mcp.lean import unpack
 from codeithax.mcp.server import RemoteBackend
 from codeithax.services.core import Services
 from codeithax.store.repo import TestRow as Row
@@ -278,11 +279,11 @@ async def test_mcp_rest_and_the_stdio_proxy_serve_flows(flows: tuple[Services, s
     mcp = build_mcp(LocalBackend(services))
     res = await mcp.call_tool("trace_flow", {"workspace": wid, "entry_id": "py:app/api.py:items", "depth": 2})
     sc = getattr(res, "structuredContent", None)
-    out = sc.get("result", sc) if sc else json.loads(res.content[0].text)
+    out = sc.get("result", sc) if sc else unpack(json.loads(res.content[0].text))
     assert len(out["flows"][0]["steps"]) == 3
     res = await mcp.call_tool("list_entry_points", {"workspace": wid, "kind": "test"})
     sc = getattr(res, "structuredContent", None)
-    out = sc.get("result", sc) if sc else json.loads(res.content[0].text)
+    out = sc.get("result", sc) if sc else unpack(json.loads(res.content[0].text))
     assert [e["name"] for e in out["entries"]] == ["test_save"]
 
     token, port = "t" * 40, 47151

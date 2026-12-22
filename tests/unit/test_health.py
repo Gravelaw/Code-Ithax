@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 
 from codeithax.core.errors import CodeIthaxError
+from codeithax.mcp.lean import unpack
 from codeithax.services.core import Services
 from codeithax.services.health import cycles
 
@@ -99,7 +100,7 @@ async def test_health_counts(tmp_path: Path, services: Services) -> None:
         "get_project_health", {"workspace": wid, "path_prefix": "pkg", "limit": 5}
     )
     sc = getattr(res, "structuredContent", None)
-    out = sc.get("result", sc) if sc else json.loads(res.content[0].text)
+    out = sc.get("result", sc) if sc else unpack(json.loads(res.content[0].text))
     assert out["unused"]["count"] == 2 and out["cycles"]["files"] == 2
 
     from fastapi.testclient import TestClient

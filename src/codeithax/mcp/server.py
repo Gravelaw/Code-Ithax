@@ -9,10 +9,12 @@ Every tool takes ``workspace``: a workspace id, or an absolute folder path to op
 
 from __future__ import annotations
 
+import functools
 import json
 import re
+from collections.abc import Awaitable, Callable
 from pathlib import Path
-from typing import Any, ClassVar, Protocol
+from typing import Any, ClassVar, Literal, Protocol
 from urllib.parse import quote
 
 import anyio
@@ -20,10 +22,11 @@ import httpx
 from mcp.server import MCPServer
 from mcp.server.mcpserver.exceptions import ResourceError, ToolError
 from mcp.shared.exceptions import MCPError
-from mcp.types import INVALID_PARAMS
+from mcp.types import INVALID_PARAMS, Tool
 
 from codeithax import __version__
 from codeithax.core.errors import CodeIthaxError
+from codeithax.mcp.lean import Answers
 from codeithax.services.core import Services
 
 INSTRUCTIONS = """Code-Ithax answers questions about a codebase from a local index.
@@ -32,7 +35,9 @@ else call list_workspaces first, or pass an absolute folder path as `workspace`.
 Start with explore: ask it your question in plain words. One call gives the code that answers it, in
 reading order, within a token budget; use the other tools for exact follow-ups on the IDs it names.
 Symbol IDs look like `py:pkg/app.py:Circle.area`. Edges carry a confidence
-(high, medium, low): treat low-confidence edges as hints, not facts."""
+(high, medium, low): treat low-confidence edges as hints, not facts.
+Answers are compact JSON: null fields are left out, and a list of objects is a table of `columns` and
+`rows`. An answer over about 4,000 tokens is cut: `cut` names the list, and more(handle) sends the rest."""
 
 
 class Backend(Protocol):
@@ -250,7 +255,8 @@ class RemoteBackend:
 
 def concept_line(c: dict[str, Any]) -> str:
     also = f" (also: {', '.join(c['aliases'])})" if c["aliases"] else ""
-    return f"{c['term']}{also}{' [draft]' if c['status'] == 'draft' else ''}: {c['meaning'] or 'no meaning yet'}"
+    mark = "" if c["status"] == "approved" else f" [{c['status']}]"
+    return f"{c['term']}{also}{mark}: {c['meaning'] or 'no meaning yet'}"
 
 
 def concept_text(c: dict[str, Any]) -> str:
@@ -263,14 +269,62 @@ def concept_text(c: dict[str, Any]) -> str:
     return "\n".join(out)
 
 
-def build_mcp(backend: Backend) -> MCPServer:
-    mcp = MCPServer(name="code-ithax", version=__version__, instructions=INSTRUCTIONS)
+# What an agent needs for most work, for clients that load every tool description before the first question.
+CORE = frozenset(
+    {
+        "list_workspaces", "index_workspace", "job_status", "explore", "concepts", "search_symbols", "get_symbol",
+        "file_source", "find_references", "get_callers", "impact", "get_tests_for", "run_tests", "add_note", "more",
+    }
+)  # fmt: skip
 
-    @mcp.tool(description="List open workspaces with their ids, roots and index counts.")
+
+def _untitled(schema: Any) -> Any:
+    """A JSON schema without the titles pydantic writes: each only repeats its parameter's name."""
+    if isinstance(schema, dict):
+        return {k: _untitled(v) for k, v in schema.items() if not (k == "title" and isinstance(v, str))}
+    return [_untitled(v) for v in schema] if isinstance(schema, list) else schema
+
+
+class _Server(MCPServer):
+    async def list_tools(self) -> list[Tool]:
+        listed = await super().list_tools()
+        return [t.model_copy(update={"input_schema": _untitled(t.input_schema)}) for t in listed]
+
+
+def build_mcp(backend: Backend, tools: Literal["all", "core"] = "all") -> MCPServer:
+    """The MCP server over ``backend``. ``tools="core"`` offers only ``CORE``."""
+    mcp = _Server(name="code-ithax", version=__version__, instructions=INSTRUCTIONS)
+    answers = Answers()
+
+    def tool(description: str) -> Callable[[Callable[..., Awaitable[Any]]], Callable[..., Awaitable[Any]]]:
+        """Register a tool whose answer goes out lean (ADR-84), as text only."""
+
+        def register(fn: Callable[..., Awaitable[Any]]) -> Callable[..., Awaitable[Any]]:
+            @functools.wraps(fn)
+            async def answer(**kwargs: Any) -> str:
+                return answers.write(await fn(**kwargs))
+
+            if tools == "all" or fn.__name__ in CORE:
+                mcp.tool(name=fn.__name__, description=description, structured_output=False)(answer)
+            return fn
+
+        return register
+
+    def offered(*names: str) -> list[str]:
+        """Those of ``names`` that this server has, for texts that point to them."""
+        return [n for n in names if tools == "all" or n in CORE]
+
+    @tool(description="The next part of a list that was cut: `handle` is the `more` value of its `cut` entry.")
+    async def more(*, handle: str) -> str:
+        if (part := answers.more(handle)) is None:
+            raise ToolError("not_found: this list is no longer kept; ask the tool again, for less")
+        return part
+
+    @tool(description="List open workspaces with their ids, roots and index counts.")
     async def list_workspaces() -> Any:
         return await backend.call("list_workspaces")
 
-    @mcp.tool(
+    @tool(
         description="Start here. Ask how something works, or where it is, in plain words ('how are redirects "
         "followed?'); names from the code help. One answer in about `budget` tokens (300 to 20000): the symbols "
         "that matter in reading order, callers first, the best with source, the rest as an excerpt or one line, "
@@ -291,7 +345,7 @@ def build_mcp(backend: Backend) -> MCPServer:
         )
         return str(got["text"])
 
-    @mcp.tool(
+    @tool(
         description="The project's own words: what each means here and where its code is. With no term, the "
         "list, one line each: meanings the user approved first, then drafts taken from docstrings (marked "
         "draft; treat them as a hint). With a term, its code by symbol ID and the concepts it works with."
@@ -302,7 +356,7 @@ def build_mcp(backend: Backend) -> MCPServer:
         got = await backend.call("list_concepts", workspace=workspace, query=query)
         return "\n".join(concept_line(c) for c in got["items"]) or "No concepts: index the workspace first."
 
-    @mcp.tool(
+    @tool(
         description="Find functions, classes, methods and variables by name or words in their docstring. "
         "Narrow with kind (e.g. ['function', 'method'], from: " + ", ".join(Services.SYMBOL_KINDS) + ") "
         "and lang (py, js, ts). Page with offset."
@@ -320,7 +374,7 @@ def build_mcp(backend: Backend) -> MCPServer:
             "search_symbols", workspace=workspace, query=query, kind=kind, lang=lang, limit=limit, offset=offset
         )
 
-    @mcp.tool(
+    @tool(
         description="One symbol: location, signature, docstring, children, callers and callees. callers and "
         "callees hold its incoming and outgoing relations of every kind but contains (calls, reads, "
         "writes, inherits, overrides, imports, references, tests, covers), each with its kind. disputed counts "
@@ -332,7 +386,7 @@ def build_mcp(backend: Backend) -> MCPServer:
             "get_symbol", workspace=workspace, symbol_id=symbol_id, include_disputed=include_disputed
         )
 
-    @mcp.tool(
+    @tool(
         description="Edges of a symbol. direction 'in' (who uses it) or 'out' (what it uses); "
         "kinds from calls, reads, writes, inherits, imports, contains. min_confidence (low, medium or "
         "high) drops less certain edges; include_disputed also returns edges a precise indexer checked and "
@@ -357,11 +411,11 @@ def build_mcp(backend: Backend) -> MCPServer:
             include_disputed=include_disputed,
         )
 
-    @mcp.tool(description="Outline of one file: its top-level symbols and their members.")
+    @tool(description="Outline of one file: its top-level symbols and their members.")
     async def file_outline(*, workspace: str = "", path: str) -> Any:
         return await backend.call("file_outline", workspace=workspace, path=path)
 
-    @mcp.tool(
+    @tool(
         description="Lines of an indexed file, e.g. a symbol's start_line to end_line from get_symbol. "
         "start and end are 1-based and inclusive; at most 5000 lines per call. stale means the file "
         "changed since it was indexed, so line numbers may be off."
@@ -369,7 +423,7 @@ def build_mcp(backend: Backend) -> MCPServer:
     async def file_source(*, workspace: str = "", path: str, start: int | None = None, end: int | None = None) -> Any:
         return await backend.call("file_source", workspace=workspace, path=path, start=start, end=end)
 
-    @mcp.tool(
+    @tool(
         description="Size of a project: code, comment and blank lines, application and test code apart; "
         "share per language; symbols by kind; the largest files and functions. group_by is language, "
         "subproject, folder (one level below path_prefix) or file. Generated files are left out unless "
@@ -394,7 +448,7 @@ def build_mcp(backend: Backend) -> MCPServer:
             limit=limit,
         )
 
-    @mcp.tool(
+    @tool(
         description="What the name at a line and column of a file refers to: its definition, with how "
         "sure the index is (confidence) and how it was found. line and column are 1-based. match is "
         "'reference', 'definition' (you are on the symbol's own name), 'enclosing' (no name there: the "
@@ -404,7 +458,7 @@ def build_mcp(backend: Backend) -> MCPServer:
     async def go_to_definition(*, workspace: str = "", path: str, line: int, column: int) -> Any:
         return await backend.call("go_to_definition", workspace=workspace, path=path, line=line, column=column)
 
-    @mcp.tool(
+    @tool(
         description="Every place that uses a symbol (calls, reads, writes, imports, subclasses), by file and line, "
         "with confidence and resolver. min_confidence (low, medium or high) drops less certain uses; "
         "kinds (comma-separated edge kinds other than contains, e.g. 'calls,imports') keeps only those; "
@@ -450,7 +504,7 @@ def build_mcp(backend: Backend) -> MCPServer:
         "list is not the whole answer."
     )
 
-    @mcp.tool(description="Who calls a symbol, and who calls those, as a graph of nodes and edges." + calls_help)
+    @tool(description="Who calls a symbol, and who calls those, as a graph of nodes and edges." + calls_help)
     async def get_callers(
         *,
         workspace: str = "",
@@ -471,7 +525,7 @@ def build_mcp(backend: Backend) -> MCPServer:
             include_disputed=include_disputed,
         )
 
-    @mcp.tool(description="What a symbol calls, and what those call, as a graph of nodes and edges." + calls_help)
+    @tool(description="What a symbol calls, and what those call, as a graph of nodes and edges." + calls_help)
     async def get_callees(
         *,
         workspace: str = "",
@@ -492,7 +546,7 @@ def build_mcp(backend: Backend) -> MCPServer:
             include_disputed=include_disputed,
         )
 
-    @mcp.tool(
+    @tool(
         description="The neighbourhood of a symbol: every symbol within hops (1 to 3) edges of it, both ways "
         "(callers and callees, references, reads and writes, subclassing, imports, tests), each with the hop "
         "it was reached at, and the edges with kind, confidence and resolver. Narrow with min_confidence "
@@ -520,7 +574,7 @@ def build_mcp(backend: Backend) -> MCPServer:
             include_disputed=include_disputed,
         )
 
-    @mcp.tool(
+    @tool(
         description="The project's structure as a dependency graph: folders (level 'folder') or files "
         "(level 'file') under path_prefix, with links counting the calls, imports and subclassing between "
         "them. external_out/external_in count links that leave the prefix. Start at the top, then narrow "
@@ -546,7 +600,7 @@ def build_mcp(backend: Backend) -> MCPServer:
             include_disputed=include_disputed,
         )
 
-    @mcp.tool(
+    @tool(
         description="The focus graph of a symbol (view 'focus', symbol_id, hops, kinds) or the module graph "
         "(view 'modules', path_prefix, level, cluster) as a file's text: format 'mermaid' (to show in "
         "Markdown), 'dot' (Graphviz), 'graphml' (Gephi, yEd) or 'json'. Returns text, a suggested filename "
@@ -583,18 +637,18 @@ def build_mcp(backend: Backend) -> MCPServer:
             include_disputed=include_disputed,
         )
 
-    @mcp.tool(
+    @tool(
         description="Index status of files: fresh, stale (changed since indexed), failed or skipped, with the "
         "parser error. Pass status to list only one kind, e.g. 'failed'; page with offset."
     )
     async def index_status(*, workspace: str = "", status: str | None = None, limit: int = 50, offset: int = 0) -> Any:
         return await backend.call("file_status", workspace=workspace, status=status, limit=limit, offset=offset)
 
-    @mcp.tool(description="Start (re)indexing a workspace. Returns a job id; poll job_status.")
+    @tool(description="Start (re)indexing a workspace. Returns a job id; poll job_status.")
     async def index_workspace(workspace: str = "") -> Any:
         return await backend.call("start_index", workspace=workspace, started_by="agent")
 
-    @mcp.tool(
+    @tool(
         description="Discovered tests with their last result (passed, failed, skipped, error, or none for never "
         "run); last filters on it, e.g. 'failed', and last='flaky' keeps tests that passed and failed on the "
         "same code. Page with offset. Test ids look like 'pytest:tests/t.py::test_a'."
@@ -602,7 +656,7 @@ def build_mcp(backend: Backend) -> MCPServer:
     async def list_tests(*, workspace: str = "", last: str | None = None, limit: int = 100, offset: int = 0) -> Any:
         return await backend.call("list_tests", workspace=workspace, last=last, limit=limit, offset=offset)
 
-    @mcp.tool(
+    @tool(
         description="Test stats for the workspace or a folder or file (path_prefix): tests by state (discovered, "
         "runnable, broken), by last result (passed, failed, skipped, error, none for never run) and flaky "
         "(passed and failed on the same code); group_by 'framework', 'language' or 'folder' adds the same "
@@ -612,14 +666,14 @@ def build_mcp(backend: Backend) -> MCPServer:
     async def get_test_stats(*, workspace: str = "", path_prefix: str = "", group_by: str | None = None) -> Any:
         return await backend.call("test_summary", workspace=workspace, path_prefix=path_prefix, group_by=group_by)
 
-    @mcp.tool(
+    @tool(
         description="One test's runs, newest first: status, duration, message, when it started and the code it "
         "ran on (code_rev), and whether the test is flaky (passed and failed on the same code_rev)."
     )
     async def get_test_history(*, workspace: str = "", test_id: str, limit: int = 50) -> Any:
         return await backend.call("test_history", workspace=workspace, test_id=test_id, limit=limit)
 
-    @mcp.tool(
+    @tool(
         description="How the project's stats changed over commits: one snapshot per commit, oldest first, with "
         "application and test files and lines, symbols, test counts and coverage shares. A snapshot is taken "
         "when indexing first sees a commit and again after each test or coverage run."
@@ -627,7 +681,7 @@ def build_mcp(backend: Backend) -> MCPServer:
     async def get_stats_trend(*, workspace: str = "", limit: int = 100) -> Any:
         return await backend.call("stats_trend", workspace=workspace, limit=limit)
 
-    @mcp.tool(
+    @tool(
         description="Health counts under a folder or file (path_prefix; empty for the whole workspace): import "
         "cycles between files, functions and methods nothing in the project calls or references (special "
         "methods and main left out; a function only a framework calls is listed too; one that only disputed "
@@ -637,7 +691,7 @@ def build_mcp(backend: Backend) -> MCPServer:
     async def get_project_health(*, workspace: str = "", path_prefix: str = "", limit: int = 20) -> Any:
         return await backend.call("project_health", workspace=workspace, path_prefix=path_prefix, limit=limit)
 
-    @mcp.tool(
+    @tool(
         description="Notes people and agents left on symbols, newest first. Filter by symbol_id, status (open, "
         "resolved), state (attached; moved: found again after a move or rename; needs_review: its symbol is gone), "
         "author, tag and path_prefix (a folder or file). Each note has its Markdown body, tags and symbol."
@@ -657,7 +711,7 @@ def build_mcp(backend: Backend) -> MCPServer:
             tag=tag, path_prefix=path_prefix,
         )  # fmt: skip
 
-    @mcp.tool(
+    @tool(
         description="Module clusters (communities of files that call, import or extend each other, per "
         "sub-project) with a file under path_prefix, largest first: id, name (the user's name when they "
         "renamed it; auto_name is the computed one), pinned, folder, files, symbols and members (file paths)."
@@ -665,7 +719,7 @@ def build_mcp(backend: Backend) -> MCPServer:
     async def list_clusters(*, workspace: str = "", path_prefix: str = "") -> Any:
         return await backend.call("clusters", workspace=workspace, path_prefix=path_prefix)
 
-    @mcp.tool(
+    @tool(
         description="Where execution starts (entry points of execution flows): mains (C++ main, Python "
         "`if __name__ == '__main__'`, Node `require.main === module`), CLI commands (click, typer), HTTP routes "
         "(FastAPI, Flask, Django, Express) and tests, each with its symbol, framework and detail (e.g. "
@@ -678,7 +732,7 @@ def build_mcp(backend: Backend) -> MCPServer:
             "entry_points", workspace=workspace, kind=kind, path_prefix=path_prefix, limit=limit, offset=offset
         )
 
-    @mcp.tool(
+    @tool(
         description="Execution flows over the call graph, with coverage confirmation. entry_id (an entry point "
         "from list_entry_points): one flow, every function its calls reach within depth (1 to 5) calls. "
         "symbol_id: the flows that reach the symbol, the shortest call path from each entry point among its "
@@ -702,7 +756,7 @@ def build_mcp(backend: Backend) -> MCPServer:
             min_confidence=min_confidence, limit=limit, kinds=kinds, include_disputed=include_disputed,
         )  # fmt: skip
 
-    @mcp.tool(
+    @tool(
         description="What a change affects. Give symbol_id, or diff (a unified diff of the working tree, e.g. "
         "`git diff --relative` run in the workspace folder; its new-side lines are read against the index). "
         "Returns changed symbols, their callers and the code that reads them within depth steps (affected, each "
@@ -730,7 +784,7 @@ def build_mcp(backend: Backend) -> MCPServer:
             min_confidence=min_confidence, limit=limit, include_disputed=include_disputed,
         )  # fmt: skip
 
-    @mcp.tool(
+    @tool(
         description="One read-only SQL SELECT over the index's views, for questions the other tools do not "
         "answer (e.g. functions with the most callers). Views: "
         + "; ".join(f"{v}({cols})" for v, cols in Services.QUERY_VIEWS.items())
@@ -740,7 +794,7 @@ def build_mcp(backend: Backend) -> MCPServer:
     async def query_graph(*, workspace: str = "", sql: str, limit: int = 100) -> Any:
         return await backend.call("query_graph", workspace=workspace, sql=sql, limit=limit)
 
-    @mcp.tool(
+    @tool(
         description="The discovered tests linked to a symbol, each with its last result, the best confidence of "
         "its links and their types: static (calls it reaches), naming (test_foo for foo) or coverage (it ran "
         "the symbol in its last coverage run)."
@@ -748,7 +802,7 @@ def build_mcp(backend: Backend) -> MCPServer:
     async def get_tests_for(*, workspace: str = "", symbol_id: str) -> Any:
         return await backend.call("tests_for", workspace=workspace, symbol_id=symbol_id)
 
-    @mcp.tool(
+    @tool(
         description="The code one test is linked to: links (symbols, with link confidence and types) and "
         "coverage (the lines it ran in each symbol in its last coverage run; measured is false when it never "
         "was, and stale marks a symbol whose file changed since)."
@@ -758,7 +812,7 @@ def build_mcp(backend: Backend) -> MCPServer:
         coverage = await backend.call("test_coverage", workspace=workspace, test_id=test_id)
         return {"test_id": test_id, "links": links["items"], "coverage": coverage}
 
-    @mcp.tool(
+    @tool(
         description="Coverage gaps: functions and methods of application code under path_prefix (a folder or "
         "file; empty for all) that no discovered test is linked to, by path and line, with how many functions "
         "there are and how many are tested. Page with offset."
@@ -768,7 +822,7 @@ def build_mcp(backend: Backend) -> MCPServer:
             "coverage_gaps", workspace=workspace, path_prefix=path_prefix, limit=limit, offset=offset
         )
 
-    @mcp.tool(
+    @tool(
         description="Read the workspace's git history into per-symbol changes: up to limit commits (default "
         "1000) not read before, newest first. Reads git only and runs no project code. Returns a job id; poll "
         "job_status, then call get_history."
@@ -776,7 +830,7 @@ def build_mcp(backend: Backend) -> MCPServer:
     async def walk_history(*, workspace: str = "", limit: int | None = None) -> Any:
         return await backend.call("start_history_walk", workspace=workspace, limit=limit, started_by="agent")
 
-    @mcp.tool(
+    @tool(
         description="A symbol's change history from git, newest first: each commit that added, modified, "
         "renamed, moved or deleted it, with author, time, message and lines added and removed, followed back "
         "past renames and moves (symbol_id is the ID the symbol had after each change). walked is how many "
@@ -785,7 +839,7 @@ def build_mcp(backend: Backend) -> MCPServer:
     async def get_history(*, workspace: str = "", symbol_id: str, limit: int = 200) -> Any:
         return await backend.call("get_history", workspace=workspace, symbol_id=symbol_id, limit=limit)
 
-    @mcp.tool(
+    @tool(
         description="A symbol's code at two versions and the line diff between them: from_rev and to_rev are "
         "HEAD, HEAD~N or a commit id; leave to_rev out for the working folder (uncommitted edits). The symbol "
         "is found by its ID, then by the IDs its history says it had (renames, moves); a version where it is "
@@ -809,7 +863,7 @@ def build_mcp(backend: Backend) -> MCPServer:
             old_ids=old_ids or None,
         )
 
-    @mcp.tool(
+    @tool(
         description="What the working folder changed against HEAD, per symbol: added, modified, renamed, moved "
         "or deleted functions, methods and classes, with lines added and removed, under path_prefix; "
         "elsewhere lists changed files where none of those changed (a constant, an import, module code), "
@@ -819,7 +873,7 @@ def build_mcp(backend: Backend) -> MCPServer:
     async def uncommitted_changes(*, workspace: str = "", path_prefix: str = "", limit: int = 1000) -> Any:
         return await backend.call("uncommitted_changes", workspace=workspace, path_prefix=path_prefix, limit=limit)
 
-    @mcp.tool(
+    @tool(
         description="Hotspots: symbols that change often and are large. Over the newest `commits` walked "
         "commits, each symbol under path_prefix scores its number of changes (renames and moves included) times "
         "its lines now, highest first. Needs a history walk (walk_history) first; walked 0 means none ran."
@@ -829,7 +883,7 @@ def build_mcp(backend: Backend) -> MCPServer:
             "hotspots", workspace=workspace, commits=commits, path_prefix=path_prefix, limit=limit
         )
 
-    @mcp.tool(
+    @tool(
         description="Graph changes: the edges (calls, imports, inherits, reads, writes, references) added and "
         "removed between two versions, from_rev and to_rev each HEAD, HEAD~N or a commit id, or to_rev "
         "'working' for the working folder; only files under path_prefix that differ are read. A target is an "
@@ -843,13 +897,13 @@ def build_mcp(backend: Backend) -> MCPServer:
             "graph_changes", workspace=workspace, from_rev=from_rev, to_rev=to_rev, path_prefix=path_prefix, limit=limit
         )
 
-    @mcp.tool(
+    @tool(
         description="Run tests: by id (test_ids), the tests linked to a symbol (symbol_id), or every test "
         "(neither); with_coverage also measures per-test coverage. Runs project code, so it follows the "
         "workspace's agent policy: by default the user must allow each run in Code-Ithax. Then the answer is "
         "state 'pending' with an approval_id: tell the user, and once they allow it call run_tests again "
         "with the same arguments and that approval_id. 'started' gives a job_id: poll job_status, then read "
-        "results with list_tests."
+        f"results with {offered('list_tests', 'get_tests_for')[0]}."
     )
     async def run_tests(
         *,
@@ -868,7 +922,7 @@ def build_mcp(backend: Backend) -> MCPServer:
             approval_id=approval_id,
         )
 
-    @mcp.tool(
+    @tool(
         description="Add a note (Markdown body, optional tags) on a symbol, or on one of its inner blocks "
         "(symbol ID then a block path such as /if[2]/for[1]). Notes are the user's data, so this "
         "follows the workspace's agent policy: by default the user must allow each note in Code-Ithax. Then "
@@ -882,7 +936,7 @@ def build_mcp(backend: Backend) -> MCPServer:
             "agent_add_note", workspace=workspace, symbol_id=symbol_id, body=body, tags=tags, approval_id=approval_id
         )
 
-    @mcp.tool(
+    @tool(
         description="What a README for a folder (path relative to the root) or the project (path '') is "
         "written from, read from the index: its files with their top-level symbols and signatures, the "
         "symbols other code uses most with docstrings and test status, links inside it and to other "
@@ -892,7 +946,7 @@ def build_mcp(backend: Backend) -> MCPServer:
     async def get_summary_context(*, workspace: str = "", path: str = "") -> Any:
         return await backend.call("summary_context", workspace=workspace, path=path)
 
-    @mcp.tool(
+    @tool(
         description="Save a Markdown summary of a folder (path relative to the root) or the project "
         "(path '') as a draft for the user to review; nothing is written to the repository until the "
         "user accepts it in Code-Ithax, which writes the folder's README.md. Drafts are the user's data, "
@@ -907,7 +961,7 @@ def build_mcp(backend: Backend) -> MCPServer:
             "agent_save_summary", workspace=workspace, path=path, markdown=markdown, approval_id=approval_id
         )
 
-    @mcp.tool(
+    @tool(
         description="Run one Python, JavaScript, TypeScript or C++ function or method with JSON inputs (args, "
         "kwargs, and init_args, init_kwargs to build a method's instance; only Python takes kwargs), or a "
         "saved case's (case_id), in the project's own Python, in Node, or built as a C++ stub, under a time and memory "
@@ -939,7 +993,7 @@ def build_mcp(backend: Backend) -> MCPServer:
             approval_id=approval_id,
         )
 
-    @mcp.tool(
+    @tool(
         description="Trace an error: give a Python traceback, a pytest failure report, a Node/V8 stack, a C or "
         "C++ sanitizer report or a gdb or lldb backtrace as text. Each frame is mapped to the innermost "
         "symbol holding its line (state 'mapped'), or marked 'library' (installed packages, the standard "
@@ -951,7 +1005,7 @@ def build_mcp(backend: Backend) -> MCPServer:
     async def trace_error(*, workspace: str = "", trace: str) -> Any:
         return await backend.call("trace_error", workspace=workspace, trace=trace, source="mcp")
 
-    @mcp.tool(
+    @tool(
         description="The suspects of a traced error (its id from trace_error): the symbols likeliest to have "
         "caused it, highest score first. Each has reasons: 'coverage' (Ochiai score of the failing and "
         "passing tests that ran it), 'distance' (how near the raising frame), 'changed' (changed since its "
@@ -961,7 +1015,7 @@ def build_mcp(backend: Backend) -> MCPServer:
     async def error_suspects(*, workspace: str = "", error_id: str, limit: int = 20) -> Any:
         return await backend.call("error_suspects", workspace=workspace, error_id=error_id, limit=limit)
 
-    @mcp.tool(
+    @tool(
         description="The path of a traced error (its id from trace_error) on the code graph: 'path' lists its "
         "symbols from where the trace enters the project to the one that raised it. Path edges have "
         "on_path true; indexed false marks a call only the trace shows. 'gaps' lists the positions in path whose "
@@ -983,7 +1037,7 @@ def build_mcp(backend: Backend) -> MCPServer:
             min_confidence=min_confidence, include_disputed=include_disputed,
         )  # fmt: skip
 
-    @mcp.tool(
+    @tool(
         description="Lines no test reaches: for each application file under path_prefix (a folder or file; "
         "empty for all) that a coverage run measured and that has not changed since, the statement lines no "
         "test ran, grouped under the function or method around them, with counts of statement and reached "
@@ -994,12 +1048,12 @@ def build_mcp(backend: Backend) -> MCPServer:
             "untested_lines", workspace=workspace, path_prefix=path_prefix, limit=limit, offset=offset
         )
 
-    @mcp.tool(description="State and progress of a background job.")
+    @tool(description="State and progress of a background job.")
     async def job_status(*, workspace: str = "", job_id: str) -> Any:
         return await backend.call("job_status", workspace=workspace, job_id=job_id)
 
     _resources(mcp, backend)
-    _prompts(mcp, backend)
+    _prompts(mcp, backend, offered)
     return mcp
 
 
@@ -1057,9 +1111,9 @@ def _context(title: str, data: Any) -> str:
     return f"{title}:\n```json\n{json.dumps(data, indent=1)}\n```"
 
 
-def _prompts(mcp: MCPServer, backend: Backend) -> None:
-    """Prompts (ADR-69): a user message with the index's facts already fetched, and which tools
-    to call for more. ``workspace`` is an id or an absolute folder path, as for tools."""
+def _prompts(mcp: MCPServer, backend: Backend, offered: Callable[..., list[str]]) -> None:
+    """Prompts (ADR-69): a user message with the index's facts already fetched, and which of the
+    ``offered`` tools to call for more. ``workspace`` is an id or an absolute folder path, as for tools."""
 
     async def call(method: str, **params: Any) -> Any:
         try:
@@ -1081,8 +1135,9 @@ def _prompts(mcp: MCPServer, backend: Backend) -> None:
         return "\n\n".join([
             f"Explain `{symbol_id}`: what it does, its inputs and outputs, side effects, and how the rest "
             "of the code uses it. Ground each claim in the source and the call edges below; say when an "
-            "edge has low confidence. For more, call get_callers, get_callees, find_references or "
-            f"get_tests_for with workspace `{workspace}`.",
+            "edge has low confidence. For more, call "
+            f"{', '.join(offered('get_callers', 'get_callees', 'find_references', 'get_tests_for'))} "
+            f"with workspace `{workspace}`.",
             _context("The symbol, from the Code-Ithax index", sym),
         ])  # fmt: skip
 
@@ -1092,8 +1147,8 @@ def _prompts(mcp: MCPServer, backend: Backend) -> None:
         return "\n\n".join([
             "Review these uncommitted changes as a careful reviewer: correctness bugs first, then missing "
             "tests and risky callers. For each changed symbol, call impact (with its symbol_id) to see what "
-            "depends on it, diff_symbol for its text before and after, and get_tests_for for the tests to "
-            f"run. Use workspace `{workspace}`. Report findings with file and line.",
+            f"depends on it{', diff_symbol for its text before and after,' * bool(offered('diff_symbol'))} and "
+            f"get_tests_for for the tests to run. Use workspace `{workspace}`. Report findings with file and line.",
             _context("Changed symbols, from the Code-Ithax index", changes),
         ])  # fmt: skip
 
@@ -1103,9 +1158,11 @@ def _prompts(mcp: MCPServer, backend: Backend) -> None:
         tests = await call("tests_for", workspace=workspace, symbol_id=symbol_id)
         return "\n\n".join([
             f"Write tests for `{symbol_id}`. Follow the framework, folder and style of the project's "
-            "existing tests (get_code_for_test shows one). Cover its normal results, edge cases and errors, "
-            "and the behaviour its callers rely on. Do not repeat what the tests below already cover; "
-            f"untested_lines shows lines no test reaches. Use workspace `{workspace}`.",
+            f"existing tests{' (get_code_for_test shows one)' * bool(offered('get_code_for_test'))}. "
+            "Cover its normal results, edge cases and errors, and the behaviour its callers rely on. Do not "
+            "repeat what the tests below already cover"
+            f"{'; untested_lines shows lines no test reaches' * bool(offered('untested_lines'))}. "
+            f"Use workspace `{workspace}`.",
             _context("The symbol, from the Code-Ithax index", sym),
             _context("Tests linked to it now", tests),
         ])  # fmt: skip

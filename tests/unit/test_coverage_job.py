@@ -15,6 +15,7 @@ from codeithax.core.errors import CodeIthaxError
 from codeithax.core.trust import set_trusted
 from codeithax.lang.base import RunOptions, SubProject
 from codeithax.lang.base import TestCase as Case
+from codeithax.mcp.lean import unpack
 from codeithax.services import testing
 from codeithax.services.core import Services
 from codeithax.store.repo import pack_lines, unpack_lines
@@ -395,7 +396,7 @@ async def test_mcp_test_tools_and_coverage_gaps(project: Path, services: Service
         res = await mcp.call_tool(name, {"workspace": wid, **args})
         assert not getattr(res, "isError", False), res
         sc = getattr(res, "structuredContent", None)
-        out = sc.get("result", sc) if sc else __import__("json").loads(res.content[0].text)
+        out = sc.get("result", sc) if sc else unpack(json.loads(res.content[0].text))
         assert isinstance(out, dict)
         return out
 
@@ -500,7 +501,7 @@ async def test_agent_test_runs_follow_the_folder_policy(project: Path, services:
     async def run(**args: object) -> dict[str, object]:
         res = await mcp.call_tool("run_tests", {"workspace": wid, **args})
         sc = getattr(res, "structuredContent", None)
-        out = sc.get("result", sc) if sc else json.loads(res.content[0].text)
+        out = sc.get("result", sc) if sc else unpack(json.loads(res.content[0].text))
         assert isinstance(out, dict), res
         return out
 
@@ -646,7 +647,7 @@ async def test_lines_no_test_reaches(project: Path, services: Services) -> None:
     mcp = build_mcp(LocalBackend(services))
     res = await mcp.call_tool("untested_lines", {"workspace": wid, "path_prefix": "util.py"})
     sc = getattr(res, "structuredContent", None)
-    out = sc.get("result", sc) if sc else json.loads(res.content[0].text)
+    out = sc.get("result", sc) if sc else unpack(json.loads(res.content[0].text))
     assert out["items"][0]["missing"] == [6, 7]
     port, token = 47133, "t" * 40
     remote = RemoteBackend(f"http://127.0.0.1:{port}", token)
@@ -863,7 +864,7 @@ async def test_flaky_tests_run_history_and_grouped_test_stats(
     mcp = build_mcp(LocalBackend(services))
     res = await mcp.call_tool("get_test_stats", {"workspace": wid, "group_by": "framework"})
     sc = getattr(res, "structuredContent", None)
-    out = sc.get("result", sc) if sc else json.loads(res.content[0].text)
+    out = sc.get("result", sc) if sc else unpack(json.loads(res.content[0].text))
     assert out["tests"]["flaky"] == 1 and len(out["groups"]) == 2
     port, token = 47134, "t" * 40
     remote = RemoteBackend(f"http://127.0.0.1:{port}", token)

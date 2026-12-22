@@ -3150,6 +3150,17 @@ class Store:
                 {**concept, "aliases": json.dumps(concept["aliases"])},
             )
 
+    def move_concepts(self, keys: dict[str, str]) -> None:
+        """Give decisions other keys, all at once: a new key can be the old one of another decision."""
+        with self.tx() as c:
+            held = [dict(r) for r in c.execute("SELECT * FROM concepts") if r["key"] in keys]
+            c.executemany("DELETE FROM concepts WHERE key=?", [(r["key"],) for r in held])
+            c.executemany(
+                """INSERT INTO concepts(key, term, status, meaning, aliases, updated_at)
+                   VALUES (:key, :term, :status, :meaning, :aliases, :updated_at)""",
+                [{**r, "key": keys[r["key"]]} for r in held],
+            )
+
     def delete_concept(self, key: str) -> bool:
         with self.tx() as c:
             return c.execute("DELETE FROM concepts WHERE key=?", (key,)).rowcount > 0

@@ -12,6 +12,7 @@ import pytest
 
 from codeithax.core.errors import CodeIthaxError
 from codeithax.index.indexer import index_workspace
+from codeithax.mcp.lean import unpack
 from codeithax.mcp.server import RemoteBackend
 from codeithax.services import impact as impact_mod
 from codeithax.services.core import Services
@@ -233,7 +234,7 @@ async def test_mcp_rest_and_the_stdio_proxy_serve_impact(proj: tuple[Services, s
     services, wid = proj
     res = await build_mcp(LocalBackend(services)).call_tool("impact", {"workspace": wid, "diff": DIFF})
     sc = getattr(res, "structuredContent", None)
-    out = sc.get("result", sc) if sc else json.loads(res.content[0].text)
+    out = sc.get("result", sc) if sc else unpack(json.loads(res.content[0].text))
     assert out["unindexed"] == ["gone.py"]
     token, port = "t" * 40, 47152
     h = {"Authorization": f"Bearer {token}"}
