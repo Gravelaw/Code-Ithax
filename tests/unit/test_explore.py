@@ -259,7 +259,7 @@ def test_no_line_is_sent_twice(tmp_path: Path, services: Services) -> None:
 def sent_lines(out: dict[str, Any]) -> list[str]:
     """Every source line in the answer's code, without line numbers."""
     code = [line for s in out["steps"] if s["code"] for line in s["code"].splitlines()]
-    return [re.sub(r"^\\d+: ", "", line).strip() for line in code if line.strip() and not line.startswith("[")]
+    return [re.sub(r"^\d+: ", "", line).strip() for line in code if line.strip() and not line.startswith("[")]
 
 
 def test_no_line_is_sent_twice_when_the_class_is_cut(tmp_path: Path, services: Services) -> None:
@@ -278,6 +278,37 @@ def test_no_line_is_sent_twice_when_the_class_is_cut(tmp_path: Path, services: S
         assert lines and len(lines) == len(set(lines)) and out["tokens"] <= out["budget"]
     text = next(s for s in asked["steps"] if s["id"] == cart)["code"].splitlines()
     assert text[0] == "class Cart:" and text[1].startswith("[from L2: in step ")
+
+
+def test_an_excerpt_leaves_out_a_method_sent_before_it(tmp_path: Path, services: Services) -> None:
+    body = "".join(f"        x_{n} = ship({n})\n" for n in range(300))
+    code = f"class Cart:\n    def ship_parcel(self):\n        return ship(1)\n\n    def rest(self):\n{body}"
+    wid = project(services, tmp_path / "p", {"a.py": code})
+    out = services.explore(wid, "ship parcel cart")
+    steps = {s["name"]: s for s in out["steps"]}
+    assert steps["ship_parcel"]["detail"] == "whole" and steps["Cart"]["detail"] == "excerpt"
+    assert "return ship(1)" in steps["ship_parcel"]["code"] and out["text"].count("return ship(1)") == 1
+    lines = sent_lines(out)
+    assert len(lines) == len(set(lines))
+
+
+def test_a_known_method_is_left_out_of_its_class(tmp_path: Path, services: Services) -> None:
+    code = "class Cart:\n    def cart_total(self):\n        return 11\n\n    def cart_clear(self):\n        return 22\n"
+    wid = project(services, tmp_path / "p", {"a.py": code})
+    out = services.explore(wid, "cart", known=["py:a.py:Cart.cart_total"])
+    assert "return 11" not in out["text"] and "return 22" in out["text"] and "[from L2: known]" in out["text"]
+    assert "return 11" in services.explore(wid, expand=["py:a.py:Cart"], known=["py:a.py:Cart.cart_total"])["text"]
+
+
+def test_inside_names_the_step_that_has_the_code(tmp_path: Path, services: Services) -> None:
+    code = "def outer():\n    def mid():\n        def inner():\n            return 1\n        return inner\n"
+    wid = project(services, tmp_path / "p", {"a.py": code})
+    ids = [
+        s["id"] for s in services.search_symbols(wid, "inner")["items"] + services.search_symbols(wid, "mid")["items"]
+    ]
+    steps = {s["name"]: s for s in services.explore(wid, expand=[*ids, "py:a.py:outer"])["steps"]}
+    assert steps["outer"]["detail"] == "whole"
+    assert steps["mid"]["inside"] == steps["inner"]["inside"] == steps["outer"]["step"]
 
 
 def test_the_methods_of_a_known_class_are_known(tmp_path: Path, services: Services) -> None:

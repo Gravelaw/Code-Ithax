@@ -363,6 +363,7 @@ def explore(
         for k in seen
         if k.path == h.sym.path and k.start_line <= h.sym.start_line and h.sym.end_line <= k.end_line
     }
+    old = {(k.path, i) for k in seen for i in range(k.start_line, k.end_line + 1)}
     stale = {path: changed(path) for path in {h.sym.path for h in shown}}
     while True:  # what is always sent must leave room for code: name fewer others, then keep fewer steps
         chosen = {h.sym.id: h for h in shown}
@@ -382,7 +383,7 @@ def explore(
             raise CodeIthaxError("bad_request", f"{len(asked)} symbols need a budget over {fixed}: expand fewer")
         else:
             break
-    _write(chosen, {s["id"]: s for s in steps}, read, terms, budget - fixed, budget, asked)
+    _write(chosen, {s["id"]: s for s in steps}, read, terms, budget - fixed, budget, asked, old)
     text = _text(steps, links, more, missing, asked)
     return {
         "question": question,
@@ -408,11 +409,12 @@ def _step(n: int, h: _Hit, known: bool, stale: bool) -> dict[str, Any]:
 
 def _write(
     chosen: dict[str, _Hit], steps: dict[str, dict[str, Any]], read: Read, terms: Sequence[str],
-    left: int, budget: int, asked: Collection[str],
+    left: int, budget: int, asked: Collection[str], old: Collection[tuple[str, int]],
 ) -> None:  # fmt: skip
     """Give each step as much of its code as the budget leaves: those asked for by name first, sharing what
     is left (the shortest first, so the longest gets what they spare), then the best match first. No line is
-    sent twice: ``held`` is the step that has each line, by path and line number."""
+    sent twice: ``held`` is the step that has each line, by path and line number, and ``old`` are the lines
+    the reader has already (sent only when asked for)."""
     names = {h.sym.name for h in chosen.values()}
     wanted = sorted((i for i in chosen if i in asked), key=lambda i: chosen[i].sym.end_line - chosen[i].sym.start_line)
     held: dict[tuple[str, int], dict[str, Any]] = {}
@@ -420,10 +422,12 @@ def _write(
         sym, step = chosen[sid].sym, steps[sid]
         span = range(sym.start_line, sym.end_line + 1)
         have = {i: held[sym.path, i] for i in span if (sym.path, i) in held}
+        if step["known"] and sid not in asked:
+            continue
         if len(have) == len(span):
             step["inside"] = have[sym.start_line]["step"]
             continue
-        if sid not in asked and (left <= 20 or step["known"]):
+        if sid not in asked and left <= 20:
             continue
         lines = read(sym.path, sym.start_line, sym.end_line)
         part = lines is None
@@ -432,13 +436,15 @@ def _write(
         if not lines or (step["stale"] and not any(sym.name in line for line in lines[:5])):
             continue  # gone, or the file moved on since it was indexed: these are some other symbol's lines
         lines = [s.rstrip() for s in lines]
+        had = {i for i in span if (sym.path, i) in old} if sid not in asked else set()
+        whole = "\n".join(_without(lines, sym.start_line, had))
         others = {s["id"]: s for s in have.values()}.values()
         parts = [s for s in others if _holds(step, s)]
-        cost = tokens("\n".join(lines)) + 1
+        cost = tokens(whole) + 1
         spare = sum(tokens(s["code"]) + 1 for s in parts)  # what its parts took comes back when it is whole
         cap = left // (len(wanted) - n) if sid in asked else min(left, budget * 2 // 5)  # not all for one function
         if not part and cost <= cap + spare and not any(s["detail"] == "start" for s in others if s not in parts):
-            step["detail"], step["code"] = "whole", "\n".join(lines)
+            step["detail"], step["code"] = "whole", whole
             left += spare
             for s in parts:
                 s["detail"], s["code"], s["cut"], s["inside"] = "line", None, None, step["step"]
@@ -449,7 +455,7 @@ def _write(
                     s["code"] = "\n".join(kept) or None
                     s["detail"] = "excerpt" if kept else "line"
                     left -= tokens(s["code"] or "")
-            sent = list(span)
+            sent = [i for i in span if i not in had]
         elif sid in asked:
             step["detail"] = "start"
             step["code"], sent = _start(lines, sym.start_line, have, cap - 30)
@@ -457,7 +463,7 @@ def _write(
             left -= 29
         else:
             some = min(left, budget * 3 // 20)
-            excerpt = _excerpt(lines[1:], sym.start_line + 1, terms, names - {sym.name}, have, some)
+            excerpt = _excerpt(lines[1:], sym.start_line + 1, terms, names - {sym.name}, {*have, *had}, some)
             if not excerpt:
                 continue
             step["detail"], step["code"], sent = "excerpt", "\n".join(excerpt.values()), list(excerpt)
@@ -465,6 +471,20 @@ def _write(
         for i in sent:
             if step["detail"] == "whole" or i not in have:
                 held[sym.path, i] = step
+    for step in steps.values():
+        if step["inside"]:  # the step that has it in the end: a later one may have taken it over
+            step["inside"] = held[step["path"], step["start_line"]]["step"]
+
+
+def _without(lines: list[str], start: int, had: Collection[int]) -> list[str]:
+    """The lines, with one mark in place of each run of those the reader has."""
+    out = []
+    for i, line in enumerate(lines, start):
+        if i not in had:
+            out.append(line)
+        elif i - 1 not in had:
+            out.append(f"[from L{i}: known]")
+    return out
 
 
 def _holds(outer: dict[str, Any], inner: dict[str, Any]) -> bool:
