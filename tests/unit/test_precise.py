@@ -96,9 +96,9 @@ def test_an_installed_copy_never_answers_for_the_workspace_but_the_standard_libr
     monkeypatch.setattr(type(env), "get_sys_path", lambda self: [*path, str(installed)])
     code = "import json\nfrom shopx.a import price\n\n\ndef pay():\n    price(1)\n    json.dumps(1)\n"
     sites = [CallSite(1, 6, 4, "price"), CallSite(2, 7, 4, "dumps")]
-    found, checked = JediResolver(root).resolve("src/shopx/b.py", code.encode(), sites, ["src"])
+    found, checked, elsewhere = JediResolver(root).resolve("src/shopx/b.py", code.encode(), sites, ["src"])
     assert [(t.ref_id, t.path) for t in found] == [(1, "src/shopx/a.py")]
-    assert checked == {1, 2}  # json was looked up, and is the standard library's
+    assert (checked, elsewhere) == ({1, 2}, {2})  # json was looked up, and is the standard library's
 
 
 def test_source_roots_are_reordered_only_where_a_shared_name_may_be_met() -> None:
@@ -298,6 +298,29 @@ def test_of_three_projects_with_a_package_two_that_have_the_name_give_no_answer(
     assert upgrade_calls(root, store, threading.Lock()).confirmed == 0
 
 
+@pytest.mark.parametrize("plain", ["one", "two"])
+@pytest.mark.parametrize(
+    "other",
+    [
+        "from json import loads as price\n\n\nclass Cart(dict):\n    pass\n",  # defined outside the workspace
+        "from functools import partial\n\nprice = partial(int)\n\n\nclass Cart(dict):\n    pass\n",  # a variable
+    ],
+)
+@pytest.mark.parametrize("module", ["calc.a", "shop"])
+def test_a_name_another_project_defines_as_something_else_gives_no_answer(
+    tmp_path: Path, store: Store, plain: str, other: str, module: str
+) -> None:
+    mine = "def price(x):\n    return x\n\n\nclass Cart:\n    def update(self, x):\n        return x\n"
+    files = {f"{r}/calc/{f}": s for r in ("one", "two") for f, s in (("__init__.py", ""), ("a.py", other))}
+    files |= {f"{plain}/calc/a.py": mine, "src/shop/__init__.py": "from calc.a import Cart, price\n"}
+    user = f"from {module} import Cart, price\n\n\ndef pay():\n    price(1)\n    c = Cart()\n    c.update({{}})\n"
+    root = _write(tmp_path / "p", {**files, "top/__init__.py": "", "top/m.py": user})
+    index_workspace(root, store)
+    rep = upgrade_calls(root, store, threading.Lock())
+    assert not [d for s, d, k, c in store.edge_snapshot() if k == "calls" and s.endswith(":pay") and c == "high"]
+    assert rep.disputed == 0
+
+
 def test_a_call_no_tried_order_answers_keeps_its_edge(tmp_path: Path, store: Store) -> None:
     files = {f"{r}/calc/__init__.py": "" for r in ("one", "two", "zed")}  # two: neither first nor last
     user = {"two/calc/a.py": SHOP, "top/__init__.py": "", "top/m.py": PAY.replace("shopx.a", "calc.a")}
@@ -317,16 +340,18 @@ def test_a_module_missing_from_its_own_package_is_not_found_in_another_project(t
     assert not [d for s, d, k, c in store.edge_snapshot() if k == "calls" and s.endswith(":pay") and c == "high"]
 
 
-def test_more_projects_than_are_tried_leave_the_call_open(
+def test_more_projects_than_are_tried_leave_only_calls_through_the_shared_name_open(
     tmp_path: Path, store: Store, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(upgrade, "MAX_ORDERS", 2)
     files = {f"{r}/calc/__init__.py": "" for r in ("one", "two", "zed")}
-    user = {"zed/calc/a.py": SHOP, "two/calc/a.py": SHOP, "top/__init__.py": "", "top/m.py": PAY}
-    user["top/m.py"] = PAY.replace("shopx.a", "calc.a")
-    root = _write(tmp_path / "p", {**files, **user})
+    user = "from calc.a import price\nfrom shop.x import Thing\n\n\ndef pay():\n    price(1)\n    Thing().run()\n"
+    files |= {"zed/calc/a.py": SHOP, "two/calc/a.py": SHOP, "src/shop/__init__.py": "", "src/shop/x.py": THING}
+    root = _write(tmp_path / "p", {**files, "top/__init__.py": "", "top/m.py": user})
     index_workspace(root, store)
-    assert upgrade_calls(root, store, threading.Lock()).confirmed == 0
+    upgrade_calls(root, store, threading.Lock())
+    high = {d for s, d, k, c in store.edge_snapshot() if k == "calls" and s.endswith(":pay") and c == "high"}
+    assert high == {"py:src/shop/x.py:Thing", "py:src/shop/x.py:Thing.run"}
 
 
 def test_a_file_finds_its_own_projects_module_before_anothers_of_the_same_name(tmp_path: Path, store: Store) -> None:

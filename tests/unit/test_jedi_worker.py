@@ -20,7 +20,7 @@ from codeithax.precise.jedi_worker import JediProcess, serve
 
 CODE = b"from lib import helper\n\n\ndef go():\n    return helper()\n"
 SITES = [CallSite(1, 5, 11, "helper")]
-ANSWER = {"targets": [[1, "lib.py", 1, "helper"]], "checked": [1], "logs": []}
+ANSWER = {"targets": [[1, "lib.py", 1, "helper"]], "checked": [1], "elsewhere": [], "logs": []}
 
 
 def _project(tmp_path: Path) -> Path:
@@ -48,8 +48,8 @@ def test_the_worker_answers_as_the_server_would_from_its_own_process(
     monkeypatch.setenv("PYTHONPATH", str(root))
     worker = JediProcess(root)
     try:
-        found, checked = worker.resolve("m.py", CODE, SITES)
-        assert (found, checked) == JediResolver(root).resolve("m.py", CODE, SITES)
+        found, checked, elsewhere = worker.resolve("m.py", CODE, SITES)
+        assert (found, checked, elsewhere) == JediResolver(root).resolve("m.py", CODE, SITES)
         assert [(t.path, t.line, t.name) for t in found] == [("lib.py", 1, "helper")] and checked == {1}
         proc = worker._proc
         assert proc is not None and proc.pid != os.getpid() and proc.poll() is None
@@ -72,7 +72,7 @@ def test_a_worker_that_cannot_start_leaves_the_check_to_the_server(
     monkeypatch.setattr(jedi_worker, "command", lambda: [missing, "-m", "codeithax.precise.jedi_worker"])
     worker = JediProcess(root)
     try:
-        found, checked = worker.resolve("m.py", CODE, SITES)
+        found, checked, elsewhere = worker.resolve("m.py", CODE, SITES)
         assert [(t.path, t.name) for t in found] == [("lib.py", "helper")] and checked == {1}
         assert worker._proc is None and worker._local is not None
     finally:

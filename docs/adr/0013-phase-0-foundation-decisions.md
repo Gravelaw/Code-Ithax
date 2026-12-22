@@ -3244,9 +3244,10 @@ helper in `benchmarks/` with any other name. Ruled out: reading `asv.conf.json` 
   roots. Two roots can offer a module of the same name (each project's `tests`), and the order of the
   roots would then pick one. So a file whose imports (or those of a `conftest.py` over it) lead to such a
   name, directly or through a module they import, is checked again with the roots the other way round, and
-  as often as it takes for each root with the name to come first once (at most 12 orders; beyond that only
-  answers in the file's own project are taken). So is any answer that lies under such a name. An answer that
-  is the same in every order that gives one is taken, unless the file's own project has the package it was
+  as often as it takes for each root with the name to come first once (at most 12 orders; beyond that an answer is
+  taken only when names of a single root lead to it). So is any answer that lies under such a name. An answer that
+  is the same in every order that gives one is taken (a name found in a library, or as a variable, is an
+  answer too), unless the file's own project has the package it was
   imported from: Python looks there first. Of different ones, the file's own project decides when its
   imports name the module there; else the call is neither confirmed nor disputed, so two sample projects
   that both have an `app.py` never answer for each other. The

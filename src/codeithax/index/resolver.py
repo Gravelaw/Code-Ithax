@@ -119,9 +119,12 @@ class SourceRoots:
         root = _source_root(path, self._packages)
         return self._above(path)[-1] if root is None else root
 
-    def own(self, path: str, target: str) -> bool:
-        """Whether ``target`` lies in the file's own source root."""
-        return self._own(target) == self._own(path)
+    def clear(self, path: str, target: str) -> bool:
+        """Whether a file's imports lead to ``target`` by names one root offers each, or it is in its own root."""
+        reached = self._reached(path, through=False)
+        return self._own(target) == self._own(path) or any(
+            n in reached and n not in self._shared for n in (_top(target, r) for r in self._above(target))
+        )
 
     @staticmethod
     def _sources(path: str) -> list[str]:
@@ -137,14 +140,18 @@ class SourceRoots:
     def met(self, path: str) -> set[str]:
         """The names several roots offer that a file's imports lead to, directly or through modules they
         import."""
+        return self._reached(path) & self._shared.keys()
+
+    def _reached(self, path: str, through: bool = True) -> set[str]:
+        """The names a file's imports lead to, also ``through`` the modules of a shared name or not."""
         ahead = [n for p in self._sources(path) for n in self._names(p)]
         seen: set[str] = set()
         while ahead:
             name = ahead.pop()
             if name not in seen:
                 seen.add(name)
-                ahead.extend(self._leads.get(name, ()))
-        return seen & self._shared.keys()
+                ahead.extend(self._leads.get(name, ()) if through or name not in self._shared else ())
+        return seen
 
     def shared(self, target: str) -> set[str]:
         """The names a file has, in the roots it lies in, that another root offers too."""
@@ -168,13 +175,14 @@ class SourceRoots:
         return next((r for r in order if r in self._shared[name]), "")
 
     def settle(self, path: str, answers: Collection[str]) -> str | None:
-        """Which of the files given for one site in the different orders stands, if any. The only answer does,
+        """Which of the files given for one site in the different orders ("": outside the workspace, or nothing an
+        edge goes to) stands, if any. The only answer does,
         unless the file's own project offers the name: Python looks there first. Of several, the file's own
         project decides when an import of it, or of a module of its own it leads to, names just one."""
         if len(answers) == 1:
             (only,) = answers
-            return None if self._outranked(path, only) else only
-        named = [a for a in answers if self._named(path, a)]
+            return None if only and self._outranked(path, only) else only
+        named = [a for a in answers if a and self._named(path, a)]
         return named[0] if len(named) == 1 else None
 
     def _outranked(self, path: str, target: str) -> bool:
