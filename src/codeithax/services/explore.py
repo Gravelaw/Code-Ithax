@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import math
 import re
+import unicodedata
 from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass, field
 from typing import Any
@@ -178,7 +179,10 @@ def said(text: str) -> list[str]:
     """The words of a term or a question that a person wrote. Those of identifiers are split as in ``words``;
     other alphabets are kept, and so are the signs that tell C, C++ and C# apart."""
     out: dict[str, None] = {}
-    for tok in re.findall(r"[^\W_]+[+#]*", text):
+    text = unicodedata.normalize("NFC", text)  # one form for é, however it was typed
+    # An accent or a vowel sign (category M) is part of its word.
+    kept = "".join(ch if ch.isalnum() or ch in "+#" or unicodedata.category(ch)[0] == "M" else " " for ch in text)
+    for tok in re.findall(r"[^\s+#]+[+#]*", kept):
         out |= dict.fromkeys([tok.casefold()] if tok[-1] in "+#" or not tok.isascii() else words(tok).split())
     return list(out)
 

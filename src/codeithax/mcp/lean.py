@@ -16,7 +16,7 @@ import secrets
 from collections import OrderedDict
 from typing import Any, NamedTuple
 
-from codeithax.services.explore import tokens
+from codeithax.services.explore import CHARS_PER_TOKEN, tokens
 
 CAP = 4_000  # tokens in one answer
 KEPT = 64  # lists kept for ``more``, the newest
@@ -60,12 +60,30 @@ class _List(NamedTuple):
     own: int  # its length written out, without the lists inside it that can be cut themselves
 
 
+def _is_table(value: dict[str, Any]) -> bool:
+    """Has columns and rows, from ``pack`` or from the tool itself (``query_graph``)."""
+    columns, rows = value.get("columns"), value.get("rows")
+    return (
+        isinstance(columns, list)
+        and isinstance(rows, list)
+        and all(isinstance(r, list) and len(r) == len(columns) for r in rows)
+    )
+
+
 def _lists(value: Any, path: str = "") -> list[_List]:
-    """Every list of two or more that can be cut, the ones inside others too."""
+    """Every list of two or more that can be cut, the ones inside others too. A table is cut at whole rows."""
     if isinstance(value, dict):
-        if set(value) == {"columns", "rows"}:
+        table = _is_table(value)
+        if table and len(value) == 2:
             return _rows(value["rows"], path, value["columns"])
-        return [x for k, v in value.items() for x in _lists(v, f"{path}.{k}" if path else str(k))]
+        out: list[_List] = []
+        for k, v in value.items():
+            at = f"{path}.{k}" if path else str(k)
+            if not table or k not in ("columns", "rows"):
+                out += _lists(v, at)
+            elif k == "rows":
+                out += _rows(v, at, value["columns"])
+        return out
     return _rows(value, path or "items", None) if isinstance(value, list) else []
 
 
@@ -74,7 +92,7 @@ def _rows(rows: list[Any], path: str, columns: list[str] | None) -> list[_List]:
     for i, row in enumerate(rows):
         cells = zip(columns, row, strict=True) if columns else [("", row)]
         for name, cell in cells:
-            if isinstance(cell, dict | list):
+            if isinstance(cell, dict) or (isinstance(cell, list) and name):  # a list in a list is one row
                 inner += _lists(cell, f"{path}[{i}].{name}" if name else f"{path}[{i}]")
     if len(rows) < 2:
         return inner
@@ -106,10 +124,11 @@ class Answers:
         if tokens(text) <= CAP:
             return text
         rest: dict[int, tuple[_List, list[Any]]] = {}  # id(list) -> the list, and what was cut from it
-        while tokens(text) > CAP - 60 * max(1, len(rest)):
-            lists = _lists(body)
-            if not lists:
-                break  # one long text: it is what was asked for
+        while lists := _lists(body):
+            # A long text is what was asked for and stays whole. The lists beside it keep a quarter of the cap.
+            text_only = tokens(text) - int(sum(x.own for x in lists) / CHARS_PER_TOKEN)
+            if tokens(text) <= max(CAP, text_only + CAP // 4) - 60 * max(1, len(rest)):
+                break
             # A class with 200 methods is shortened by its methods. After MANY lists, whole objects go instead.
             longest = max(lists, key=lambda x: x.own if len(rest) < MANY else len(_dumps(x.rows)))
             rows = longest.rows

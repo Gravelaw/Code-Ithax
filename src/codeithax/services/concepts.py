@@ -130,10 +130,31 @@ def _best(every: dict[str, _Word], limit: int) -> dict[str, _Word]:
     return dict(sorted(found.items(), key=lambda kv: (-_score(kv[1]), kv[0]))[:limit])
 
 
+def _decided(store: Store) -> dict[str, dict[str, Any]]:
+    """The user's decisions by the key their term has now. ``key`` in one is the key it is stored under, which
+    is another one when the rule for keys has changed since."""
+    rows = store.concepts()
+    out = {c["key"]: c for c in rows if c["key"] == term_key(c["term"])}
+    for c in rows:
+        out.setdefault(term_key(c["term"]), c)
+    return out
+
+
+def _settle(store: Store) -> dict[str, dict[str, Any]]:
+    """``_decided``, with each decision stored under its key of now, so that saving one replaces no other."""
+    decided = _decided(store)
+    moved = {key: c for key, c in decided.items() if c["key"] != key}
+    stay = {c["key"] for c in store.concepts()} - {c["key"] for c in moved.values()}
+    moved = {key: c for key, c in moved.items() if key not in stay}
+    if moved:
+        store.move_concepts({c["key"]: key for key, c in moved.items()})
+    return decided | {key: {**c, "key": key} for key, c in moved.items()}
+
+
 def _entries(store: Store, asked: str = "") -> tuple[dict[str, dict[str, Any]], dict[str, _Word]]:
     """Every concept by key: the user's decisions over the drafts, best drafts first, and the word ``asked``
     also when it is too rare for a draft. And the words behind."""
-    found, decided = _collect(store), {c["key"]: c for c in store.concepts()}
+    found, decided = _collect(store), _decided(store)
     drafts = _best(found, DRAFTS)
     keys = list(dict.fromkeys([*drafts, *decided, *([asked] if asked in found else [])]))
     homes = {s.id: s for s in store.symbols_by_id([found[k].home[3] for k in keys if k in found and found[k].home[3]])}
@@ -232,7 +253,7 @@ def put(
     shown, key = _short(term, "a term", MAX_TERM), term_key(term)
     if not key:
         raise CodeIthaxError("bad_request", "a term needs a word")
-    before = next((c for c in ws.store.concepts() if c["key"] == key), None)
+    before = _settle(ws.store).get(key)
     if aliases is None:
         aliases = before["aliases"] if before else []
     if len(aliases) > MAX_ALIASES:
@@ -258,5 +279,6 @@ def put(
 
 def forget(ws: Workspace, term: str) -> None:
     """Drop the user's decision: a word of the code is a draft again, an added one is gone."""
+    _settle(ws.store)
     if not ws.store.delete_concept(term_key(term)):
         raise CodeIthaxError("not_found", f"nothing was decided about {term}")

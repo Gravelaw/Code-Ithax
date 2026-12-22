@@ -10,6 +10,7 @@ import pytest
 from codeithax.core.errors import CodeIthaxError
 from codeithax.mcp.server import LocalBackend, build_mcp
 from codeithax.services.core import Services
+from codeithax.services.explore import said
 
 SHOP = {
     "shop/parcels.py": '''"""Boxes that travel."""
@@ -176,6 +177,26 @@ def test_words_that_differ_by_a_sign_or_an_alphabet_are_different_words(services
     for term in ("C", "C++", "C#", "été", "日本"):
         assert services.get_concept(shop, term)["meaning"] == f"About {term}."
         assert [c["term"] for c in services.explore(shop, f"what about {term}?")["concepts"]] == [term]
+
+
+def test_marks_are_part_of_a_word_and_an_accent_has_one_form(services: Services, shop: str) -> None:
+    assert said("हिन्दी") == ["हिन्दी"] and said("cafe\u0301") == said("caf\u00e9") == ["caf\u00e9"]
+    for term in ("हिन्दी", "हिन्दू"):
+        services.put_concept(shop, term, meaning=f"About {term}.")
+    assert services.get_concept(shop, "हिन्दी")["meaning"] == "About हिन्दी."
+
+
+def test_a_decision_stored_under_an_older_key_is_found_kept_and_dropped(services: Services, shop: str) -> None:
+    store = services.workspaces.get(shop).store
+    old = {"status": "approved", "aliases": [], "updated_at": "2026-12-22T00:00:00Z"}
+    store.save_concept({**old, "key": "c", "term": "C++", "meaning": "The fast one."})
+    store.save_concept({**old, "key": "na ve", "term": "naïve", "meaning": "Simple."})
+    assert services.get_concept(shop, "C++")["meaning"] == "The fast one."
+    services.put_concept(shop, "C", meaning="The old one.")
+    assert services.get_concept(shop, "C++")["meaning"] == "The fast one."
+    assert services.get_concept(shop, "C")["meaning"] == "The old one."
+    services.forget_concept(shop, "naïve")
+    assert sorted(c["term"] for c in store.concepts()) == ["C", "C++"]
 
 
 def test_a_word_only_a_file_has_takes_its_meaning_from_the_file(services: Services, shop: str) -> None:

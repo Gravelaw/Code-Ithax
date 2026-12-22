@@ -117,6 +117,27 @@ def test_nothing_is_lost_when_a_shortened_list_is_then_cut_away() -> None:
     assert seen == {f"C{i}": set(range(120)) for i in range(60)}
 
 
+def test_a_result_with_its_own_columns_is_cut_at_whole_rows() -> None:
+    columns = [f"c{i}" for i in range(11)]
+    for n in (90, 100, 400):
+        answers = Answers()
+        table = [[f"value {r} of {c}" for c in columns] for r in range(n)]
+        text = answers.write({"columns": columns, "rows": table, "truncated": True})
+        assert tokens(text) <= CAP
+        body = json.loads(text)
+        assert body["columns"] == columns and [c["list"] for c in body["cut"]] == ["rows"]
+        assert body["rows"] + everything(answers, text)["rows"] == table
+
+
+def test_lists_beside_a_long_text_are_not_stripped() -> None:
+    long = "x = 1\n" * 4000
+    small = Answers().write({"source": long, "callers": rows(30), "tags": ["a", "b"]})
+    assert "cut" not in json.loads(small)
+    big = json.loads(Answers().write({"source": long, "callers": rows(900), "tags": ["a", "b"]}))
+    assert [c["list"] for c in big["cut"]] == ["callers"] and len(big["callers"]["rows"]) > 20
+    assert big["source"] == long and big["tags"] == ["a", "b"]
+
+
 def test_text_goes_out_as_it_is_and_old_lists_are_dropped() -> None:
     answers = Answers()
     assert answers.write("x" * 50_000) == "x" * 50_000

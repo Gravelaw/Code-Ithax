@@ -3334,7 +3334,8 @@ helper in `benchmarks/` with any other name. Ruled out: reading `asv.conf.json` 
      path (`symbol.id`). Text answers go out as they are, once.
   2. An answer is at most about 4,000 tokens. The list that is longest, not counting the lists inside it,
      is cut first, so a class with 200 methods loses methods, not its name. `cut` says which list, how much
-     of it was sent and a handle; the tool `more` takes the handle and sends the next part.
+     of it was sent and a handle; the tool `more` takes the handle and sends the next part. A table is cut
+     at whole rows, also one that the tool itself wrote (`query_graph`).
   3. The newest 64 cut lists are kept in memory by the MCP server, as they were when the tool answered.
      An older handle is refused with a message that says to ask again.
   4. Schemas go out without the titles the SDK adds. `codeithax mcp --tools core` offers 15 tools of 49,
@@ -3346,5 +3347,6 @@ helper in `benchmarks/` with any other name. Ruled out: reading `asv.conf.json` 
   Tool definitions: 9,300 for all 49, 2,700 for the core 15 (10,900 before, for 48).
 - Consequences: an answer reads less well to a person, who has the app. A client that parsed the JSON must
   read tables and take a missing field as null. Token counts are the estimate of ADR-82. One long text (a
-  file, a diff) is not cut, as it is what was asked for and has its own limits. Ruled out: compression that
+  file, a diff) is not cut, as it is what was asked for and has its own limits; the lists beside it then
+  still get a quarter of the cap, so such an answer can be longer. Ruled out: compression that
   drops facts it guesses to be unimportant, and a new text format, which models know less well than JSON.
