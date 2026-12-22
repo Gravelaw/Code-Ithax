@@ -1754,7 +1754,8 @@ helper in `benchmarks/` with any other name. Ruled out: reading `asv.conf.json` 
   callees known only by a disputed call (`disputed`). `impact` counts the callers within its depth that it
   left out (`hidden`: `disputed`, and `low_confidence` for those below `min_confidence`), and follows
   disputed ones with `include_disputed`. The web app says the count wherever a list is empty or short for
-  that reason, with a button that shows them. Rules out turning disputed calls on by default.
+  that reason, with a button that shows them; the Flows tab counts the symbol's own callers, not those
+  further up. Rules out turning disputed calls on by default.
 
 ## ADR-52 Suspects of an error are ranked on request from coverage, distance, changes, writes and tests
 

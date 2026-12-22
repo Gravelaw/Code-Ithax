@@ -590,7 +590,7 @@ export function SymbolInspector({
           <LinkedTests ws={ws} id={s.id} isTest={s.is_test} />
         </TabPanel>
         <TabPanel id="flows">
-          <SymbolFlows key={s.id} ws={ws} id={s.id} />
+          <SymbolFlows key={s.id} ws={ws} id={s.id} filters={filters} />
         </TabPanel>
         {canRun && (
           <TabPanel id="run">

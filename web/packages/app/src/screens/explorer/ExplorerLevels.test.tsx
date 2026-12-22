@@ -112,6 +112,8 @@ function setup(path: string, opts: { isTest?: boolean; testsFound?: number; doub
               : [];
           return [200, { items, total: items.length, limit: 50, offset: 0 }];
         }
+        case "/api/v1/ws/w1/flows/trace":
+          return [200, { root: ID, depth: 3, flows: [], truncated: false }];
         case "/api/v1/ws/w1/symbol/calls":
           return [200, { root: ID, direction: url.searchParams.get("dir"), nodes: [], edges: [], truncated: false }];
         case "/api/v1/ws/w1/graph/focus":
@@ -646,6 +648,24 @@ describe("call cards", () => {
     const code = await screen.findByRole("region", { name: "Where it is used" });
     expect(await within(code).findByText("1 use")).toBeTruthy();
     expect(within(code).getByText(/^1 possible caller is hidden/)).toBeTruthy();
+  });
+
+  it("says so in Flows, and follows disputed calls there once they are shown", async () => {
+    const user = userEvent.setup();
+    const { requests } = setup(`/explorer?symbol=${encodeURIComponent(ID)}`, { doubted: true });
+    const inspector = await screen.findByRole("complementary", { name: "Inspector" });
+    await openTab(user, inspector, "Flows");
+    const panel = await within(inspector).findByRole("region", { name: "Flows through this symbol" });
+    expect(
+      await within(panel).findByText("No confirmed flow from an entry point reaches this symbol within 3 calls."),
+    ).toBeTruthy();
+    const asked = () => requests.filter((u) => u.pathname.endsWith("/flows/trace")).at(-1)?.searchParams;
+    expect(asked()?.get("include_disputed")).toBeNull();
+    await user.click(within(panel).getByRole("button", { name: "Show it" }));
+    await waitFor(() => expect(asked()?.get("include_disputed")).toBe("true"));
+    expect(asked()?.get("min_confidence")).toBe("low");
+    expect(await within(panel).findByText("No entry point reaches this symbol within 3 calls.")).toBeTruthy();
+    expect(within(panel).queryByText(/possible caller/)).toBeNull();
   });
 
   it("says the filters hide disputed callers when Edges has calls off", async () => {

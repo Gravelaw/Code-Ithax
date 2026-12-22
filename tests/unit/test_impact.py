@@ -241,6 +241,17 @@ async def test_mcp_rest_and_the_stdio_proxy_serve_impact(proj: tuple[Services, s
         got = c.post(f"/api/v1/ws/{wid}/impact", json={"diff": DIFF, "depth": 1}, headers=h)
         assert got.status_code == 200 and [a["name"] for a in got.json()["affected"]] == ["save"]
         assert c.post(f"/api/v1/ws/{wid}/impact", json={}, headers=h).status_code == 400
+        # A disputed caller is counted, and followed only when asked, over REST and MCP alike.
+        save = "py:app/store.py:save"
+        _mark(services, wid, "py:app/service.py:handle", save, 1, 1)
+        for asked, disputed in ((False, 1), (True, 0)):
+            args = {"symbol_id": save, "depth": 1, "min_confidence": "low", "include_disputed": asked}
+            rest = c.post(f"/api/v1/ws/{wid}/impact", json=args, headers=h).json()
+            res = await build_mcp(LocalBackend(services)).call_tool("impact", {"workspace": wid, **args})
+            sc = getattr(res, "structuredContent", None)
+            for got_ in (rest, sc.get("result", sc) if sc else json.loads(res.content[0].text)):
+                assert got_["hidden"]["disputed"] == disputed
+                assert ("handle" in [a["name"] for a in got_["affected"]]) is asked
 
     seen: list[httpx.Request] = []
 
