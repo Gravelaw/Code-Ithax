@@ -54,7 +54,7 @@ export function DisputedNote({ count, direction = "in" }: { count: number; direc
         : `${n} possible calls are`;
   return (
     <p className="cx-warn-note">
-      {what} hidden: Jedi checked the code and could not confirm {count === 1 ? "it" : "them"}.
+      {what} hidden: a closer check of the code could not confirm {count === 1 ? "it" : "them"}.
       {show && (
         <>
           {" "}

@@ -430,9 +430,11 @@ describe("project stats", () => {
     const block = await screen.findByRole("region", { name: "Health" });
     expect(await within(block).findByText("44 files in the project")).toBeTruthy();
     expect(within(block).getByText("1 could not be indexed")).toBeTruthy();
-    expect(within(block).getByText("62 more have only callers Jedi could not confirm")).toBeTruthy();
+    expect(within(block).getByText("62 more have only callers a closer check could not confirm")).toBeTruthy();
     // Listed apart, so that one that is really unused can still be found.
-    const doubted = within(block).getByRole("list", { name: "Functions with only callers Jedi could not confirm" });
+    const doubted = within(block).getByRole("list", {
+      name: "Functions with only callers a closer check could not confirm",
+    });
     expect(within(doubted).getByRole("button", { name: /app\.a\.maybe/ })).toBeTruthy();
     expect(within(block).getByText("and 61 more")).toBeTruthy();
     expect(within(block).getByText("on symbols in the project")).toBeTruthy();

@@ -192,7 +192,7 @@ A symbol's change history from git, newest first: each commit that added, modifi
 
 ## `get_project_health`
 
-Health counts under a folder or file (path_prefix; empty for the whole workspace): import cycles between files, functions and methods nothing in the project calls or references (special methods and main left out; a function only a framework calls is listed too), files that failed to index or parsed with errors, and notes waiting for review. Each list gives its first `limit` items.
+Health counts under a folder or file (path_prefix; empty for the whole workspace): import cycles between files, functions and methods nothing in the project calls or references (special methods and main left out; a function only a framework calls is listed too; one that only disputed calls reach is in disputed_items, since it is not known to be unused), files that failed to index or parsed with errors, and notes waiting for review. Each list gives its first `limit` items.
 
 | Parameter | Required | Description |
 |---|---|---|
@@ -233,7 +233,7 @@ What a README for a folder (path relative to the root) or the project (path '') 
 
 ## `get_symbol`
 
-One symbol: location, signature, docstring, children, callers and callees. callers and callees hold its incoming and outgoing relations of every kind but contains (calls, reads, writes, inherits, overrides, imports, references, tests, covers), each with its kind.
+One symbol: location, signature, docstring, children, callers and callees. callers and callees hold its incoming and outgoing relations of every kind but contains (calls, reads, writes, inherits, overrides, imports, references, tests, covers), each with its kind. disputed counts the calls left out because a precise indexer checked them and did not confirm them; include_disputed lists those too, marked disputed.
 
 | Parameter | Required | Description |
 |---|---|---|

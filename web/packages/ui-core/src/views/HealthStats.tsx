@@ -109,7 +109,7 @@ function WorkspaceHealth({ ws }: { ws: string }) {
               <span className="cx-faint">{where}; nothing calls or uses them</span>
               {(h.unused.disputed ?? 0) > 0 && (
                 <span className="cx-faint">
-                  {plural(h.unused.disputed, "more has", "more have")} only callers Jedi could not confirm
+                  {plural(h.unused.disputed, "more has", "more have")} only callers a closer check could not confirm
                 </span>
               )}
             </div>
@@ -144,7 +144,7 @@ function WorkspaceHealth({ ws }: { ws: string }) {
           <SymbolLinks id="cx-unused-title" title="Unused functions" items={h.unused.items} count={h.unused.count} />
           <SymbolLinks
             id="cx-doubted-title"
-            title="Functions with only callers Jedi could not confirm"
+            title="Functions with only callers a closer check could not confirm"
             items={h.unused.disputed_items ?? []}
             count={h.unused.disputed ?? 0}
           />
