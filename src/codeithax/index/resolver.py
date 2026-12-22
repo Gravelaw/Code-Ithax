@@ -81,6 +81,8 @@ class SourceRoots:
 
     def __init__(self, paths: Collection[str], imports: Mapping[str, Collection[str]]) -> None:
         self._packages = _packages(paths)
+        self._modules = {p: set(modules) for p, modules in imports.items()}
+        self._behind: dict[str, set[str]] = {}  # top-level name -> the modules its files import, in full
         self._leads: dict[str, set[str]] = {}  # top-level name -> the names its files import, under any root
         self._roots = {r for p in paths if (r := _source_root(p, self._packages))}
         self._imports = {p: self._names(p, modules) for p, modules in imports.items()}
@@ -94,6 +96,7 @@ class SourceRoots:
                 # too; only a project's own folder (one/ of one/calc/) is no module of the workspace.
                 top = _top(path, root)
                 self._leads.setdefault(top, set()).update(self._imports.get(path, ()))
+                self._behind.setdefault(top, set()).update(self._modules.get(path, ()))
                 if root or top not in self._roots:
                     under.setdefault(top, set()).add(root)
         self._shared: dict[str, set[str]] = {r: set() for r in sorted(self._roots)}
@@ -137,13 +140,18 @@ class SourceRoots:
 
     def guessed(self, path: str, target: str) -> bool:
         """Whether Jedi's answer ``target`` for a file may be a pick between projects: it lies in a root on the
-        file's path under a name another root shares, though no import leads there (a type a docstring names)."""
+        file's path under a name another root shares, though no import leads there (a type a docstring names).
+        An import by the path from the workspace (``from one.calc.a import x``) names one file: no pick."""
         own = self._own(path)
-        if own and target.startswith(own + "/"):
+        if own and self._own(target) == own:
             return False
-        return any(
+        if not any(
             r != own and target.startswith(r + "/") and _top(target, r) in self._shared[r] for r in self.of(path)
-        )
+        ):
+            return False
+        named = target.removesuffix(".pyi").removesuffix(".py").removesuffix("/__init__").replace("/", ".")
+        modules = self._modules.get(path, set()).union(*(self._behind.get(n, ()) for n in self._used(path)))
+        return not any(named == m or named.startswith(m + ".") for m in modules)
 
 
 class ModuleIndex:

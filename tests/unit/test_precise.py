@@ -162,6 +162,32 @@ def test_a_shared_name_reached_without_an_import_is_not_guessed(
     assert high == ({"py:one/calc/a.py:Cart.total"} if len(projects) == 1 else set())  # one project: no guess
 
 
+@pytest.mark.parametrize(
+    ("module", "extra"),
+    [("one.calc.a", {}), ("shop", {"two/shop/__init__.py": "from one.calc.a import Cart, price\n"})],
+)
+def test_an_import_by_the_path_from_the_workspace_is_no_guess(
+    tmp_path: Path, store: Store, module: str, extra: dict[str, str]
+) -> None:
+    calc = {f"{r}/calc/{f}": s for r in ("one", "two") for f, s in (("__init__.py", ""), ("a.py", SHOP))}
+    user = PAY.replace("shopx.a", module)
+    root = _write(tmp_path / "p", {**calc, **extra, "top/__init__.py": "", "top/m.py": user})
+    index_workspace(root, store)
+    upgrade_calls(root, store, threading.Lock())
+    got = {(d, c) for s, d, k, c in store.edge_snapshot() if k == "calls" and s.endswith(":pay")}
+    assert got == {(f"py:one/calc/a.py:{n}", "high") for n in ("Cart", "price", "Cart.total")}
+
+
+@pytest.mark.parametrize("project", ["alp", "zed"])  # before and after two: the order of the roots decides nothing
+def test_a_project_beside_its_src_is_no_exception(tmp_path: Path, store: Store, project: str) -> None:
+    calc = {f"{r}/calc/{f}": s for r in (f"{project}/src", "two") for f, s in (("__init__.py", ""), ("a.py", SHOP))}
+    test = 'def test_pay(cart):\n    """\n    :type cart: calc.a.Cart\n    """\n    cart.total()\n'
+    root = _write(tmp_path / "p", {**calc, f"{project}/tests/__init__.py": "", f"{project}/tests/test_t.py": test})
+    index_workspace(root, store)
+    upgrade_calls(root, store, threading.Lock())
+    assert not [d for s, d, k, c in store.edge_snapshot() if k == "calls" and "test_pay" in s and c == "high"]
+
+
 def test_a_folder_of_the_workspace_answers_before_a_nested_project_of_its_name(tmp_path: Path, store: Store) -> None:
     user = "from calc.a import price\n\n\ndef pay():\n    price(1)\n"
     files = {"one/calc/__init__.py": "", "one/calc/a.py": SHOP, "calc/a.py": SHOP}
