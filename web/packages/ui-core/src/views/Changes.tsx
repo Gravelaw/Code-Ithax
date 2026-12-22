@@ -324,7 +324,7 @@ export function ChangesScreen() {
       )}
       {c && c.head !== null && (
         <p className="cx-faint">
-          {c.items.length === 0 && c.elsewhere.length > 0
+          {c.items.length === 0 && c.elsewhere.length + c.unread.length > 0
             ? `No function or class changed since HEAD (${c.head.slice(0, 8)}).`
             : c.items.length === 0
               ? `No uncommitted changes since HEAD (${c.head.slice(0, 8)}).`
@@ -349,6 +349,11 @@ export function ChangesScreen() {
             </p>
           )}
         </section>
+      )}
+      {c && c.unread.length > 0 && (
+        <p className="cx-empty">
+          Changed, but could not be read to compare: <span className="cx-mono">{c.unread.join(", ")}</span>
+        </p>
       )}
       {/* Grouped by file, each a table: Symbol, Change, What changed (the mockup's Changes board). */}
       <ul className="cx-changes-files" aria-label="Changed symbols">

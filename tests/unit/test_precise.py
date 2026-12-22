@@ -104,13 +104,26 @@ def test_source_roots_leave_out_a_name_two_projects_share() -> None:
     from codeithax.index.resolver import SourceRoots
 
     paths = ["src/app/__init__.py", "src/app/m.py", "one/calc/__init__.py", "two/calc/__init__.py", "scripts/json.py"]
-    roots = SourceRoots([*paths, "lib/tool.py", "top/__init__.py"])
-    uses = "import os\nfrom calc.a import price\n"
-    assert roots.of("scripts/json.py", uses) == ("lib", "src")  # a plain folder is no root
-    assert roots.of("top/__init__.py", uses) == ("lib", "src")  # the workspace itself is on the path anyway
-    assert roots.of("two/calc/__init__.py", uses) == ("two", "lib", "src")  # its own calc, never one's
-    assert roots.of("one/main.py", uses) == ("one", "lib", "src")  # a script beside the package it imports
-    assert roots.of("top/__init__.py", "import app.m\n") == ("lib", "one", "src", "two")  # no calc: no guess
+    paths += ["lib/tool.py", "top/__init__.py", "one/main.py", "top/n.py", "top/far.py"]
+    calc = {p: {"os", "calc"} for p in ("scripts/json.py", "top/__init__.py", "one/main.py", "two/calc/__init__.py")}
+    roots = SourceRoots(paths, {**calc, "top/n.py": {"app"}, "top/far.py": {"tool"}, "lib/tool.py": {"calc"}})
+    assert roots.of("scripts/json.py") == ("lib", "src")  # a plain folder is no root
+    assert roots.of("top/__init__.py") == ("lib", "src")  # the workspace itself is on the path anyway
+    assert roots.of("two/calc/__init__.py") == ("two", "lib", "src")  # its own calc, never one's
+    assert roots.of("one/main.py") == ("one", "lib", "src")  # a script beside the package it imports
+    assert roots.of("top/n.py") == ("lib", "one", "src", "two")  # no way to calc: no guess to make
+    assert roots.of("top/far.py") == ("lib", "src")  # to calc by way of tool
+
+
+def test_a_shared_name_behind_another_import_never_confirms_the_wrong_project(tmp_path: Path, store: Store) -> None:
+    calc = {f"{r}/calc/{f}": s for r in ("one", "two") for f, s in (("__init__.py", ""), ("a.py", SHOP))}
+    shop = {"two/shop/__init__.py": "from calc.a import price\n", "top/__init__.py": ""}
+    root = _write(
+        tmp_path / "p", {**calc, **shop, "top/m.py": "from shop import price\n\n\ndef pay():\n    price(1)\n"}
+    )
+    index_workspace(root, store)
+    upgrade_calls(root, store, threading.Lock())
+    assert not [d for s, d, k, c in store.edge_snapshot() if k == "calls" and s.endswith(":pay") and c == "high"]
 
 
 @pytest.mark.parametrize(

@@ -495,7 +495,7 @@ Execution flows over the call graph, with coverage confirmation. entry_id (an en
 
 ## `uncommitted_changes`
 
-What the working folder changed against HEAD, per symbol: added, modified, renamed, moved or deleted functions, methods and classes, with lines added and removed, under path_prefix; elsewhere lists changed files where none of those changed (a constant, an import, module code). Reads git and the files only.
+What the working folder changed against HEAD, per symbol: added, modified, renamed, moved or deleted functions, methods and classes, with lines added and removed, under path_prefix; elsewhere lists changed files where none of those changed (a constant, an import, module code), unread those that could not be parsed. Reads git and the files only.
 
 | Parameter | Required | Description |
 |---|---|---|

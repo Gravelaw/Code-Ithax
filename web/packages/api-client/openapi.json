@@ -6358,6 +6358,12 @@
           },
           "truncated": {
             "type": "boolean"
+          },
+          "unread": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           }
         },
         "required": [
@@ -6367,7 +6373,8 @@
           "truncated",
           "items",
           "elsewhere",
-          "elsewhere_total"
+          "elsewhere_total",
+          "unread"
         ],
         "type": "object"
       },

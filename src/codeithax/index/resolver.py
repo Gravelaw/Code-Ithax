@@ -24,10 +24,9 @@ fallback.
 from __future__ import annotations
 
 import posixpath
-import re
 import weakref
 from collections import Counter
-from collections.abc import Callable, Collection, Iterable
+from collections.abc import Callable, Collection, Iterable, Mapping
 from typing import Any
 
 from codeithax.core.models import EdgeKind
@@ -66,25 +65,27 @@ def _source_root(path: str, packages: set[str]) -> str | None:
     return root if not root or root != folder or root.rsplit("/", 1)[-1] in SOURCE_ROOTS else None
 
 
-_IMPORTS = re.compile(r"^[ \t]*(?:from|import)[ \t]+(.*)$", re.MULTILINE)
-
-
 class SourceRoots:
     """The folders Python would import a workspace's own modules from, besides the workspace itself
-    (``src`` of a src layout, a nested project's folder), for Jedi's import path. ``of(path, code)`` lists
-    the file's own root first, then every root that cannot answer wrongly for it: a name two roots share
-    (each project's ``tests``) is ambiguous, and only a file under one of them can say which it means (as
-    ``ModuleIndex`` never guesses between two modules of one name), so a root with such a name is left out
-    for the files whose imports use the name, and only for them."""
+    (``src`` of a src layout, a nested project's folder), for Jedi's import path. ``of(path)`` lists the
+    file's own root first, then every root that cannot answer wrongly for it: a name two roots share (each
+    project's ``tests``) is ambiguous, and only a file under one of them can say which it means (as
+    ``ModuleIndex`` never guesses between two modules of one name). So a root with such a name is left out
+    for the files whose imports lead to the name, their own or those of a module they import, since Jedi
+    follows imports with the one path it is given. ``imports``: path -> the top-level names it imports."""
 
-    def __init__(self, paths: Collection[str]) -> None:
+    def __init__(self, paths: Collection[str], imports: Mapping[str, Collection[str]]) -> None:
         self._packages = _packages(paths)
+        self._imports = imports
+        self._leads: dict[str, set[str]] = {}  # top-level name -> the names its files import, under any root
         tops: dict[str, set[str]] = {}  # root -> the top-level names under it
         for path in paths:
+            self._leads.setdefault(path.split("/")[0], set()).update(imports.get(path, ()))
             root = _source_root(path, self._packages)
             if root is not None:
-                top = path[len(root) + 1 if root else 0 :].split("/")[0]
-                tops.setdefault(root, set()).add(top.removesuffix(".pyi").removesuffix(".py"))
+                top = path[len(root) + 1 if root else 0 :].split("/")[0].removesuffix(".pyi").removesuffix(".py")
+                tops.setdefault(root, set()).add(top)
+                self._leads.setdefault(top, set()).update(imports.get(path, ()))
         seen = Counter(name for names in tops.values() for name in names)
         self._shared = {r: {n for n in names if seen[n] > 1} for r, names in sorted(tops.items()) if r}
 
@@ -98,9 +99,15 @@ class SourceRoots:
             root = folder if folder in self._shared else None
         return root
 
-    def of(self, path: str, code: str = "") -> tuple[str, ...]:
+    def of(self, path: str) -> tuple[str, ...]:
         own = self._own(path)
-        used = {word for line in _IMPORTS.findall(code) for word in re.findall(r"\w+", line)}
+        used: set[str] = set()
+        ahead = list(self._imports.get(path, ()))
+        while ahead:
+            name = ahead.pop()
+            if name not in used:
+                used.add(name)
+                ahead.extend(self._leads.get(name, ()))
         others = [r for r, shared in self._shared.items() if r != own and not shared & used]
         return (own, *others) if own else tuple(others)
 

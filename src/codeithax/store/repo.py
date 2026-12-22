@@ -1115,6 +1115,16 @@ class Store:
                 file[alias] = (module, name)
         return out
 
+    def imported_names(self) -> dict[str, set[str]]:
+        """file path -> the top-level name of every module it imports (``a`` for ``from a.b import c``), a
+        rebound alias's included."""
+        out: dict[str, set[str]] = {}
+        sql = """SELECT DISTINCT p.s, i.module FROM idx.imports i JOIN idx.files f ON f.id=i.file_id
+                 JOIN idx.strs p ON p.id=f.path_sid"""
+        for path, module in self._own(sql):
+            out.setdefault(path, set()).add(module.split(".")[0])
+        return out
+
     def layout_gen(self) -> int:
         """A number that changes whenever the set of files a language's modules come from changes (a file
         added, removed, or changing language or module symbol), so a module table built from

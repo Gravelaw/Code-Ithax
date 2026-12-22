@@ -1867,7 +1867,7 @@ helper in `benchmarks/` with any other name. Ruled out: reading `asv.conf.json` 
   constant, import or other module-level line) had no row, so the screen said nothing was uncommitted.
   `GET /history/uncommitted` and MCP `uncommitted_changes` list such files as `elsewhere`. Module-level
   symbols are still not compared one by one, as in the walker (ADR-38). `limit` cuts the list as it cuts
-  `items` (`elsewhere_total` counts them), and a file that could not be parsed is not listed.
+  `items` (`elsewhere_total` counts them), and a file that could not be parsed is listed as `unread` instead.
 
 ## ADR-55 Hotspots score a symbol's changes in a window of walked commits times its size now
 
@@ -3234,8 +3234,8 @@ helper in `benchmarks/` with any other name. Ruled out: reading `asv.conf.json` 
   was not found, or was found in an installed copy, so correct calls were never confirmed and method calls
   were disputed, which hides them. Each file is now sent with its import roots: its own source root (the
   folder above its top package, or the nearest one a script lies in), then the workspace's other source
-  roots. A root with a top-level name that another root has too is left out for files whose imports use
-  that name, so two sample projects that both have an `app.py` never answer for each other. They are
+  roots. A root with a top-level name that another root has too is left out for files whose imports lead
+  to that name, directly or through a module they import, so two sample projects that both have an `app.py` never answer for each other. They are
   placed after the standard library and before the first `site-packages`; the workspace folder stays last.
   The roots only say where Jedi reads source: the guards on compiled modules and trust are unchanged. On
   Code-Ithax's own repository, confirmed calls went from 3,002 to 7,715 and disputed ones from 1,357 to
