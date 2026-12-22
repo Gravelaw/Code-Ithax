@@ -100,6 +100,8 @@ It prints the counts of files, symbols and edges.
 
 For a guided walk through every step below on a sample project, see the [tutorial](tutorial.md).
 
+- **Ask** takes a question in plain words and shows the code to read, in order. It also lists the project's own
+  words with what they mean; approve or correct them, and answers use them.
 - **Overview** shows folders, files or module clusters and how they depend on each other. Click a
   folder to zoom in.
 - **Explorer** has the file tree and a search that finds functions, classes, methods and variables by

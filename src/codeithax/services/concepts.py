@@ -201,7 +201,7 @@ def get(ws: Workspace, term: str) -> dict[str, Any]:
 
 
 def _get(store: Store, key: str, term: str) -> dict[str, Any]:
-    entries, found = _entries(store)
+    entries, found = _entries(store, key)  # a word of the code too rare to be listed is a draft too
     if key not in entries:
         key = next((k for k, c in entries.items() if key and key in map(term_key, c["aliases"])), key)
     if key not in entries:

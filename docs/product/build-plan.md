@@ -424,7 +424,9 @@ graph that people and agents can both walk; `docs/clean-room/nav-05-explore.md`)
    modules and classes are indexed.
 3. Done: lean answers from every MCP tool, capped at about 4,000 tokens with the rest by handle, and
    `codeithax mcp --tools core` (NAV-07, ADR-84).
-4. Next: an Ask screen for NAV-05 and the concepts.
+4. Done: the Ask screen: a question to its reading order with the code in place, and the project's words
+   (NAV-05, NAV-06).
+5. Next: let `explore` follow functions passed by name, once they are edges; measure what approved words add.
 
 **Design and frontend review lane** (owner, 2026-12-22: review the design and the frontend of the
 application, then fix what it finds). IDs such as D1 and C1 are findings in

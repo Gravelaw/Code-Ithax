@@ -168,6 +168,10 @@ export function applyEvent(
       "summaries",
       "summary",
       "symbol-blocks",
+      // Answers and the project's words are worked out from the index (NAV-05, NAV-06).
+      "explore",
+      "concepts",
+      "concept",
       "flows",
       "flow-trace",
       "impact",
