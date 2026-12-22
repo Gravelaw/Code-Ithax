@@ -234,7 +234,7 @@ export function ImpactScreen() {
             <h3>Callers</h3>
             {r.affected.length === 0 && (
               <p className="cx-empty">
-                {(r.unfollowed ?? 0) > 0 ? "No caller found." : "Nothing calls the changed code."}
+                {(r.unfollowed ?? 0) > 0 ? "No caller found." : "Nothing calls or reads the changed code."}
               </p>
             )}
             {(r.unfollowed ?? 0) > 0 && (

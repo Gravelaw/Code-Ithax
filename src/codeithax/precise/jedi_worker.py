@@ -23,6 +23,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+from collections.abc import Sequence
 from pathlib import Path
 from typing import IO, Any
 
@@ -69,13 +70,15 @@ class JediProcess:
         """The worker refused this untrusted workspace: trusting it is the way to check its calls."""
         return self._refused
 
-    def resolve(self, path: str, data: bytes, sites: list[CallSite]) -> tuple[list[Target], set[int]] | None:
+    def resolve(
+        self, path: str, data: bytes, sites: list[CallSite], roots: Sequence[str] = ()
+    ) -> tuple[list[Target], set[int]] | None:
         with self._lock:
             if self._local is not None:
-                return self._local.resolve(path, data, sites)
+                return self._local.resolve(path, data, sites, roots)
             if self._refused or self._restarts > MAX_RESTARTS:
                 return None
-            answer = self._ask(path, data, sites)
+            answer = self._ask(path, data, sites, roots)
             if answer is not None:
                 return None if self._refused else answer
             self._stop()
@@ -89,15 +92,18 @@ class JediProcess:
                 return None
             log.warning("jedi: the worker process could not start; checking in the server process")
             self._local = JediResolver(self.root)
-            return self._local.resolve(path, data, sites)
+            return self._local.resolve(path, data, sites, roots)
 
-    def _ask(self, path: str, data: bytes, sites: list[CallSite]) -> tuple[list[Target], set[int]] | None:
+    def _ask(
+        self, path: str, data: bytes, sites: list[CallSite], roots: Sequence[str]
+    ) -> tuple[list[Target], set[int]] | None:
         request = {
             "root": str(self.root),
             "trusted": self.trusted,
             "path": path,
             "data": base64.b64encode(data).decode("ascii"),
             "sites": [[s.ref_id, s.line, s.col, s.name, s.read] for s in sites],
+            "roots": list(roots),
         }
         if self._proc is None:
             try:
@@ -175,7 +181,9 @@ def serve(requests: IO[str], answers: IO[str], kept: _Kept | None = None) -> Non
         else:
             resolver = resolvers.get(root) or resolvers.setdefault(root, JediResolver(Path(root)))
             sites = [CallSite(int(r), int(n), int(c), str(name), bool(read)) for r, n, c, name, read in req["sites"]]
-            found, checked = resolver.resolve(str(req["path"]), base64.b64decode(req["data"]), sites)
+            found, checked = resolver.resolve(
+                str(req["path"]), base64.b64decode(req["data"]), sites, req.get("roots", ())
+            )
             out = {"targets": [[t.ref_id, t.path, t.line, t.name] for t in found], "checked": sorted(checked)}
         out["logs"] = []
         if kept is not None:

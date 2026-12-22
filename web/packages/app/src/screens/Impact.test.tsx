@@ -204,7 +204,7 @@ describe("impact", () => {
     expect(impacts().at(-1)?.body).toMatchObject({ symbol_id: "py:app/area.py:area", diff: "" });
     expect(screen.queryByRole("textbox", { name: "Diff" })).toBeNull();
     expect(screen.getByText("The change touches no indexed symbol.")).toBeTruthy();
-    expect(screen.getByText("Nothing calls the changed code.")).toBeTruthy();
+    expect(screen.getByText("Nothing calls or reads the changed code.")).toBeTruthy();
     expect(screen.queryByText(/could not be followed/)).toBeNull();
     expect(screen.getByText("No entry point reaches the changed code.")).toBeTruthy();
     // Callers up to sits beside the symbol too, and asks again for that symbol.
@@ -248,7 +248,7 @@ describe("impact", () => {
     };
     app("/impact?symbol=py%3Aapp%2Farea.py%3Aarea", { result: unsure });
     expect(await screen.findByText("No caller found.")).toBeTruthy();
-    expect(screen.queryByText("Nothing calls the changed code.")).toBeNull();
+    expect(screen.queryByText("Nothing calls or reads the changed code.")).toBeNull();
     expect(
       screen.getByText(/^106 calls named like the changed code or its callers could not be followed/),
     ).toBeTruthy();

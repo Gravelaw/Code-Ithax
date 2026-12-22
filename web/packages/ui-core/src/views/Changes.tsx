@@ -325,12 +325,26 @@ export function ChangesScreen() {
       )}
       {c && c.head !== null && (
         <p className="cx-faint">
-          {c.items.length === 0
-            ? `No uncommitted changes since HEAD (${c.head.slice(0, 8)}).`
-            : `Changed since HEAD (${c.head.slice(0, 8)}), staged or not.`}
+          {c.items.length === 0 && c.elsewhere.length > 0
+            ? `No function or class changed since HEAD (${c.head.slice(0, 8)}).`
+            : c.items.length === 0
+              ? `No uncommitted changes since HEAD (${c.head.slice(0, 8)}).`
+              : `Changed since HEAD (${c.head.slice(0, 8)}), staged or not.`}
           {c.truncated &&
             ` Only the first ${c.items.length} of ${c.total} are listed: choose a folder to see the rest.`}
         </p>
+      )}
+      {c && c.elsewhere.length > 0 && (
+        <section aria-label="Changed outside functions and classes">
+          <p>Changed outside any function or class: a constant, an import or other code of the file itself.</p>
+          <ul className="cx-rel-list">
+            {c.elsewhere.map((path) => (
+              <li key={path} className="cx-mono">
+                {path}
+              </li>
+            ))}
+          </ul>
+        </section>
       )}
       {/* Grouped by file, each a table: Symbol, Change, What changed (the mockup's Changes board). */}
       <ul className="cx-changes-files" aria-label="Changed symbols">

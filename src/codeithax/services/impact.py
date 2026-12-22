@@ -184,6 +184,11 @@ def _changed(ws: Workspace, files: dict[str, set[int]]) -> tuple[dict[str, list[
     return out, sorted(p for p, lines in files.items() if p not in spans and _UNREAD not in lines)
 
 
+# What a read carries a change through: a value, or a function handed on by name (``sub(_mask, text)``). A class
+# or module is read by every check and import that names it, which says little about a change in it.
+_READ = {"constant", "variable", "attribute", "function", "method"}
+
+
 def impact(
     ws: Workspace,
     symbol_id: str = "",
@@ -193,7 +198,8 @@ def impact(
     limit: int = 500,
 ) -> dict[str, Any]:
     """What a change affects: ``changed`` symbols (``symbol_id``, or those a ``diff`` touches), their callers
-    within ``depth`` calls (``affected``, each with the changed symbol it reaches, ``via``), the entry points
+    within ``depth`` calls, and the code that reads them (a constant, or a function passed by name)
+    (``affected``, each with the changed symbol it reaches, ``via``), the entry points
     among them (``flows``) and the ``tests`` to run. Tests come in tiers: ``changed`` (the test itself, or
     code of its file outside any test), ``coverage`` (their coverage ran a changed symbol, or one the change
     removed: ``removed`` lists those; ``stale`` when measured before the file last changed), ``static`` and
@@ -223,16 +229,17 @@ def impact(
         rows = {s: store.get_symbol(s) for s in changed}
         affected: dict[str, dict[str, Any]] = {}
         via = {s: s for s in changed}
+        kinds = {s: r.kind for s, r in rows.items() if r is not None}
         frontier = sorted(changed)
         for level in range(1, depth + 1):
             reached: list[str] = []
-            for callee, e in store.edges_of(frontier, "in", (EdgeKind.CALLS,), min_confidence):
-                if e.other_id in via:
+            for callee, e in store.edges_of(frontier, "in", (EdgeKind.CALLS, EdgeKind.READS), min_confidence):
+                if e.other_id in via or (e.kind == "reads" and kinds.get(callee) not in _READ):
                     continue
                 if len(affected) >= limit:
                     truncated = True
                     continue
-                via[e.other_id] = via[callee]
+                via[e.other_id], kinds[e.other_id] = via[callee], e.other_kind
                 affected[e.other_id] = {
                     "id": e.other_id, "name": e.other_name, "path": e.other_path, "kind": e.other_kind,
                     "depth": level, "via": via[callee],

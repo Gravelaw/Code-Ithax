@@ -217,7 +217,7 @@ function setup(at: string, opts: { lateWorkspaces?: boolean; marks?: boolean } =
       if (p === "/api/v1/ws/w1/errors/e1/hypotheses") return { error_id: "e1", items: [] };
       if (p === "/api/v1/llm") return { route: null, cli: "codeithax llm set" };
       if (p === "/api/v1/ws/w1/history/uncommitted")
-        return { head: null, items: [], files: 0, total: 0, truncated: false };
+        return { head: null, items: [], files: 0, total: 0, truncated: false, elsewhere: [] };
       // Notes, bookmarks, styles and the reading order: none.
       return { items: [], total: 0, categories: [], styles: [], steps: [], found: false, path: "" };
     })();

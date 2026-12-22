@@ -647,8 +647,8 @@ def build_mcp(backend: Backend) -> MCPServer:
     @mcp.tool(
         description="What a change affects. Give symbol_id, or diff (a unified diff of the working tree, e.g. "
         "`git diff --relative` run in the workspace folder; its new-side lines are read against the index). "
-        "Returns changed symbols, their callers within depth calls (affected, each with the changed symbol it "
-        "reaches as via), the entry points "
+        "Returns changed symbols, their callers and the code that reads them within depth steps (affected, each "
+        "with the changed symbol it reaches as via), the entry points "
         "among them (flows) and the tests to run, best first: changed (the test itself), coverage (ran a "
         "changed symbol; stale when "
         "measured before the file last changed), static and naming (linked to a changed symbol), reachable "
@@ -750,7 +750,8 @@ def build_mcp(backend: Backend) -> MCPServer:
 
     @mcp.tool(
         description="What the working folder changed against HEAD, per symbol: added, modified, renamed, moved "
-        "or deleted functions, methods and classes, with lines added and removed, under path_prefix. Reads git "
+        "or deleted functions, methods and classes, with lines added and removed, under path_prefix; "
+        "elsewhere lists changed files where none of those changed (a constant, an import, module code). Reads git "
         "and the files only."
     )
     async def uncommitted_changes(*, workspace: str = "", path_prefix: str = "", limit: int = 1000) -> Any:

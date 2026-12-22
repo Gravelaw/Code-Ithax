@@ -132,6 +132,32 @@ def test_a_diff_gives_changed_symbols_callers_flows_and_tests_in_tiers(proj: tup
     assert [t["id"].split("::")[1] for t in shallow["tests"]] == ["test_other", "test_save"]
 
 
+def test_a_change_reaches_the_code_that_reads_it(tmp_path: Path) -> None:
+    """A constant and a function handed on by name are never called where they are used; a class is read by
+    every check that names it, but that carries no change in it."""
+    root = tmp_path / "p"
+    root.mkdir()
+    (root / "a.py").write_text(
+        "import re\n\nPATTERNS = [re.compile('x')]\n\n\nclass Row:\n    pass\n\n\ndef mask(m):\n    return '-'\n\n\n"
+        "def clean(text):\n    for p in PATTERNS:\n        text = p.sub(mask, text)\n    return text\n\n\n"
+        "def show(row):\n    return isinstance(row, Row)\n\n\n"
+        "def main():\n    return clean('x')\n"
+    )
+    services = Services(workers=1)
+    try:
+        wid = str(services.open_workspace(root)["id"])
+        ws = services.workspaces.get(wid)
+        index_workspace(ws.root, ws.store)
+        reads = {(s, d) for s, d, k, _ in ws.store.edge_snapshot() if k == "reads"}
+        assert ("py:a.py:show", "py:a.py:Row") in reads  # else the last check below proves nothing
+        for name in ("PATTERNS", "mask"):
+            out = services.impact(wid, symbol_id=f"py:a.py:{name}")
+            assert [(a["id"], a["depth"]) for a in out["affected"]] == [("py:a.py:clean", 1), ("py:a.py:main", 2)]
+        assert services.impact(wid, symbol_id="py:a.py:Row")["affected"] == []
+    finally:
+        services.close()
+
+
 def test_coverage_measured_before_the_change_still_names_the_test(proj: tuple[Services, str]) -> None:
     services, wid = proj
     ws = services.workspaces.get(wid)

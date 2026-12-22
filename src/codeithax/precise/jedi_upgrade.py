@@ -31,6 +31,7 @@ import os
 import site as pysite
 import sys
 import threading
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -223,30 +224,56 @@ def _called_names(root: Node, sites: list[CallSite]) -> dict[int, tuple[int, int
     return {ids[0]: found[key][0] for key, ids in wanted.items() if len(ids) == 1 and len(found.get(key, [])) == 1}
 
 
+_INSTALLED = {"site-packages", "dist-packages"}
+
+
 class JediResolver:
     def __init__(self, root: Path) -> None:
         self.root = root.resolve()
-        # The workspace root is the only extra import path; smart_sys_path would add guesses.
-        self.project = jedi.Project(
-            self.root, load_unsafe_extensions=False, smart_sys_path=False, added_sys_path=[str(self.root)]
-        )
+        self._projects: dict[tuple[str, ...], jedi.Project] = {}
 
-    def resolve(self, path: str, data: bytes, sites: list[CallSite]) -> tuple[list[Target], set[int]]:
+    def _project(self, roots: tuple[str, ...]) -> jedi.Project:
+        """The import path a file is read with: ours, with the workspace's source ``roots`` before the
+        installed packages (a copy of the project installed beside Code-Ithax must not answer for it) but
+        after the standard library (src/json.py never captures ``import json``), and the workspace last.
+        smart_sys_path would add guesses."""
+        project = self._projects.get(roots)
+        if project is None:
+            path = [str(p) for p in _environment().get_sys_path()]
+            at = next((i for i, p in enumerate(path) if Path(p).name in _INSTALLED), len(path))
+            path[at:at] = [str(self.root / r) for r in roots]
+            project = self._projects[roots] = jedi.Project(
+                self.root,
+                load_unsafe_extensions=False,
+                smart_sys_path=False,
+                sys_path=path,
+                added_sys_path=[str(self.root)],
+            )
+        return project
+
+    def resolve(
+        self, path: str, data: bytes, sites: list[CallSite], roots: Sequence[str] = ()
+    ) -> tuple[list[Target], set[int]]:
         """Targets for the calls and reads in one file whose definitions are in the project; those into
         the standard library, installed packages or nowhere are left out. Also the ref ids Jedi answered
-        for at all: a site it could not place, or that made it give up, is not among them."""
+        for at all: a site it could not place, or that made it give up, is not among them. ``roots``: the
+        folders the workspace's own modules are imported from (``SourceRoots``)."""
         global _workspace
         with _JEDI:
             _workspace = self.root
             try:
-                return self._resolve(path, data, sites)
+                return self._resolve(path, data, sites, tuple(roots))
             finally:
                 _workspace = None
 
-    def _resolve(self, path: str, data: bytes, sites: list[CallSite]) -> tuple[list[Target], set[int]]:
+    def _resolve(
+        self, path: str, data: bytes, sites: list[CallSite], roots: tuple[str, ...]
+    ) -> tuple[list[Target], set[int]]:
         code = data.decode("utf-8", "replace")
         try:
-            script = jedi.Script(code, path=str(self.root / path), project=self.project, environment=_environment())
+            script = jedi.Script(
+                code, path=str(self.root / path), project=self._project(roots), environment=_environment()
+            )
         except Exception:
             log.warning("jedi could not read %s", path, exc_info=True)
             return [], set()
