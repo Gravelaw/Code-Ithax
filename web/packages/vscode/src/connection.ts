@@ -166,7 +166,7 @@ export class Connection {
         } catch (e) {
           throw new ConnectError(
             `Could not start the Code-Ithax server with ${program} (${(e as Error).message}). ` +
-              "Install codeithax, or set codeithax.server.command in your user settings.",
+              "Install it (uv tool install code-ithax), or set codeithax.server.command in your user settings.",
           );
         }
       }

@@ -1,12 +1,17 @@
 # Releasing to PyPI
 
-This page is for the maintainer. It says what is ready for the first PyPI release of `codeithax`, the
+This page is for the maintainer. It says what is ready for the first PyPI release of `code-ithax`, the
 one-time setup only the owner of the PyPI and GitHub accounts can do, and the steps of each release.
 
 ## What is ready
 
-- **The name.** `codeithax` and `codeithax-jupyter` were free on PyPI on 2026-12-16. Nothing reserves a
-  name until the first upload, so the first release takes it.
+- **The name.** The package is `code-ithax` on PyPI (the owner's choice, 2026-12-23; it was free then).
+  Nothing reserves a name until the first upload, so the first release takes it. Only the PyPI name has
+  the hyphen: the command is `codeithax`, the import is `import codeithax`, and the files are
+  `code_ithax-<version>-py3-none-any.whl` and `code_ithax-<version>.tar.gz`. So people install with
+  `uv tool install code-ithax` (or `pipx install code-ithax`), and a one-off run without installing is
+  `uvx --from code-ithax codeithax …` (`pipx run --spec code-ithax codeithax …`): a bare `uvx codeithax`
+  would look for a package called `codeithax`, which is not ours.
 - **The build.** `scripts/build_release.sh` builds the web app, then the wheel and the sdist from the
   source tree, and `scripts/check_wheel.py` refuses a build that PyPI should not get: wrong names or tag,
   no web app, block harness, schemas or licence, a shipped `.env`, `node_modules` or tests, or a
@@ -19,12 +24,12 @@ one-time setup only the owner of the PyPI and GitHub accounts can do, and the st
   `pyproject.toml`.
 - **The pipeline.** Pushing a tag `v<version>` runs `.github/workflows/release.yml`: build and check,
   install the wheel on Linux, macOS and Windows and run `codeithax doctor` and `codeithax index sample`, then a
-  GitHub release. Uploading to PyPI is the one step it does not do yet (below).
+  GitHub release, then the upload to PyPI once the owner approves it (setup below).
 
 Build and check a release locally at any time, without publishing anything:
 
 ```bash
-scripts/build_release.sh             # dist/codeithax-<version>-py3-none-any.whl and dist/codeithax-<version>.tar.gz
+scripts/build_release.sh             # dist/code_ithax-<version>-py3-none-any.whl and dist/code_ithax-<version>.tar.gz
 uvx twine check dist/*               # PyPI's own check of the description
 ```
 
@@ -32,38 +37,27 @@ uvx twine check dist/*               # PyPI's own check of the description
 
 These need the owner's accounts, so no agent does them.
 
-1. **A PyPI account** with two-factor authentication, at <https://pypi.org/account/register/>.
-2. **A trusted publisher**, so the workflow uploads with a short-lived token and no API token is stored
-   anywhere. On PyPI, open *Your account → Publishing → Add a new pending publisher* and enter: project
-   name `codeithax`, owner `Gravelaw`, repository `Code-Ithax`, workflow `release.yml`, environment
-   `pypi`. A pending publisher turns into the project on the first upload.
-3. **A GitHub environment `pypi`** (repository *Settings → Environments → New environment*), with
-   yourself as a required reviewer, so each upload waits for your click after the install checks pass.
-   Under *Deployment branches and tags*, allow only tags matching `v*`.
-4. **The upload job** in `.github/workflows/release.yml`, after the `publish` job (a `.github` change,
-   so it is yours to make or approve):
+Do them in this order: the `pypi` environment must exist before PyPI trusts the workflow. A job that
+names an environment that does not exist yet gets a new one with no required reviewer, so with the
+publisher in place the upload would run without asking.
 
-   ```yaml
-   pypi:
-     if: github.ref_type == 'tag'
-     needs: publish
-     runs-on: ubuntu-latest
-     environment:
-       name: pypi
-       url: https://pypi.org/project/codeithax/
-     permissions:
-       id-token: write # trusted publishing: PyPI swaps the workflow's identity for an upload token
-     steps:
-       - uses: actions/download-artifact@v4
-         with:
-           name: dist
-           path: dist
-       - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
-   ```
+1. **A PyPI account** at <https://pypi.org/account/register/>, with two-factor authentication on
+   (<https://pypi.org/manage/account/two-factor/>); PyPI needs it to publish.
+2. **A GitHub environment `pypi`** (<https://github.com/Gravelaw/Code-Ithax/settings/environments/new>),
+   with yourself as a required reviewer, so each upload waits for your click after the install checks
+   pass. Leave *Prevent self-review* off, or you cannot approve a release you tagged. Under *Deployment
+   branches and tags*, allow only tags matching `v*`, and save the protection rules.
+3. **A trusted publisher**, so the workflow uploads with a short-lived token and no API token is stored
+   anywhere. At <https://pypi.org/manage/account/publishing/>, *Add a new pending publisher* on the GitHub
+   tab: PyPI project name `code-ithax`, owner `Gravelaw`, repository name `Code-Ithax`, workflow name
+   `release.yml`, environment name `pypi`. Fill the environment in: left empty it shows as *(Any)*, and
+   PyPI would then accept an upload from the workflow without the approval gate. A pending publisher turns
+   into the project on the first upload.
 
-   It uploads the same wheel and sdist that were installed on three systems and attached to the GitHub
-   release; it checks nothing out, so the SHA-256 checkout does not matter here. The action also
-   uploads signed attestations of where the files were built.
+The upload itself is the `pypi` job at the end of `.github/workflows/release.yml`. It runs after the
+GitHub release, uploads the same wheel and sdist that were installed on three systems, and checks nothing
+out (so the SHA-256 checkout does not matter there). It also uploads signed attestations of where the files
+were built. Without the trusted publisher, the job fails and nothing reaches PyPI.
 
 ## Each release
 
@@ -72,7 +66,7 @@ These need the owner's accounts, so no agent does them.
 2. **Open a pull request** that sets `version` in `pyproject.toml` and, for the first PyPI release, says
    so to readers:
    - `README.md`: the status note ("There is no PyPI package…") and the quick start, which becomes
-     `uv tool install codeithax` (or `pipx install codeithax`), with building from a clone below it;
+     `uv tool install code-ithax` (or `pipx install code-ithax`), with building from a clone below it;
    - `docs/guides/first-run.md`: "From PyPI (later)" becomes the first way to install;
    - `docs/product/architecture.md` and `docs/traceability.md` (NFR-12): installing from PyPI works.
 
@@ -90,19 +84,19 @@ These need the owner's accounts, so no agent does them.
 5. **Check it as a user would**, in a fresh shell:
 
    ```bash
-   uv tool install codeithax==0.1.0
+   uv tool install code-ithax==0.1.0
    codeithax doctor
    ```
 
-   and read <https://pypi.org/project/codeithax/>: the screenshot shows and the links open.
+   and read <https://pypi.org/project/code-ithax/>: the screenshot shows and the links open.
 
-### Without the upload job
+### By hand
 
-Until the job is added, the owner can upload the files of a GitHub release by hand with a token scoped
+If the upload job cannot be used, the owner can upload the files of a GitHub release by hand with a token scoped
 to the project (create it on PyPI under *Account settings → API tokens*; never commit or paste it):
 
 ```bash
-gh release download v0.1.0 --repo Gravelaw/Code-Ithax --dir dist --pattern 'codeithax-*'
+gh release download v0.1.0 --repo Gravelaw/Code-Ithax --dir dist --pattern 'code_ithax-*'
 UV_PUBLISH_TOKEN=pypi-… uv publish dist/*
 ```
 
