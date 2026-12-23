@@ -14,7 +14,7 @@ export const RESOLVER_WORDS: Record<string, string> = {
   scip: "SCIP",
   lsp: "language server",
   coverage: "coverage",
-  runtime: "test run",
+  runtime: "seen running",
   llm: "suggestion",
 };
 
@@ -26,12 +26,12 @@ export const FOUND_BY: Record<string, string> = {
   scip: "a SCIP index, which the language's own compiler tools write",
   lsp: "the language server, the tool editors use for Go to definition",
   coverage: "a test run that recorded which lines it ran",
-  runtime: "a test run that made this very call",
+  runtime: "a test run or a stack trace that shows this very call",
   llm: "a language model: check it before relying on it",
 };
 
 const MEANS: Record<Confidence, string> = {
-  high: "High confidence: a closer check or a test run confirmed it.",
+  high: "High confidence: a closer check, a test run or a stack trace confirmed it.",
   medium:
     "Medium confidence: following the name through this file and its imports leads here, but nothing confirmed it.",
   low: "Low confidence: only the name matches, so it may be another one with the same name.",

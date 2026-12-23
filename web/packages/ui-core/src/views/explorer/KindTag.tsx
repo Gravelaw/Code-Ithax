@@ -20,8 +20,8 @@ export const KIND_MEANS: Record<string, string> = {
   cell: "notebook cell",
 };
 
-/** The short kind before a symbol's name ("fn", "mod"); its full word shows on hover and is there for
- * a screen reader. The graph's Legend lists the common ones. */
+/** The short kind before a symbol's name ("fn", "mod"); its full word shows on hover. The graph's
+ * Legend lists the common ones, for the keyboard, touch and a screen reader too. */
 export function KindTag({ kind, className = "cx-kind-tag" }: { kind: string; className?: string }) {
   const tag = KIND_TAG[kind] ?? kind;
   const means = KIND_MEANS[kind];
