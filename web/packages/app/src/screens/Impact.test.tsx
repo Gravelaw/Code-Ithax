@@ -214,8 +214,13 @@ describe("impact", () => {
     await user.selectOptions(screen.getByRole("combobox", { name: "Callers up to" }), "1");
     await waitFor(() => expect(impacts().at(-1)?.body).toMatchObject({ symbol_id: "py:app/area.py:area", depth: 1 }));
     await user.click(screen.getByRole("button", { name: "Paste a diff instead" }));
-    await waitFor(() => expect(history.location.search).toBe(""));
+    await waitFor(() => expect(history.location.search).toBe("?depth=1"));
     expect(await screen.findByRole("textbox", { name: "Diff" })).toBeTruthy();
+    // The depth is still the one chosen, and goes back to the usual one by leaving the address.
+    const depth = screen.getByRole("combobox", { name: "Callers up to" }) as HTMLSelectElement;
+    expect(depth.value).toBe("1");
+    await user.selectOptions(depth, "3");
+    await waitFor(() => expect(history.location.search).toBe(""));
   });
 
   it("says no test has been found yet, rather than that none is linked, while the folder has none", async () => {

@@ -252,7 +252,7 @@ describe("Summaries screen (DOC-03, DOC-05)", () => {
 
   it("discards a draft, shows the other statuses on their tabs, and reads the list again on summary.updated", async () => {
     const user = userEvent.setup();
-    const { posts, items, sockets, seen } = setup([summary("s1")], "/summaries?summary=s1");
+    const { posts, items, sockets, seen, history } = setup([summary("s1")], "/summaries?summary=s1");
     const review = await screen.findByRole("region", { name: "Summary of app/geo" });
     await user.click(within(review).getByRole("button", { name: "Discard" }));
     await waitFor(() => expect(posts().at(-1)?.url.pathname).toBe("/api/v1/ws/w1/summaries/s1/discard"));
@@ -261,6 +261,8 @@ describe("Summaries screen (DOC-03, DOC-05)", () => {
     await user.click(screen.getByRole("radio", { name: "Discarded" }));
     const table = await screen.findByRole("table", { name: "Summaries" });
     expect(within(table).getByText("Discarded")).toBeTruthy();
+    // The tab is in the address beside the summary shown, so Back and a reload keep it (NAV-04).
+    expect(history.location.search).toBe("?summary=s1&show=discarded");
     // An agent saves a new draft: the event makes the list read again.
     await user.click(screen.getByRole("radio", { name: "Drafts" }));
     items.push(summary("s9", { path: "app/io", doc_path: "app/io/README.md" }));

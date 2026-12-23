@@ -381,6 +381,23 @@ describe("Tests screen", () => {
     expect(history.location.search).toContain(encodeURIComponent("py:app/area.py:Shape.scale"));
   });
 
+  it("is as it was left after going to a symbol and Back (NAV-04)", async () => {
+    const user = userEvent.setup();
+    const { history } = setup();
+    await user.click(await screen.findByRole("radio", { name: /^Not run/ }));
+    const filter = screen.getByRole("searchbox", { name: "Filter tests by name" });
+    await user.type(filter, "area");
+    // Typing is written once it rests, over the same history entry.
+    await waitFor(() => expect(history.location.search).toBe("?show=none&name=area"));
+    expect(history.length).toBe(1);
+    await user.click(screen.getByRole("link", { name: "Explorer" }));
+    await waitFor(() => expect(screen.queryByRole("searchbox", { name: "Filter tests by name" })).toBeNull());
+    await user.click(screen.getByRole("button", { name: "Back" }));
+    const back = (await screen.findByRole("searchbox", { name: "Filter tests by name" })) as HTMLInputElement;
+    expect(back.value).toBe("area");
+    expect(screen.getByRole("radio", { name: /^Not run/ }).getAttribute("aria-checked")).toBe("true");
+  });
+
   it("opens the failing files and the first ones, up to 100 tests, and folds the rest", async () => {
     const user = userEvent.setup();
     const many = (file: string, n: number, more: Partial<TestRow> = {}) =>
@@ -424,6 +441,33 @@ describe("Tests screen", () => {
     act(() => result.current[1]("tests/a.py", false));
     expect(result.current[0]).toEqual({ "tests/a.py": false });
     rerender({ ws: "w2" });
+    expect(result.current[0]).toEqual({});
+  });
+
+  it("opens the file again when the same test is picked again, after another pick on the Map or after none", () => {
+    const a = row("tests/a.py::one");
+    const b = row("tests/b.py::two");
+    const list = [
+      { file: "tests/a.py", tests: [a] },
+      { file: "tests/b.py", tests: [b] },
+    ];
+    type Props = { groups: typeof list; selected?: string };
+    const { result, rerender } = renderHook(({ groups, selected }: Props) => useFolds("w1", groups, selected), {
+      initialProps: { groups: list, selected: a.id } as Props,
+    });
+    const foldA = () => {
+      act(() => result.current[1]("tests/a.py", false));
+      expect(result.current[0]).toEqual({ "tests/a.py": false });
+    };
+    foldA();
+    // The Map lists no groups.
+    for (const selected of [a.id, b.id, a.id]) rerender({ groups: [], selected });
+    rerender({ groups: list, selected: a.id });
+    expect(result.current[0]).toEqual({});
+    foldA();
+    rerender({ groups: list });
+    expect(result.current[0]).toEqual({ "tests/a.py": false });
+    rerender({ groups: list, selected: a.id });
     expect(result.current[0]).toEqual({});
   });
 

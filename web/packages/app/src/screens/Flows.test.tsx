@@ -134,7 +134,8 @@ describe("flows", () => {
     // Nothing selected yet: no empty inspector beside the list.
     expect(screen.queryByRole("complementary", { name: "Inspector" })).toBeNull();
     await user.click(within(list).getByRole("button", { name: /list_shapes/ }));
-    expect(history.location.search).toBe("?entry=py%3Aapp%2Fweb.py%3Alist_shapes");
+    // The filter stays in the address beside the pick, so Back and a reload keep it (NAV-04).
+    expect(history.location.search).toBe("?in=app&entry=py%3Aapp%2Fweb.py%3Alist_shapes");
     const inspector = screen.getByRole("complementary", { name: "Inspector" });
     const steps = await within(inspector).findByRole("list", { name: "Steps" });
     expect(

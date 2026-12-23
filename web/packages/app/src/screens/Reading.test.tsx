@@ -65,7 +65,14 @@ const note = (id: string, body: string, anchor: string, block_lines: number[] | 
   block_lines,
 });
 
-function setup(path: string, symbolStatus = 200, stale = false, isTest = false, linkedBy = "coverage") {
+function setup(
+  path: string,
+  symbolStatus = 200,
+  stale = false,
+  isTest = false,
+  linkedBy = "coverage",
+  measured = true,
+) {
   const fetch = (async (req: Request) => {
     const url = new URL(req.url);
     const [status, body] = ((): [number, unknown] => {
@@ -114,13 +121,19 @@ function setup(path: string, symbolStatus = 200, stale = false, isTest = false, 
             200,
             {
               test_id: t,
-              run_id: "r",
-              measured: true,
-              items: [
-                { symbol_id: ID, lines, line_ratio: 0.5, stale: false },
-                // Coverage measured before the file changed: its lines are not marked.
-                ...(stale && t === "t-fail" ? [{ symbol_id: ID, lines: [12], line_ratio: 0.1, stale: true }] : []),
-              ],
+              run_id: measured ? "r" : null,
+              measured,
+              // A test linked another way ran none of the symbol when it was measured.
+              items:
+                linkedBy !== "coverage"
+                  ? []
+                  : [
+                      { symbol_id: ID, lines, line_ratio: 0.5, stale: false },
+                      // Coverage measured before the file changed: its lines are not marked.
+                      ...(stale && t === "t-fail"
+                        ? [{ symbol_id: ID, lines: [12], line_ratio: 0.1, stale: true }]
+                        : []),
+                    ],
             },
           ];
         }
@@ -219,7 +232,7 @@ describe("Reading mode", () => {
   });
 
   it("calls no line not covered while its linked tests were never measured", async () => {
-    setup(`/read?symbol=${encodeURIComponent(ID)}`, 200, false, false, "static");
+    setup(`/read?symbol=${encodeURIComponent(ID)}`, 200, false, false, "static", false);
     const page = await screen.findByRole("article", { name: "Reading compute_total" });
     expect(await within(page).findByText("No linked test has measured coverage yet.")).toBeTruthy();
     const code = within(page).getByRole("list", { name: "billing/invoice.py, lines 10 to 14" });
@@ -234,6 +247,14 @@ describe("Reading mode", () => {
       .map((l) => l.querySelector("code"))
       .find((c) => c?.textContent === "\treturn sub") as HTMLElement;
     expect([tabbed.style.paddingLeft, tabbed.style.textIndent]).toEqual(["8ch", "-8ch"]);
+  });
+
+  it("calls lines not covered when a linked test was measured and ran none of them", async () => {
+    setup(`/read?symbol=${encodeURIComponent(ID)}`, 200, false, false, "static");
+    const page = await screen.findByRole("article", { name: "Reading compute_total" });
+    const code = await within(page).findByRole("list", { name: "billing/invoice.py, lines 10 to 14" });
+    expect((await within(code).findAllByRole("img")).map((m) => m.getAttribute("aria-label"))).toEqual(["not covered"]);
+    expect(within(page).queryByText("No linked test has measured coverage yet.")).toBeNull();
   });
 
   it("goes back to the Explorer on Esc, and R opens it from the Explorer", async () => {

@@ -20,11 +20,14 @@ import { TrustNotice, trustCommandFor } from "./TrustNotice.tsx";
 import "./explorer/explorer.css";
 import { When } from "./time.tsx";
 import "./tests.css";
+import { among, useSetSearch, useTyped } from "./address.ts";
 
 const PAGE = 1000; // the server's largest page
 const route = getRouteApi("/tests");
-type Show = "all" | "failed" | "flaky" | "broken" | "none";
-type View = "list" | "map" | "gaps" | "unreached";
+const SHOWS = ["all", "failed", "flaky", "broken", "none"] as const;
+type Show = (typeof SHOWS)[number];
+const VIEWS = ["list", "map", "gaps", "unreached"] as const;
+type View = (typeof VIEWS)[number];
 type Tone = "pass" | "fail" | "warn" | "neutral";
 
 /** A test's last result as a word and a dot tone; a test that cannot be collected is broken. */
@@ -118,15 +121,19 @@ function useFirstOpen(key: string, groups: { file: string; tests: TestRow[] }[],
   return first.files;
 }
 
+type Folds = Record<string, boolean>;
+
 /** Files the person folded or unfolded in this workspace; the others follow useFirstOpen. A test picked in a
  * folded file, on the Map say, takes that file's fold back, so the pick can be seen. */
 export function useFolds(ws: string | undefined, groups: { file: string; tests: TestRow[] }[], selected?: string) {
-  const [folds, setFolds] = useState({ ws, selected, by: {} as Record<string, boolean> });
-  const picked = selected === folds.selected ? undefined : groups.find((g) => g.tests.some((t) => t.id === selected));
-  if (folds.ws !== ws) setFolds({ ws, selected, by: {} });
+  // `reveal`: the last pick, until the list shows its file (it is not drawn on the Map).
+  const [folds, setFolds] = useState({ ws, selected, reveal: undefined as string | undefined, by: {} as Folds });
+  const picked = folds.reveal && groups.find((g) => g.tests.some((t) => t.id === folds.reveal));
+  if (folds.ws !== ws) setFolds({ ws, selected, reveal: undefined, by: {} });
+  else if (folds.selected !== selected) setFolds({ ...folds, selected, reveal: selected });
   else if (picked) {
     const { [picked.file]: _open, ...by } = folds.by;
-    setFolds({ ws, selected, by });
+    setFolds({ ...folds, reveal: undefined, by });
   }
   const fold = (file: string, open: boolean) => setFolds((f) => ({ ...f, by: { ...f.by, [file]: open } }));
   return [folds.by, fold] as const;
@@ -470,12 +477,14 @@ export function TestsScreen() {
   const api = useApi();
   const { workspace } = useWorkspace();
   const ws = workspace?.id;
-  const [show, setShow] = useState<Show>("all");
-  const [view, setView] = useState<View>("list");
-  const [name, setName] = useState("");
+  const search = route.useSearch();
+  const set = useSetSearch<typeof search>();
+  const show = among(SHOWS, search.show, "all");
+  const view = among(VIEWS, search.view, "list");
+  const [name, setName] = useTyped(search.name ?? "", ws ?? "", (text) => set({ name: text || undefined }));
   const navigate = useNavigate();
-  const selected = route.useSearch().test;
-  const setSelected = (test: string) => navigate({ to: "/tests", resetScroll: false, search: { test } });
+  const selected = search.test;
+  const setSelected = (test: string) => set({ test }, true);
   const tests = useQuery({
     queryKey: ["tests", ws],
     enabled: Boolean(ws),
@@ -502,12 +511,10 @@ export function TestsScreen() {
   const first = useFirstOpen(JSON.stringify([ws, show, name]), groups, selected);
   const [folds, fold] = useFolds(ws, groups, selected);
   // Each view's count, on its tab (the name filter does not change them).
-  const counts = Object.fromEntries(
-    (["all", "failed", "flaky", "broken", "none"] as const).map((v) => [
-      v,
-      rows.filter((t) => inView(t, v, flaky)).length,
-    ]),
-  ) as Record<Show, number>;
+  const counts = Object.fromEntries(SHOWS.map((v) => [v, rows.filter((t) => inView(t, v, flaky)).length])) as Record<
+    Show,
+    number
+  >;
   const chosen = rows.find((t) => t.id === selected);
   const count = (f: (t: TestRow) => boolean) => rows.filter(f).length;
   // Files opens to the test picked while Sync is on.
@@ -539,7 +546,10 @@ export function TestsScreen() {
         selectionMode="single"
         disallowEmptySelection
         selectedKeys={[view]}
-        onSelectionChange={(keys) => setView([...keys][0] as View)}
+        onSelectionChange={(keys) => {
+          const to = [...keys][0] as View;
+          void set({ view: to === "list" ? undefined : to });
+        }}
       >
         {(
           [
@@ -570,7 +580,10 @@ export function TestsScreen() {
             selectionMode="single"
             disallowEmptySelection
             selectedKeys={[show]}
-            onSelectionChange={(keys) => setShow([...keys][0] as Show)}
+            onSelectionChange={(keys) => {
+              const to = [...keys][0] as Show;
+              void set({ show: to === "all" ? undefined : to });
+            }}
           >
             {(
               [

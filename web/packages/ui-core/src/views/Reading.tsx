@@ -134,7 +134,7 @@ export function ReadingScreen() {
         </div>
       )}
       {source.data?.stale && <p className="cx-faint">The file changed since it was indexed: lines may be off.</p>}
-      <MarksLegend tests={tests.data} measured={measured.length}>
+      <MarksLegend tests={tests.data} measured={measured}>
         <Link to="/explorer" search={{ symbol: s.id, tab: "notes" }}>
           Add a note
         </Link>

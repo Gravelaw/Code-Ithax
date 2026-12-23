@@ -448,21 +448,23 @@ Phase 6 accessibility item, not here.
    headline (D15), and its long names and messages stay inside their pane (D25) (VIEW-02, TRACE-10). Files
    is not folded for the person on narrower windows, as D3 suggested: the owner asked for it on every screen
    (2026-12-14), and its fold button is one click.
-4. Done (this PR): the Tests screen (D4). One table with a row per file that folds; it opens the failing
+4. Done (#368): the Tests screen (D4). One table with a row per file that folds; it opens the failing
    files and the first ones, up to about 100 tests, instead of drawing all 1,420; List, Map, Coverage gaps
    and Unreached lines on one control and the result filters on another. On this repository a filter
    keystroke takes about 45 ms (was 123) and picking a test 79 ms (was 220), within the 100 ms of NFR-15
    (TEST-05, TEST-06, TEST-07).
-5. Filters, tabs and the open folder in the URL, so Back and reload keep them (D5) (NAV-04).
+5. Done (this PR): filters, tabs and the open folder are in the address, so Back and a reload keep them (D5)
+   (NAV-04): Tests, Notes, Bookmarks, Flows, Changes, Impact, Summaries and the Overview. Project stats' choices
+   come with its new layout (task 8).
 6. Shared frontend code: query-key module with a coverage test (C2), one copy of `Segmented`, `plural`,
    language and kind names (C3, D19, D20), helpers out of screen files (C5).
-7. Done (this PR): each screen's code is loaded when it is first opened (C1: the first script went from 998
+7. Done (#368): each screen's code is loaded when it is first opened (C1: the first script went from 998
    to 630 kB, React and the shared libraries); Not found and error pages inside the app's own frame, and a
    Forward button that is off when there is no step forward (D23) (NAV-04).
 8. Overview toolbar on one row (D7), folder filters from the Files pane where there is one (D9),
    Project stats layout with one folder field (D8),
    the Project level's table and labels (rest of D14) (VIEW-01, STATS-03).
-9. Done (this PR): names in place of internal IDs on Impact and for a file's bookmark, and note lines without
+9. Done (#368): names in place of internal IDs on Impact and for a file's bookmark, and note lines without
    Markdown marks (D21); wrapped code keeps its indentation, and nothing is called not covered before a
    linked test was measured (D22); Settings' Save and Discard on one row (D24; the Overview's small buttons go
    with task 8); a request body with an unknown field is refused (C6) (NOTE-01, NFR-08).
@@ -719,7 +721,7 @@ A plain `[ ]` is not started. A pull request that finishes or advances a task up
 
 - [ ] *In progress.* Accessibility audit (WCAG 2.1 AA) and the list-based graph alternative (table views beside the Overview and Focus graphs). Automated audit and keyboard pass done (#328, `docs/reviews/accessibility-2026-12.md`). 400% zoom and reflow done (`scripts/reflow_check.mjs`). Open: screen reader runs by a person
 
-- [ ] *In progress.* Design and frontend review of the application, and its fixes. Review done (`docs/reviews/design-frontend-2026-12.md`). Tasks 1 to 4, 7 and 9 done. Open: tasks 5, 6 and 8 of the Design and frontend review lane
+- [ ] *In progress.* Design and frontend review of the application, and its fixes. Review done (`docs/reviews/design-frontend-2026-12.md`). Tasks 1 to 5, 7 and 9 done. Open: tasks 6 and 8 of the Design and frontend review lane
 
 - [x] Security review of the sandbox, token flow, MCP approval paths and LLM data handling (redaction, what is sent). Done: #301, #303, #306, #308; report in `docs/security/review-2026-12.md`
 

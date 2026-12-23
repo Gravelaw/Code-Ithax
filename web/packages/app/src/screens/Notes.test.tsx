@@ -182,6 +182,18 @@ describe("note lines", () => {
 });
 
 describe("notes", () => {
+  it("lists what the address says, and picking a note keeps it (NAV-04)", async () => {
+    const user = userEvent.setup();
+    const { history } = app(
+      [note("n1", { status: "resolved" }), note("n2", { status: "resolved" }), note("n3")],
+      "/notes?show=resolved&find=n2",
+    );
+    await user.click(await screen.findByRole("button", { name: /Note n2/ }));
+    expect(screen.queryByRole("button", { name: /Note n1/ })).toBeNull();
+    expect((screen.getByRole("searchbox", { name: "Search notes" }) as HTMLInputElement).value).toBe("n2");
+    expect(history.location.search).toBe("?show=resolved&find=n2&note=n2");
+  });
+
   it("lists open notes, filters them, and resolves, reopens and deletes the selected one (NOTE-01, NOTE-06)", async () => {
     const user = userEvent.setup();
     const { seen, history } = app([
