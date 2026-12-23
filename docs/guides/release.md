@@ -5,7 +5,7 @@ one-time setup only the owner of the PyPI and GitHub accounts can do, and the st
 
 ## What is ready
 
-- **The name.** `codeithax` and `codeithax-jupyter` were free on PyPI on 2026-12-16. Nothing reserves a
+- **The name.** `codeithax` and `codeithax-jupyter` were still free on PyPI and TestPyPI on 2026-12-23. Nothing reserves a
   name until the first upload, so the first release takes it.
 - **The build.** `scripts/build_release.sh` builds the web app, then the wheel and the sdist from the
   source tree, and `scripts/check_wheel.py` refuses a build that PyPI should not get: wrong names or tag,
@@ -19,7 +19,7 @@ one-time setup only the owner of the PyPI and GitHub accounts can do, and the st
   `pyproject.toml`.
 - **The pipeline.** Pushing a tag `v<version>` runs `.github/workflows/release.yml`: build and check,
   install the wheel on Linux, macOS and Windows and run `codeithax doctor` and `codeithax index sample`, then a
-  GitHub release. Uploading to PyPI is the one step it does not do yet (below).
+  GitHub release, then the upload to PyPI once the owner approves it (setup below).
 
 Build and check a release locally at any time, without publishing anything:
 
@@ -40,30 +40,10 @@ These need the owner's accounts, so no agent does them.
 3. **A GitHub environment `pypi`** (repository *Settings → Environments → New environment*), with
    yourself as a required reviewer, so each upload waits for your click after the install checks pass.
    Under *Deployment branches and tags*, allow only tags matching `v*`.
-4. **The upload job** in `.github/workflows/release.yml`, after the `publish` job (a `.github` change,
-   so it is yours to make or approve):
-
-   ```yaml
-   pypi:
-     if: github.ref_type == 'tag'
-     needs: publish
-     runs-on: ubuntu-latest
-     environment:
-       name: pypi
-       url: https://pypi.org/project/codeithax/
-     permissions:
-       id-token: write # trusted publishing: PyPI swaps the workflow's identity for an upload token
-     steps:
-       - uses: actions/download-artifact@v4
-         with:
-           name: dist
-           path: dist
-       - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
-   ```
-
-   It uploads the same wheel and sdist that were installed on three systems and attached to the GitHub
-   release; it checks nothing out, so the SHA-256 checkout does not matter here. The action also
-   uploads signed attestations of where the files were built.
+The upload itself is the `pypi` job at the end of `.github/workflows/release.yml`. It runs after the
+GitHub release, uploads the same wheel and sdist that were installed on three systems, and checks nothing
+out (so the SHA-256 checkout does not matter there). It also uploads signed attestations of where the files
+were built. Until steps 2 and 3 are done, that job fails and nothing reaches PyPI.
 
 ## Each release
 
@@ -96,9 +76,9 @@ These need the owner's accounts, so no agent does them.
 
    and read <https://pypi.org/project/codeithax/>: the screenshot shows and the links open.
 
-### Without the upload job
+### By hand
 
-Until the job is added, the owner can upload the files of a GitHub release by hand with a token scoped
+If the upload job cannot be used, the owner can upload the files of a GitHub release by hand with a token scoped
 to the project (create it on PyPI under *Account settings → API tokens*; never commit or paste it):
 
 ```bash

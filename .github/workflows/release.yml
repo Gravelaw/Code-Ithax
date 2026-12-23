@@ -2,8 +2,8 @@ name: release
 
 # A release: push a tag vX.Y.Z that matches pyproject's version. The wheel (with the built web app) and
 # the sdist are built once, installed and started on Linux, macOS and Windows, then attached to a GitHub
-# release. workflow_dispatch builds and checks a branch without publishing anything.
-# Publishing to PyPI comes with the extensions' pre-release builds (build plan, Phase 5).
+# release and uploaded to PyPI (after the owner approves the `pypi` environment's deployment).
+# workflow_dispatch builds and checks a branch without publishing anything. Setup: docs/guides/release.md.
 on:
   push:
     tags: ["v*"]
@@ -112,3 +112,22 @@ jobs:
         run: |
           pre=$([[ "$TAG" == v0.* ]] && echo --prerelease || true)
           gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes --title "$TAG" $pre
+
+  # PyPI, through a trusted publisher: PyPI trusts this workflow in the `pypi` environment, so no token is
+  # stored anywhere. The environment asks the owner to approve each upload. It uploads the files the jobs
+  # above checked and installed; nothing is checked out or built here.
+  pypi:
+    if: github.ref_type == 'tag'
+    needs: publish
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/project/codeithax/
+    permissions:
+      id-token: write # PyPI swaps the workflow's identity for a short-lived upload token
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
