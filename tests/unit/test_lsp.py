@@ -743,11 +743,14 @@ def test_the_pyright_job_needs_trust_and_a_server(tmp_path: Path, monkeypatch: p
 
 
 def test_the_projects_own_environment_is_looked_in(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("PATH", str(tmp_path))
+    """Its own pyright comes before a basedpyright on PATH, which would be the first choice of two in one place."""
+    monkeypatch.setenv("PATH", str(tmp_path / "path"))
     windows = sys.platform == "win32"
     bin_ = tmp_path / ".venv" / ("Scripts" if windows else "bin")
-    bin_.mkdir(parents=True)
-    exe = bin_ / ("pyright-langserver.exe" if windows else "pyright-langserver")
-    exe.write_text("")
-    exe.chmod(0o755)
+    for folder, name in ((tmp_path / "path", "basedpyright-langserver"), (bin_, "pyright-langserver")):
+        folder.mkdir(parents=True)
+        exe = folder / (f"{name}.exe" if windows else name)
+        exe.write_text("")
+        exe.chmod(0o755)
     assert Path(lsp.find_server(tmp_path, "py")[0]).parent == bin_
+    assert Path(lsp.find_server(tmp_path / "other", "py")[0]).parent == tmp_path / "path"

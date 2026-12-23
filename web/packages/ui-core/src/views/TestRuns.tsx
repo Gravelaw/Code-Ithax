@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { must, useApi } from "../api.tsx";
 import { When } from "./time.tsx";
+import { msText } from "./words.ts";
 
 /** How many runs the inspector shows (the server's default page). */
 export const RUNS_SHOWN = 50;
@@ -72,8 +73,7 @@ export function TestRuns({ ws, id }: { ws: string; id: string }) {
                     <strong>{WORDS[r.status] ?? r.status}</strong>{" "}
                     <span className="cx-faint">
                       <When iso={r.started_at} />
-                      {r.duration_ms != null &&
-                        ` · ${r.duration_ms < 1000 ? `${r.duration_ms} ms` : `${(r.duration_ms / 1000).toFixed(1)} s`}`}
+                      {r.duration_ms != null && ` · ${msText(r.duration_ms)}`}
                       {" · "}
                       {r.code_rev ? (
                         <>

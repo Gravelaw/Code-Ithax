@@ -45,6 +45,10 @@ class HistoryError(Exception):
     """The workspace's history cannot be read (no repository, or none this machine can read)."""
 
 
+class NoRepositoryError(HistoryError):
+    """The folder is not in a git repository: nothing is broken, there is only no history."""
+
+
 @dataclass(frozen=True, slots=True)
 class CommitInfo:
     rev: str
@@ -129,7 +133,7 @@ def open_source(root: Path) -> GitSource:
     try:
         path = pygit2.discover_repository(str(root))
         if path is None:
-            raise HistoryError(f"{root} is not inside a git repository")
+            raise NoRepositoryError(f"{root} is not inside a git repository")
         return _Pygit2(pygit2.Repository(path), root)
     except pygit2.GitError as e:  # libgit2 1.9 cannot open a SHA-256 repository, for one
         if shutil.which("git") is None:

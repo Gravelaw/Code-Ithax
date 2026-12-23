@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { getRouteApi, Link, useNavigate } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { must, useApi } from "../api.tsx";
+import { useLiveJob } from "../live.ts";
 import { useWorkspace } from "../workspace.ts";
 import { useAddress } from "./address.ts";
 import { CallCards } from "./explorer/CallCards.tsx";
@@ -27,6 +28,7 @@ import { SymbolCode } from "./explorer/SymbolCode.tsx";
 import { SymbolInspector } from "./explorer/SymbolInspector.tsx";
 import { SymbolSearch } from "./explorer/SymbolSearch.tsx";
 import { type Place, reveal, useFiles, useFilesSide, useFilesState, useFollow } from "./files/FilesPane.tsx";
+import { NoCode } from "./NoCode.tsx";
 import { pathOf } from "./notes/marks.tsx";
 import { Panes } from "./Panes.tsx";
 import { type ExplorerState, SavedViews, useOpenedView } from "./SavedViews.tsx";
@@ -91,10 +93,14 @@ export function ExplorerScreen() {
   const files = useFiles(workspace?.id);
   // The folder or file picked, in the address so that Back, a reload and a link show it (NAV-04): summed up in
   // the main pane while no symbol is open.
-  const place = useMemo(
-    () => (within && files.data ? { path: within, folder: !files.data.some((f) => f.path === within) } : undefined),
-    [within, files.data],
-  );
+  const place = useMemo(() => {
+    if (!within || !files.data) return undefined;
+    if (files.data.some((f) => f.path === within)) return { path: within, folder: false };
+    return files.data.some((f) => f.path.startsWith(`${within}/`)) ? { path: within, folder: true } : undefined;
+  }, [within, files.data]);
+  // A link, or Back, to a file or folder that was deleted, renamed or ignored since.
+  const reading = useLiveJob(workspace?.id ?? "", "index") !== undefined;
+  const gone = !symbol && within !== undefined && files.data !== undefined && place === undefined;
   // The one last picked, kept while other screens are shown: coming back to the bare screen opens it again.
   const last = useFilesState(workspace?.id ?? "").places["/explorer"];
   // One set of filters for the focus graph, the file tree and the inspector lists (Screens.md "Filter bar").
@@ -270,7 +276,14 @@ export function ExplorerScreen() {
                 Could not load the test states, so the Tests filter hides nothing. {status.error.message}
               </p>
             )}
-            {!symbol && !within && <WaysIn />}
+            {!symbol && !within && (files.data?.length === 0 ? <NoCode ws={ws} /> : <WaysIn />)}
+            {gone && reading && <p className="cx-empty">Reading the files of this folder.</p>}
+            {gone && !reading && (
+              <p className="cx-empty">
+                <span className="cx-mono">{within}</span> is not in the index. It may have been renamed, deleted or
+                ignored since. Pick another file or folder in Files.
+              </p>
+            )}
             {!symbol && place && files.data && (
               <PlaceSummary ws={ws} place={place} files={files.data} onPick={pick} onSelect={select} />
             )}

@@ -171,6 +171,15 @@ describe("Ask", () => {
     expect(await screen.findByRole("list", { name: "Words" })).toBeTruthy();
   });
 
+  it("suggests questions about the project's words, and shows names in backticks as code", async () => {
+    const { user, asked } = setup("/ask", { ...ANSWER, steps: [step(1, "post", { doc: "Sends a `Parcel`." })] });
+    await user.click(await screen.findByRole("button", { name: "How does this code use parcel?" }));
+    await waitFor(() => expect(asked).toEqual(["How does this code use parcel?"]));
+    expect((await screen.findByText("Parcel", { selector: ".cx-ask-doc code" })).parentElement?.textContent).toBe(
+      "Sends a Parcel.",
+    );
+  });
+
   it("says when nothing matches, and leads a question about the start to Flows", async () => {
     setup("/ask?q=where does it start", { ...ANSWER, steps: [], links: [], more: [], concepts: [] });
     expect(await screen.findByText(/Nothing in the code matches these words/)).toBeTruthy();

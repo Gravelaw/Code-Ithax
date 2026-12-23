@@ -17,6 +17,7 @@ run uv run ruff format --check src tests scripts jupyter/src
 run uv run mypy src jupyter/src
 run uv run python scripts/check_licenses.py
 run uv run python scripts/check_traceability.py
+run uv run python scripts/check_secrets.py
 if [[ "$lint_only" == false ]]; then
   run uv run pytest -q
 fi

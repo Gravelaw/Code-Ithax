@@ -11,6 +11,15 @@ build/
 .codeithax/
 node_modules/
 .DS_Store
+.env
+.env.*
+!.env.example
+.pypirc
+.netrc
+*.pem
+*.key
+*.p12
+*.pfx
 src/codeithax/webui/
 web/packages/*/src/generated/
 site/

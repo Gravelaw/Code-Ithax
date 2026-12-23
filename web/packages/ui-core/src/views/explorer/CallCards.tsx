@@ -85,7 +85,7 @@ export function unfollowedNote(count: number, direction: "in" | "out", name: str
   const calls = count === 1 ? "1 call" : `${num(count)} calls`;
   return direction === "in"
     ? `${calls} named ${name} could not be followed; some may call it.`
-    : `${calls} it makes could not be followed to their target.`;
+    : `${calls} it makes ${count === 1 ? "is" : "are"} not listed: the code alone does not say what ${count === 1 ? "it reaches" : "they reach"}. Often these are methods of lists, strings and other values.`;
 }
 
 function CardList({
@@ -130,7 +130,7 @@ function CardList({
           Show {num(edges.length - shown.length)} more
         </button>
       )}
-      {unfollowed && <p className="cx-warn-note">{unfollowed}</p>}
+      {unfollowed && <p className={direction === "in" ? "cx-warn-note" : "cx-faint"}>{unfollowed}</p>}
       <DisputedNote count={hidden} direction={direction} />
     </section>
   );

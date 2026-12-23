@@ -319,7 +319,7 @@ describe("notes", () => {
       within(choices)
         .getAllByRole("button")
         .map((b) => b.textContent),
-    ).toEqual(["fn Shape.perimeter app/a.py"]);
+    ).toEqual(["method Shape.perimeter app/a.py"]);
     await user.click(within(choices).getByRole("button"));
     await waitFor(() =>
       expect(seen.find((x) => x.method === "PATCH")?.body).toEqual({ symbol_id: "py:app/a.py:Shape.perimeter" }),

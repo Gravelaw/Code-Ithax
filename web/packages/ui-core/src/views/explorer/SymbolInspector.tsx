@@ -13,6 +13,7 @@ import { StyleLabel, StylePanel, useNodeStyles } from "../styles/NodeStyles.tsx"
 import { highlight, langOf } from "../syntax.ts";
 import { StatusDot, testName } from "../testRow.tsx";
 import { noTestsText, useTestsFound } from "../testsFound.ts";
+import { withCode } from "../withCode.tsx";
 import { num, plural } from "../words.ts";
 import { CallSuggestions } from "./CallSuggestions.tsx";
 import { CallTree } from "./CallTree.tsx";
@@ -261,20 +262,6 @@ const MORE_TABS: [string, string][] = [
 
 /** A summary longer than this may be cut by the header's three lines, so the Code tab shows the whole docstring. */
 export const SUMMARY_SHOWN = 160;
-
-/** Inline code in a docstring (reST ``x`` and `x`, Markdown `x`, with or without a role such as
- * :func:`x`) shown as code, so a reader sees the name and not the quoting marks. */
-export function withCode(text: string): ReactNode[] {
-  const out: ReactNode[] = [];
-  let at = 0;
-  for (const m of text.matchAll(/(?<!`)(?:(?::[\w.-]+)+:)?(``?)([^`\n]+?)\1(?!`)/g)) {
-    if (m.index > at) out.push(text.slice(at, m.index));
-    out.push(<code key={m.index}>{m[2]}</code>);
-    at = m.index + m[0].length;
-  }
-  if (at < text.length) out.push(text.slice(at));
-  return out;
-}
 
 /** A docstring's first paragraph, shown under the name, and the rest, shown above the code. */
 export function splitDocstring(doc: string | null | undefined): [string, string] {

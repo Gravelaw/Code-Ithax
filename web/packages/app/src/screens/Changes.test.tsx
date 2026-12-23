@@ -83,7 +83,7 @@ type Seen = { url: URL };
 function app(
   path: string,
   opts: {
-    changes?: Uncommitted | 500;
+    changes?: Uncommitted | 500 | "no git";
     diffs?: Record<string, SymbolDiff | 400>;
     graph?: (url: URL) => GraphChanges | 400;
     // Holds the symbol check of py:app/area.py:area until it settles.
@@ -105,6 +105,8 @@ function app(
     if (p === "/api/v1/ws") return json(200, workspaces);
     if (/^\/api\/v1\/ws\/w[12]\/history\/uncommitted$/.test(p)) {
       if (opts.changes === 500) return json(500, { status: 500, detail: "git busy" });
+      if (opts.changes === "no git")
+        return json(400, { status: 400, code: "not_git", detail: "/s is not inside a git repository" });
       const all = opts.changes ?? CHANGES;
       const prefix = url.searchParams.get("prefix") ?? "";
       const items = all.items.filter((x) => x.path.startsWith(prefix));
@@ -586,6 +588,24 @@ describe("changes", () => {
     const asked = seen.filter((x) => x.url.pathname === "/api/v1/ws/w2/history/uncommitted");
     expect(asked.map((x) => x.url.searchParams.get("prefix"))).toEqual([""]);
     expect(screen.queryByRole("button", { name: "All folders" })).toBeNull();
+  });
+
+  it("says that Impact takes all the changes, not only those of the folder shown", async () => {
+    const { history } = app("/changes?in=app");
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "What all your changes affect" }));
+    await waitFor(() => expect(history.location.pathname).toBe("/impact"));
+  });
+
+  it("says what a folder without git needs, as no failure, and offers no folder filter there", async () => {
+    app("/changes?in=app", { changes: "no git" });
+    const said = await screen.findByText(/^This folder is not in a git repository/);
+    expect(said.textContent).toContain("run git init in the folder and make a first commit");
+    expect(screen.queryByText(/Could not read the changes/)).toBeNull();
+    expect(screen.queryByText("app")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Compare edges" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "What they affect" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Refresh" })).toBeTruthy(); // reads again after git init
   });
 
   it("leads to what the changes affect, while there are any", async () => {

@@ -6,6 +6,7 @@ import { must, useApi } from "../../api.tsx";
 import { KindTag } from "../explorer/KindTag.tsx";
 import { SyntaxText } from "../Syntax.tsx";
 import { highlight, langOf } from "../syntax.ts";
+import { withCode } from "../withCode.tsx";
 import { num } from "../words.ts";
 
 type Answer = components["schemas"]["ExploreOut"];
@@ -180,7 +181,7 @@ export function ReadingPath({ ws, answer, onWord }: { ws: string; answer: Answer
                     </span>
                   </button>
                   <div className="cx-ask-body">
-                    {s.doc && <p className="cx-ask-doc">{s.doc}</p>}
+                    {s.doc && <p className="cx-ask-doc">{withCode(s.doc)}</p>}
                     <p className="cx-ask-links">
                       {JOINED.map(([words, kinds]) => (
                         <Joined
