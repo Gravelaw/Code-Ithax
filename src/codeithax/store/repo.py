@@ -2381,17 +2381,6 @@ class Store:
         )
         return {str(r[0]): str(r[1]) for r in rows}
 
-    def symbol_names_by_file(self) -> dict[str, list[str]]:
-        """Path -> the names of the symbols a file defines (not its module symbol), to name clusters."""
-        out: dict[str, list[str]] = {}
-        for path, name in self._read(
-            f"""SELECT p.s, n.s FROM idx.symbols sy JOIN idx.files f ON f.id=sy.file_id
-                JOIN idx.strs p ON p.id=f.path_sid JOIN idx.strs n ON n.id=sy.name_sid
-                WHERE sy.kind<>{int(SymbolKind.MODULE)}"""
-        ):
-            out.setdefault(str(path), []).append(str(name))
-        return out
-
     def concept_names(self) -> list[tuple[str, str, str, str, bool]]:
         """(ID, name, kind, path, whether it has a docstring) of the application's modules, types and
         functions: not tests, generated files or stubs, whose names say little of what the code is about."""

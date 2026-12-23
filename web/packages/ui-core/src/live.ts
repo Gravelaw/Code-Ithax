@@ -67,7 +67,9 @@ const VERB: Record<string, string> = {
 export function jobWords(job: Job): string {
   const verb = VERB[job.type] ?? (job.type ? `Running ${job.type}` : "Running a job");
   const pct = typeof job.progress === "number" ? ` ${Math.round(job.progress * 100)}%` : "";
-  return `${verb}${pct}${job.startedBy === "system" ? " because files changed" : ""}`;
+  // The watcher starts an index pass itself; every pass, the first one too, starts the check that follows it.
+  const why = job.type === "index" ? " because files changed" : " after indexing";
+  return `${verb}${pct}${job.startedBy === "system" ? why : ""}`;
 }
 
 // Job ids with events since each job-list request went out: those events are newer than its answer.

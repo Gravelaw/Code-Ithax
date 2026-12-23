@@ -54,6 +54,7 @@ class RunOptions:
     timeout_s: float = 300.0
     with_coverage: bool = False
     cancelled: Callable[[], bool] | None = None
+    on_test: Callable[[], None] | None = None  # called as each test of a batch coverage run finishes
 
 
 CoverageData = dict[str, list[int]]

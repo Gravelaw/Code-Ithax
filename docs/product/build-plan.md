@@ -507,12 +507,13 @@ graph lane (concepts, guided exploring), keep their own lists.
    and never to an unrelated constant called `GET` (IDX-05). Needs a spec line first.
 7. Staff (graph overlays, VIEW-07, and saved views, VIEW-09, are done):
    dependency rules that say which folders may use which, checked on each index pass (needs a spec line);
-   cluster names a person can recognise, and one-file clusters folded together (ADPT-01).
+   cluster names a person can recognise, and one-file clusters folded together (done, ADPT-01).
 8. Principal: a warning when shared notes are written to a folder git ignores (NOTE-04); a project trend
    filled in from history rather than from the first index onwards (STATS-08); decision records and other
    docs linked to the code they name (needs a spec line).
-9. Junior: progress while coverage of the whole suite is measured (it stayed at 0% for over six minutes),
-   and "first index" instead of "because files changed" (TEST-04, IDX-09).
+9. Junior: done: progress while coverage of the whole suite is measured (it stayed at 0% for over six
+   minutes; TEST-03), and the Jedi check that follows an index pass, the first one too, says "after indexing"
+   instead of "because files changed" (IDX-07).
 
 ## Repository layout
 

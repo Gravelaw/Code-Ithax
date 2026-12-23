@@ -3,7 +3,7 @@
 Louvain community detection (networkx, BSD) on the file graph of one sub-project, edges weighted by
 the symbol-level dependencies they stand for. The same input always gives the same clusters (a fixed
 seed and a sorted graph), a cluster keeps its id while most of its files stay together, and its name
-comes from its common folder and the words its symbols use most. Pure functions: the services layer
+is the folder most of its code is in and the file most of its links meet at. Pure functions: the services layer
 reads the index and stores the result.
 """
 
@@ -12,7 +12,7 @@ from __future__ import annotations
 import hashlib
 import re
 from collections import Counter
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 
 import networkx as nx
@@ -23,49 +23,11 @@ SEED = 7
 MIN_HUB_DEGREE = 50
 HUB_SHARE = 50  # ... or more than 1 file in 50 of the sub-project, whichever is more
 KEEP_ID = 0.5  # a new cluster takes an old id when they share at least half of their files (Jaccard)
-_WORD = re.compile(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+")  # letters only: numbers name nothing
-_COMMON = frozenset(
-    {
-        "the",
-        "and",
-        "for",
-        "get",
-        "set",
-        "init",
-        "new",
-        "main",
-        "run",
-        "test",
-        "tests",
-        "self",
-        "this",
-        "from",
-        "with",
-        "to",
-        "of",
-        "in",
-        "is",
-        "on",
-        "add",
-        "has",
-        "make",
-        "src",
-        "lib",
-        "app",
-        "index",
-        "module",
-        "value",
-        "values",
-        "data",
-        "item",
-        "items",
-        "type",
-        "types",
-        "util",
-        "utils",
-        "impl",
-    }
-)
+RULES = b"2"  # part of every digest: raise it when the same input should give other clusters or names
+# A folder of one of these names says where code is, not what it is: its parent names the cluster.
+_PLACES = frozenset({"src", "lib", "include", "packages", "test", "tests", "__tests__"})
+_ASIDE = re.compile(r"(^|/)(tests?|__tests__|fixtures)/|(^|/)test_[^/]*$|_test\.[^/.]*$|\.(test|spec)\.[^/]*$")
+_FRONTS = re.compile(r"^(__init__|__main__|index|mod)\.")  # files that stand for their folder
 
 
 @dataclass(frozen=True, slots=True)
@@ -80,23 +42,17 @@ class Cluster:
 def input_key(
     files: Iterable[str],
     links: Iterable[tuple[str, str, int]],
-    names: Mapping[str, Sequence[str]] | None = None,
     pinned: Iterable[Cluster] = (),
 ) -> str:
-    """A digest of one sub-project's clustering input: its files, weighted links, the symbol names of
-    its files (they name the clusters) and its pinned clusters. The clusters of a sub-project are
-    computed again only when this changes."""
-    h = hashlib.sha256()
+    """A digest of one sub-project's clustering input: its files, weighted links and its pinned
+    clusters. The clusters of a sub-project are computed again only when this changes."""
+    h = hashlib.sha256(RULES + b"\1")
     files = sorted(files)
     for f in files:
         h.update(f.encode() + b"\0")
     h.update(b"\1")
     for a, b, n in sorted(links):
         h.update(f"{a}\0{b}\0{n}\0".encode())
-    h.update(b"\1")
-    for f in files:
-        for word in sorted((names or {}).get(f, ())):
-            h.update(f"{f}\0{word}\0".encode())
     h.update(b"\1")
     for c in sorted(pinned, key=lambda c: c.id):
         h.update(("\0".join([c.id, *sorted(c.members)]) + "\1").encode())
@@ -114,22 +70,58 @@ def folder_of(paths: Sequence[str]) -> str:
     return "/".join(common) or "."
 
 
-def _words(name: str) -> set[str]:
-    return {w.lower() for w in _WORD.findall(name) if len(w) >= 3 and w.lower() not in _COMMON}
+def _home(members: Sequence[str]) -> str:
+    """The deepest folder that holds more than half of the members ('' for the root)."""
+    here: list[str] = []
+    while True:
+        inside = [m.split("/") for m in members]
+        inside = [p for p in inside if p[: len(here)] == here and len(p) > len(here) + 1]
+        counts = Counter(p[len(here)] for p in inside)
+        name, n = min(counts.items(), key=lambda kv: (-kv[1], kv[0]), default=("", 0))
+        if n * 2 <= len(members):
+            return "/".join(here)
+        here.append(name)
 
 
-def _name(folder: str, members: Sequence[str], names: Mapping[str, Sequence[str]]) -> str:
-    """Folder plus the word the most member files use in their symbol names (or file names)."""
-    counts: Counter[str] = Counter()
-    for path in members:
-        stem = path.rsplit("/", 1)[-1].split(".", 1)[0]
-        words = set().union(*(_words(n) for n in names.get(path, ())), _words(stem))
-        counts.update(words)
-    word = min(counts.items(), key=lambda kv: (-kv[1], kv[0]))[0] if counts else ""
-    base = folder.rsplit("/", 1)[-1] if folder != "." else ""
-    if base and word and word != base.lower():
-        return f"{base}: {word}"
-    return base or word or "root"
+def _name(members: Sequence[str], links: Sequence[tuple[str, str, int]]) -> str:
+    """The folder most of the members are in and the file the most links between them meet at: places a
+    reader knows from the file tree. Tests and samples count only when there is nothing else, and a file
+    that stands for its folder (``__init__.py``, ``index.ts``) only when it is alone."""
+    own = [m for m in members if not _ASIDE.search(m)] or list(members)
+    parts = [p for p in _home(own).split("/") if p]
+    while len(parts) > 1 and parts[-1] in _PLACES:
+        parts.pop()
+    inside, weight = set(members), Counter[str]()
+    for a, b, n in links:
+        if a != b and a in inside and b in inside:
+            weight[a] += n
+            weight[b] += n
+    named = [m for m in own if not _FRONTS.match(m.rsplit("/", 1)[-1])] or own
+    central = min(named, key=lambda m: (-weight[m], m)).rsplit("/", 1)[-1]
+    return f"{parts[-1]}: {central}" if parts else central
+
+
+def _join_loose(loose: Iterable[str], groups: list[set[str]]) -> None:
+    """Put each file with no links into the group that has the most files in its folder, else in the
+    nearest folder above it that has any; the ones with no such group are grouped by folder."""
+    counts: dict[str, Counter[int]] = {}
+    for i, group in enumerate(groups):
+        for path in group:
+            folder = path
+            while "/" in folder:
+                folder = folder.rsplit("/", 1)[0]
+                counts.setdefault(folder, Counter())[i] += 1
+    alone: dict[str, set[str]] = {}
+    for path in sorted(loose):
+        folder = path
+        while "/" in folder:
+            folder = folder.rsplit("/", 1)[0]
+            if folder in counts:
+                groups[min(counts[folder].items(), key=lambda kv: (-kv[1], kv[0]))[0]].add(path)
+                break
+        else:
+            alone.setdefault(path.rsplit("/", 1)[0] if "/" in path else ".", set()).add(path)
+    groups += [alone[k] for k in sorted(alone)]
 
 
 def _communities(files: Sequence[str], links: Sequence[tuple[str, str, int]]) -> list[set[str]]:
@@ -145,14 +137,16 @@ def _communities(files: Sequence[str], links: Sequence[tuple[str, str, int]]) ->
     hubs = sorted(n for _d, n in over[: max(1, len(files) // HUB_SHARE)])
     rest = graph.subgraph(n for n in graph if n not in set(hubs))
     found = [set(c) for c in nx.community.louvain_communities(rest, weight="weight", seed=SEED)]
-    # One-file communities (files with no links to other non-hub files) are grouped by folder instead.
-    groups = [c for c in found if len(c) > 1]
-    loose: dict[str, set[str]] = {}
-    for c in found:
-        if len(c) == 1:
-            (path,) = c
-            loose.setdefault(path.rsplit("/", 1)[0] if "/" in path else ".", set()).add(path)
-    groups += [loose[k] for k in sorted(loose)]
+    # In an order of their own, so that joining by count breaks ties the same way each time.
+    groups = sorted((c for c in found if len(c) > 1), key=min)
+    # One-file communities (files with no links to other non-hub files) say nothing on a map of groups:
+    # those linked only to hubs are grouped by folder, or go with their hub when alone in it.
+    loose = sorted(path for c in found if len(c) == 1 for path in c)
+    by_folder: dict[str, set[str]] = {}
+    for path in loose:
+        if graph[path]:
+            by_folder.setdefault(path.rpartition("/")[0], set()).add(path)
+    groups += [by_folder[k] for k in sorted(by_folder) if len(by_folder[k]) > 1]
     where = {path: i for i, c in enumerate(groups) for path in c}
     for hub in hubs:  # the cluster with the most weight to the hub, else a cluster of its own
         weight: Counter[int] = Counter()
@@ -166,6 +160,9 @@ def _communities(files: Sequence[str], links: Sequence[tuple[str, str, int]]) ->
             groups.append(set())
         groups[best].add(hub)
         where[hub] = best
+    for path in (next(iter(g)) for _k, g in sorted(by_folder.items()) if len(g) == 1):
+        groups[where[min(graph[path], key=lambda h: (-graph[path][h]["weight"], h))]].add(path)
+    _join_loose((path for path in loose if not graph[path]), groups)
     return [g for g in groups if g]
 
 
@@ -181,15 +178,14 @@ def cluster_files(
     subproject: str,
     files: Sequence[str],
     links: Sequence[tuple[str, str, int]],
-    names: Mapping[str, Sequence[str]],
     previous: Sequence[Cluster] = (),
     taken: Iterable[str] = (),
     pinned: Sequence[Cluster] = (),
 ) -> list[Cluster]:
-    """The clusters of one sub-project's files. ``links`` are (file, file, weight) within it, ``names``
-    the symbol names of each file, ``previous`` the clusters it had (whose ids are kept by overlap),
-    ``taken`` the ids other sub-projects use and ``pinned`` the clusters the user pinned: they keep
-    their id and those of their files that still exist, and the other files are clustered without them."""
+    """The clusters of one sub-project's files. ``links`` are (file, file, weight) within it,
+    ``previous`` the clusters it had (whose ids are kept by overlap), ``taken`` the ids other sub-projects
+    use and ``pinned`` the clusters the user pinned: they keep their id and those of their files that
+    still exist, and the other files are clustered without them."""
     present = set(files)
     fixed: list[tuple[str, list[str]]] = []
     held: set[str] = set()
@@ -228,7 +224,7 @@ def cluster_files(
         chosen.append((cid, members))
     for cid, members in sorted(chosen, key=lambda e: (-len(e[1]), e[1][0])):
         folder = folder_of(members)
-        name = _name(folder, members, names)
+        name = _name(members, links)
         seen_names[name] += 1
         if seen_names[name] > 1:
             name = f"{name} {seen_names[name]}"
