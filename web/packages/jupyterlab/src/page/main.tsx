@@ -2,6 +2,7 @@ import "@codeithax/ui-core/fonts.css";
 import "@codeithax/ui-core/tokens.css";
 import "@codeithax/ui-core/base.css";
 import "@codeithax/ui-core/panel/panel.css";
+import "@codeithax/ui-core/views/styles.ts";
 import { createApiClient } from "@codeithax/api-client";
 import { ApiContext } from "@codeithax/ui-core/api.tsx";
 import { onHostMessage } from "@codeithax/ui-core/panel/follow.ts";
