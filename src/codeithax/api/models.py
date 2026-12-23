@@ -872,6 +872,7 @@ class ConceptLinkOut(BaseModel):
 
 
 class ConceptDetailOut(ConceptOut):
+    key: str  # the same for every written form of the word: parcel, Parcels
     code: list[ConceptCodeOut]  # at most 20: its home, then types, then the most used
     related: list[ConceptLinkOut]  # at most 12, most links first
 

@@ -75,8 +75,7 @@ export function ConceptPanel(props: {
           This is not one of the project's words yet. Add it with a meaning, and with other words the code uses for it.
         </p>
       )}
-      {/* By the word shown: what is typed for one word is never saved for another. */}
-      <Decide key={c?.term ?? term} ws={ws} term={c?.term ?? term} concept={c} />
+      <Decide ws={ws} term={c?.term ?? term} concept={c} />
       {c && c.code.length > 0 && (
         <>
           <h3 className="cx-focus-title">Its code</h3>
@@ -121,8 +120,12 @@ function Decide({ ws, term, concept }: { ws: string; term: string; concept: Conc
   const api = useApi();
   const client = useQueryClient();
   const now = { meaning: concept?.meaning ?? "", aliases: (concept?.aliases ?? []).join(", ") };
-  // What is being typed. It stays when the code is indexed again and the word is read anew.
-  const [draft, setDraft] = useState<typeof now | null>(null);
+  // What is being typed, and the concept it is for (none yet for a word being added). It stays when the code
+  // is indexed again and the word is read anew, but is never saved for another word that stands for this one.
+  const [typed, setTyped] = useState<(typeof now & { key?: string }) | null>(null);
+  const mine = !concept || (typed?.key ? typed.key === concept.key : concept.status === "draft");
+  const draft = mine ? typed : null;
+  const setDraft = (d: typeof now | null) => setTyped(d && { ...d, key: concept?.key });
   const editing = draft !== null || concept === null;
   const { meaning, aliases } = draft ?? now;
   const path = { params: { path: { ws }, query: { term } } };

@@ -3330,6 +3330,8 @@ helper in `benchmarks/` with any other name. Ruled out: reading `asv.conf.json` 
      adds one the code does not have. Only these decisions are kept, in `concepts` (state.db version 20), by
      the stems of the word, so they outlast an index rebuild. Letters of other alphabets and the signs of C++
      and C# count. A field left out of a decision keeps what was written before.
+     An approved word stands for its other words: their code, home and links are shown as its own, and they
+     are no drafts of their own until a person decides on them too. A hidden word stands for none.
   4. `explore` uses approved concepts only. A question that has the word, or another word for it, also looks
      for the rest of its words at nine tenths of the weight, and the answer starts with what the word means.
   5. Agents read concepts (MCP `concepts`), drafts marked as drafts. No tool lets an agent approve one.

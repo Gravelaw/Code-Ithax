@@ -1104,6 +1104,9 @@
               }
             ]
           },
+          "key": {
+            "type": "string"
+          },
           "meaning": {
             "type": "string"
           },
@@ -1137,6 +1140,7 @@
           "home",
           "symbols",
           "files",
+          "key",
           "code",
           "related"
         ],

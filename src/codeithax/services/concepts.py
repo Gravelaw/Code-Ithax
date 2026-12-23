@@ -151,12 +151,44 @@ def _settle(store: Store) -> dict[str, dict[str, Any]]:
     return decided | {key: {**c, "key": key} for key, c in moved.items()}
 
 
-def _entries(store: Store, asked: str = "") -> tuple[dict[str, dict[str, Any]], dict[str, _Word]]:
-    """Every concept by key: the user's decisions over the drafts, best drafts first, and the word ``asked``
-    also when it is too rare for a draft. And the words behind."""
+def _stands_for(decided: dict[str, dict[str, Any]]) -> dict[str, str]:
+    """The keys of other words for an approved concept, each with that concept's key: it stands for them. A
+    word decided on by itself is its own."""
+    out: dict[str, str] = {}
+    for key, c in decided.items():
+        for other in map(term_key, c["aliases"] if c["status"] == "approved" else []):
+            if other not in decided:
+                out.setdefault(other, key)
+    return out
+
+
+def _joined(a: _Word, b: _Word) -> _Word:
+    """Two words for one thing as one word. ``a``'s own home stays, unless ``b``'s is more the thing itself."""
+    return _Word(
+        surface=a.surface + b.surface,
+        symbols=list(dict.fromkeys([*a.symbols, *b.symbols])),
+        files=a.files | b.files,
+        home=min(a.home, b.home, key=lambda h: h[0]),
+        named=a.named or b.named,
+    )
+
+
+@dataclass
+class _Glossary:
+    entries: dict[str, dict[str, Any]]  # every concept by key
+    found: dict[str, _Word]  # the words of the code, those of an approved concept's other words with its own
+    stands: dict[str, str]  # see ``_stands_for``
+
+
+def _entries(store: Store, asked: str = "") -> _Glossary:
+    """Every concept: the user's decisions over the drafts, best drafts first, and the word ``asked`` also
+    when it is too rare for a draft. A word an approved concept stands for is that concept, with its code."""
     found, decided = _collect(store), _decided(store)
-    drafts = _best(found, DRAFTS)
-    keys = list(dict.fromkeys([*drafts, *decided, *([asked] if asked in found else [])]))
+    drafts, stands = _best(found, DRAFTS), _stands_for(decided)
+    for other, key in stands.items():
+        if other in found:
+            found[key] = _joined(found.get(key, _Word()), found.pop(other))
+    keys = [k for k in dict.fromkeys([*drafts, *decided, asked]) if k in found or k in decided]
     homes = {s.id: s for s in store.symbols_by_id([found[k].home[3] for k in keys if k in found and found[k].home[3]])}
     out = {}
     for key in keys:
@@ -173,13 +205,7 @@ def _entries(store: Store, asked: str = "") -> tuple[dict[str, dict[str, Any]], 
             "symbols": len(w.symbols),
             "files": len(w.files),
         }
-    return out, found
-
-
-def _folded(entries: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
-    """Without the drafts that are another word for an approved concept: that concept stands for them."""
-    other = {term_key(a) for c in entries.values() if c["status"] == "approved" for a in c["aliases"]}
-    return {k: c for k, c in entries.items() if c["status"] != "draft" or k not in other}
+    return _Glossary(out, found, stands)
 
 
 def listing(ws: Workspace, query: str = "", status: str = "") -> dict[str, Any]:
@@ -187,7 +213,7 @@ def listing(ws: Workspace, query: str = "", status: str = "") -> dict[str, Any]:
     only when asked for."""
     if status and status not in (*STATUSES, "draft"):
         raise CodeIthaxError("bad_request", f"status must be one of {', '.join((*STATUSES, 'draft'))}")
-    items = list(_folded(_entries(ws.store)[0]).values())
+    items = list(_entries(ws.store).entries.values())
     counts = Counter(c["status"] for c in items)
     find = query.strip().lower()
     items = [
@@ -207,11 +233,11 @@ def get(ws: Workspace, term: str) -> dict[str, Any]:
 
 
 def _get(store: Store, key: str, term: str) -> dict[str, Any]:
-    entries, found = _entries(store, key)  # a word of the code too rare to be listed is a draft too
-    entries = _folded(entries)
-    if key not in entries:  # another word for one the user decided on is that one
-        same = [k for k, c in entries.items() if key and key in map(term_key, c["aliases"])]
-        key = min(same, key=lambda k: entries[k]["status"] != "approved", default=key)
+    words = _entries(store, key)  # a word of the code too rare to be listed is a draft too
+    entries, found = words.entries, words.found
+    key = words.stands.get(key, key)
+    if key not in entries:  # another word for a hidden one
+        key = next((k for k, c in entries.items() if key and key in map(term_key, c["aliases"])), key)
     if key not in entries:
         raise CodeIthaxError("not_found", f"no concept {term}")
     entry, w = entries[key], found.get(key, _Word())
@@ -224,11 +250,12 @@ def _get(store: Store, key: str, term: str) -> dict[str, Any]:
     for way, count in links.items():
         for _sid, e in store.edges_of(best[:CARRIERS], way, (EdgeKind.CALLS, EdgeKind.INHERITS), Confidence.MEDIUM):
             if e.other_id not in carriers:
-                for k in {k for k, _surface in _terms(e.other_name)} & others:
+                for k in {words.stands.get(k, k) for k, _surface in _terms(e.other_name)} & others:
                     count[k] += 1
     related = sorted({*links["out"], *links["in"]}, key=lambda k: (-links["out"][k] - links["in"][k], k))
     return {
         **entry,
+        "key": key,
         "code": [
             {"id": s.id, "name": s.name, "kind": s.kind, "path": s.path, "doc": first_sentence(s.docstring)}
             for s in (carriers[i] for i in best[:SYMBOLS])
@@ -237,6 +264,12 @@ def _get(store: Store, key: str, term: str) -> dict[str, Any]:
             {"term": entries[k]["term"], "uses": links["out"][k], "used_by": links["in"][k]} for k in related[:RELATED]
         ],
     }
+
+
+def _drafted(store: Store, key: str) -> str:
+    """The meaning the code gives a word, also one that another concept stands for until now."""
+    home = store.symbols_by_id([w.home[3]]) if (w := _collect(store).get(key)) and w.home[3] else []
+    return first_sentence(home[0].docstring, 300) if home else ""
 
 
 def _short(value: str, name: str, cap: int) -> str:
@@ -270,8 +303,7 @@ def put(
     if meaning is None and before:
         meaning = before["meaning"]
     elif meaning is None:
-        drafted = _entries(ws.store, key)[0].get(key)
-        meaning = drafted["drafted_meaning"] if drafted else ""
+        meaning = _drafted(ws.store, key)
     ws.store.save_concept(
         {
             "key": key,

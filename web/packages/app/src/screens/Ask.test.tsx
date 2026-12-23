@@ -103,6 +103,7 @@ function setup(path: string, answer: object = ANSWER, open = true) {
       if (w)
         body = {
           ...w,
+          key: w.term.replace(/s$/, ""),
           code: [{ id: "py:shop.py:Parcel", name: "Parcel", kind: "class", path: "shop.py", doc: "A box." }],
           related: [{ term: "carrier", uses: 2, used_by: 0 }],
         };
@@ -226,9 +227,14 @@ describe("Ask", () => {
     expect(await within(panel).findByText("A box. Always one.", { selector: "p" })).toBeTruthy();
     await waitFor(() => expect(within(panel).queryByLabelText("Meaning")).toBeNull());
     expect(sent.at(-1)?.[2]).toEqual({ status: "approved", meaning: "A box. Always one.", aliases: [] });
-    // The word turns out to be another one's: what was typed for it is not that one's meaning.
+    // The code writes the word another way now: it is the same word.
     await user.click(within(panel).getByRole("button", { name: "Edit" }));
-    await user.type(within(panel).getByLabelText("Meaning"), " Typed.");
+    await user.type(within(panel).getByLabelText("Meaning"), " Kept.");
+    words.set("parcel", word({ term: "parcels", meaning: "A box." }));
+    await client.invalidateQueries({ queryKey: ["concept"] });
+    await within(panel).findByRole("heading", { name: "parcels" });
+    expect((within(panel).getByLabelText("Meaning") as HTMLTextAreaElement).value).toBe("A box. Always one. Kept.");
+    // The word turns out to be another one's: what was typed for it is not that one's meaning.
     words.set("parcel", word({ term: "crate", status: "approved", meaning: "A wooden box." }));
     await client.invalidateQueries({ queryKey: ["concept"] });
     await within(panel).findByRole("heading", { name: "crate" });
