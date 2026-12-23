@@ -55,6 +55,19 @@ describe("focus graph layout", () => {
     expect(width).toBeGreaterThan(0);
   });
 
+  it("boxes the members of a class, not what stands in the file itself", () => {
+    const { classes, placed } = layout(
+      "f",
+      [
+        { ...n("f", "b.py", 0), parent: "py:b.py:<module>" },
+        { ...n("m", "b.py", 1), parent: "py:b.py:Cart" },
+      ],
+      [e("m", "f")],
+    );
+    expect(classes.map((c) => [c.label, c.nodes])).toEqual([["Cart", ["m"]]]);
+    expect(placed.map((p) => p.id).sort()).toEqual(["f", "m"]);
+  });
+
   it("shortens a long file path from the front so its name stays visible", () => {
     expect(fitPath("codeithax/services/workspaces.py")).toBe("…hax/services/workspaces.py");
     expect(fitPath("a/b.py")).toBe("a/b.py");

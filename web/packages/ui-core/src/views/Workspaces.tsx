@@ -294,7 +294,7 @@ function WorkspaceDetails({
           )}
         </>
       )}
-      <div className="cx-actions">
+      <div className="cx-actions-stack">
         <Button
           className="cx-button"
           isDisabled={isOpen}
@@ -324,7 +324,7 @@ function WorkspaceDetails({
             <input type="checkbox" checked={purge} onChange={(e) => setPurge(e.target.checked)} />
             Also delete its notes, test runs and settings
           </label>
-          <div className="cx-actions">
+          <div className="cx-actions-stack">
             <Button className="cx-button" isDisabled={remove.isPending} onPress={() => remove.mutate()}>
               {purge ? "Remove and delete everything" : "Remove"}
             </Button>

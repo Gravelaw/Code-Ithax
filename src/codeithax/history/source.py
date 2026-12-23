@@ -10,6 +10,7 @@ and only listing and object commands, which run no hooks, filters, text conversi
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import os
 import re
@@ -433,28 +434,42 @@ class _GitProgram:
 
     def _read_blob(self, oid: str) -> bytes | None:
         with self._lock:
-            proc = self._batch
-            if proc is None or proc.poll() is not None:
-                proc = self._batch = subprocess.Popen(
-                    self._cmd(["cat-file", "--batch"]),
-                    cwd=self.root,
-                    env=self._env(),
-                    stdin=subprocess.PIPE,
-                    stdout=subprocess.PIPE,
-                    stderr=subprocess.DEVNULL,
-                )
-            assert proc.stdin is not None and proc.stdout is not None
-            proc.stdin.write(oid.encode() + b"\n")
-            proc.stdin.flush()
-            header = proc.stdout.readline().split()
-            if len(header) != 3 or header[1] != b"blob":
-                return None  # "<oid> missing"
-            return _read(proc.stdout, int(header[2]) + 1)[:-1]  # the content and its newline
+            for _ in range(2):  # git may have ended since the last read: once more, with a new one
+                try:
+                    return self._ask_batch(oid)
+                except OSError:  # a broken pipe (EINVAL on Windows)
+                    self.close()
+            return None
+
+    def _ask_batch(self, oid: str) -> bytes | None:
+        """One object from the running ``git cat-file --batch``. Hold the lock."""
+        proc = self._batch
+        if proc is None or proc.poll() is not None:
+            proc = self._batch = subprocess.Popen(
+                self._cmd(["cat-file", "--batch"]),
+                cwd=self.root,
+                env=self._env(),
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+            )
+        assert proc.stdin is not None and proc.stdout is not None
+        proc.stdin.write(oid.encode() + b"\n")
+        proc.stdin.flush()
+        line = proc.stdout.readline()
+        if not line:  # git stops at an object it may not fetch (a partial clone): the next read starts another
+            self.close()
+            return None
+        header = line.split()
+        if len(header) != 3 or header[1] != b"blob":
+            return None  # "<oid> missing"
+        return _read(proc.stdout, int(header[2]) + 1)[:-1]  # the content and its newline
 
     def close(self) -> None:
         if self._batch is not None:
             if self._batch.stdin is not None:
-                self._batch.stdin.close()
+                with contextlib.suppress(OSError):  # git has ended, with a request still unsent
+                    self._batch.stdin.close()
             try:
                 self._batch.wait(timeout=10)
             except subprocess.TimeoutExpired:

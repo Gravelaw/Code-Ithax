@@ -42,6 +42,12 @@
   white-space: nowrap;
   cursor: pointer;
 }
+.cx-fnode-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .cx-fnode:hover {
   background: var(--hover);
 }

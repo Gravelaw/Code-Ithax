@@ -344,7 +344,7 @@ describe("Settings screen", () => {
     await user.click(screen.getAllByRole("button", { name: "Save" })[1] as HTMLElement);
     expect(await screen.findByText("Saved.")).toBeTruthy();
     expect(seen.filter((s) => s.method === "PUT").at(-1)?.body).toEqual({ test_run_timeout_s: 100 });
-    expect(screen.getByText(/The default: CMake configures/)).toBeTruthy();
+    expect(screen.getByText(/^The default: C\+\+ code is built with CMake/).className).toBe(""); // words, not code
     expect(screen.getByText("codeithax build set -- CMD")).toBeTruthy();
     expect(screen.getByText("code --goto {path}:{line}")).toBeTruthy();
   });

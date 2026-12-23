@@ -70,6 +70,9 @@ const WHEEL_STEP = 50;
 
 const route = getRouteApi("/overview");
 
+/** The folder box of the files right in the project's folder, which the server calls ".". */
+const ROOT = "project root";
+
 /** A node's name under the current folder, so two "adapters" folders stay tell-apart. */
 function relative(id: string, prefix: string) {
   return prefix && id.startsWith(`${prefix}/`) ? id.slice(prefix.length + 1) : id;
@@ -315,7 +318,7 @@ export function OverviewScreen() {
   const named = (graph.data?.nodes ?? []).filter((n) => n.name);
   const uses = new Map<string, number>();
   for (const n of named) uses.set(n.name as string, (uses.get(n.name as string) ?? 0) + 1);
-  const where = (n: (typeof named)[number]) => n.folder || "project root";
+  const where = (n: (typeof named)[number]) => n.folder || ROOT;
   const pairs = new Map<string, number>();
   for (const n of named) pairs.set(`${n.name}\n${where(n)}`, (pairs.get(`${n.name}\n${where(n)}`) ?? 0) + 1);
   // Clusters that share their folder too are numbered, in the server's order (largest first).
@@ -331,7 +334,9 @@ export function OverviewScreen() {
     }),
   );
   const folderOf = new Map((graph.data?.nodes ?? []).map((n) => [n.id, n.folder ?? ""]));
-  const label = (id: string) => names.get(id) ?? relative(id, prefix);
+  // In full, for lists that stand apart from the folder shown.
+  const full = (id: string) => names.get(id) ?? (id === "." ? ROOT : id);
+  const label = (id: string) => names.get(id) ?? (id === "." ? ROOT : relative(id, prefix));
   const at = useMemo(() => new Map((drawn?.placed ?? []).map((p) => [p.id, p])), [drawn]);
   const focus = hovered !== undefined && at.has(hovered) ? hovered : selected;
   const touches = (l: { src: string; dst: string }) => focus !== undefined && (l.src === focus || l.dst === focus);
@@ -701,7 +706,7 @@ export function OverviewScreen() {
           </span>
         </div>
       )}
-      {/* One line, and the same one, whether or not a box is pointed at: a line that came and went moved the
+      {/* The same two lines, whether or not a box is pointed at: a line that came and went moved the
           drawing under the pointer, which then pointed at another box (the owner's beta run). */}
       {graph.isError || drawn?.placed.length === 0 ? null : drawn && drawn.links.length > BUSY && !asTable ? (
         <p className="cx-faint cx-one-line">
@@ -739,11 +744,11 @@ export function OverviewScreen() {
               key={h}
               type="button"
               className="cx-hidden-chip"
-              aria-label={`Show ${names.get(h) ?? h} again`}
+              aria-label={`Show ${full(h)} again`}
               title="Show it again"
               onClick={() => showAgain(h)}
             >
-              <bdi>{names.get(h) ?? h}</bdi> ×
+              <bdi>{full(h)}</bdi> ×
             </button>
           ))}
           <button type="button" className="cx-link" onClick={showEvery}>
@@ -869,9 +874,7 @@ export function OverviewScreen() {
       {drawn && drawn.placed.length > 0 && drawn.links.length === 0 && asTable && (
         <p className="cx-empty">No dependencies between these {noun}.</p>
       )}
-      {drawn && drawn.links.length > 0 && asTable && (
-        <DependencyTable links={drawn.links} name={(id) => names.get(id) ?? id} />
-      )}
+      {drawn && drawn.links.length > 0 && asTable && <DependencyTable links={drawn.links} name={full} />}
     </Panes>
   );
 }

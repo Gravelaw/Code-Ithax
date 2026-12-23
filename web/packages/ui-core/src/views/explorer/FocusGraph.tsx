@@ -383,9 +383,9 @@ export function FocusGraph({
                     style={accent(styles.get(n.id))}
                     onClick={() => n.id !== f?.root && onSelect(n.id)}
                   >
-                    <span className="cx-kind-tag">{n.kind}</span> <span className="cx-mono">{n.name}</span>{" "}
-                    <StyleLabel style={styles.get(n.id)} /> <NoteMark mark={marks.symbols.get(n.id)} />{" "}
-                    <BookmarkMark mark={bookmarks.get(n.id)} />
+                    <span className="cx-kind-tag">{n.kind}</span>{" "}
+                    <span className="cx-mono cx-fnode-name">{n.name}</span> <StyleLabel style={styles.get(n.id)} />{" "}
+                    <NoteMark mark={marks.symbols.get(n.id)} /> <BookmarkMark mark={bookmarks.get(n.id)} />
                   </button>
                 </foreignObject>
               ))}

@@ -212,7 +212,8 @@ export function ErrorPath(props: { ws: string; id: string; suspects: number; onO
                       onClick={() => onOpen(n.id)}
                     >
                       {n.role === "path" && <span className="cx-kind-tag">{stepOf.get(n.id)}</span>}{" "}
-                      <span className="cx-kind-tag">{n.kind}</span> <span className="cx-mono">{n.name}</span>{" "}
+                      <span className="cx-kind-tag">{n.kind}</span>{" "}
+                      <span className="cx-mono cx-fnode-name">{n.name}</span>{" "}
                       {r && <span className="cx-tag">{`suspect ${r}`}</span>}
                     </button>
                   </foreignObject>

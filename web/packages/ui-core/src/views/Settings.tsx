@@ -23,7 +23,7 @@ export const skipLines = (text: string): string[] =>
 
 /** The build command in words: the CMake default, no build, or the command. */
 export function buildWords(cmd: string[] | null): string {
-  if (cmd === null) return "The default: CMake configures and builds the project before C++ tests.";
+  if (cmd === null) return "The default: C++ code is built with CMake. Projects in other languages need no build.";
   if (cmd.length === 0) return "No build: tests run on what is already built.";
   return showCommand(cmd);
 }
@@ -77,7 +77,7 @@ function WorkspaceSettingsForm({ ws }: { ws: string }) {
           Builds
         </h2>
         <p className="cx-faint">The command that builds the code before C++ tests and precise mode.</p>
-        <p className="cx-mono">{buildWords(s.build_command ?? null)}</p>
+        <p className={s.build_command?.length ? "cx-mono" : undefined}>{buildWords(s.build_command ?? null)}</p>
         <p className="cx-faint">
           A command runs code, so it is set in a terminal, not here: <code>{s.build_command_cli}</code>
         </p>

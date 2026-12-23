@@ -118,7 +118,7 @@ describe("Overlays on the Overview (VIEW-07)", () => {
     // The count in words, and a stripe that widens with the share: 2 of 3, 1 of 6, none.
     expect((await box(/^app 2 of 3 in a cycle/)).className).toContain("cx-mod-mark-2");
     expect((await box(/^lib 1 of 6 in a cycle/)).className).toContain("cx-mod-mark-1");
-    expect((await box(/^\. 0 of 2 in a cycle/)).className).toBe("cx-mod");
+    expect((await box(/^project root 0 of 2 in a cycle/)).className).toBe("cx-mod");
     expect(screen.getByText(/^3 of 11 files here are in an import cycle/)).toBeTruthy();
     const lines = document.querySelectorAll(".cx-mod-edge-cycle title");
     expect([...lines].map((t) => t.textContent)).toEqual(["app uses lib: 2 (imports), part of an import cycle"]);
@@ -145,14 +145,14 @@ describe("Overlays on the Overview (VIEW-07)", () => {
       [...document.querySelectorAll(".cx-mod-edge")].find((l) =>
         title.test(l.querySelector("title")?.textContent ?? ""),
       );
-    await user.click(await box(/^\. 0 of 2/));
+    await user.click(await box(/^project root 0 of 2/));
     expect(line(/^app uses lib/)?.classList.contains("cx-mod-edge-faint")).toBe(false);
     expect(line(/^app uses lib/)?.classList.contains("cx-mod-edge-sel")).toBe(false);
     await user.click(await box(/^lib 1 of 6/));
     // The picked box's own cycle lines take both classes, so they get the accent colour and stay dashed.
     expect(line(/^app uses lib/)?.classList.contains("cx-mod-edge-cycle")).toBe(true);
     expect(line(/^app uses lib/)?.classList.contains("cx-mod-edge-sel")).toBe(true);
-    expect(line(/^\. uses app/)?.classList.contains("cx-mod-edge-faint")).toBe(true);
+    expect(line(/^project root uses app/)?.classList.contains("cx-mod-edge-faint")).toBe(true);
     // The server's answer for app still holds the cycle inside lib, which no box here is part of.
     await user.dblClick(await box(/^app 2 of 3/));
     await box(/^a\.py in an import cycle/);
@@ -190,7 +190,7 @@ describe("Overlays on the Overview (VIEW-07)", () => {
     const { asked, history } = setup();
     await pick(user, "Unused code");
     expect((await box(/^lib 5 of 6 unused/)).className).toContain("cx-mod-mark-3");
-    expect(await box(/^\. no functions/)).toBeTruthy();
+    expect(await box(/^project root no functions/)).toBeTruthy();
     const panel = screen.getByRole("region", { name: "Unused code" });
     expect(within(panel).getByText(/^Double-click a folder/)).toBeTruthy();
     await user.dblClick(await box(/^app 1 of 9 unused/));

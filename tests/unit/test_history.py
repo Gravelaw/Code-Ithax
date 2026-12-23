@@ -686,6 +686,32 @@ def test_a_promisor_remote_in_an_included_config_is_seen(tmp_path: Path, monkeyp
 
 
 @pytest.mark.skipif(shutil.which("git") is None, reason="needs the git program")
+def test_reading_goes_on_after_the_git_program_ended(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """git stops at an object it may not fetch; a read just after may still take it for running."""
+    r = Repo(tmp_path / "repo")
+    r.commit("first", {"calc.py": ADD})
+    git = source._GitProgram(tmp_path / "repo", "forced")
+    try:
+        oid = (git.tree("HEAD") or {})["calc.py"]
+        assert git.blob(oid) == ADD.encode()
+        ended = git._batch
+        assert ended is not None
+        ended.kill()
+        ended.wait()
+        monkeypatch.setattr(ended, "poll", lambda: None)
+        assert git.blob(oid) == ADD.encode()
+        assert git._batch is not ended
+        # Ended without an answer: the object is not there, and the next read has a program of its own.
+        monkeypatch.setattr(git, "_cmd", lambda args: ["git", "--version-of-nothing"])
+        git.close()
+        assert git.blob(oid) is None
+        monkeypatch.undo()
+        assert git.blob(oid) == ADD.encode()
+    finally:
+        git.close()
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="needs the git program")
 @pytest.mark.parametrize("layer", ["config", "environment"])
 def test_reading_a_partial_clone_never_reaches_its_remote(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, layer: str

@@ -127,9 +127,9 @@ export function GraphChanges({ ws, prefix }: { ws: string; prefix: string }) {
   const where = prefix ? ` under ${prefix}` : "";
   const between = asked ? `${asked.from} and ${asked.to || "the working folder"}` : "";
   return (
-    <section aria-labelledby="cx-graph-changes-title">
+    <section className="cx-graph-changes" aria-labelledby="cx-graph-changes-title">
       <h2 id="cx-graph-changes-title" className="cx-rel-head">
-        Edges changed
+        Connections changed
       </h2>
       <form
         className="cx-note-fields"
@@ -156,21 +156,22 @@ export function GraphChanges({ ws, prefix }: { ws: string; prefix: string }) {
           />
         </label>
         <Button type="submit" className="cx-button" isDisabled={!ws || !draft.from.trim() || graph.isFetching}>
-          Compare edges
+          Compare connections
         </Button>
       </form>
       {!asked && (
         <p className="cx-faint">
-          Calls, imports, reads, writes and bases that changed between two versions, in the files that differ.
+          Which functions, classes and files started or stopped calling, importing or using each other between two
+          versions.
         </p>
       )}
       {asked && graph.isFetching && !g && <p className="cx-empty">Comparing the files that changed.</p>}
-      {graph.isError && <p className="cx-empty">Could not compare the edges. {graph.error.message}</p>}
+      {graph.isError && <p className="cx-empty">Could not compare the connections. {graph.error.message}</p>}
       {g && (
         <>
           <p className="cx-faint">
             {g.total === 0
-              ? `No edge added or removed between ${between}${where} (${plural(g.files, "file")} compared).`
+              ? `No connection added or removed between ${between}${where} (${plural(g.files, "file")} compared).`
               : `${num(g.added.length)} added and ${num(g.removed.length)} removed between ${between}${where}, in ${plural(g.files, "file")} compared.`}
             {g.truncated && " Not all are shown: choose a folder to see the rest."}
           </p>

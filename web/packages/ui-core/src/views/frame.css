@@ -137,7 +137,8 @@ abbr.cx-kind-tag {
 .cx-note-mark-review {
   color: var(--warn);
 }
-.cx-mono {
+.cx-mono,
+.cx-input.cx-mono {
   font-family: var(--font-mono);
   font-variant-ligatures: none;
 }
@@ -190,6 +191,13 @@ abbr.cx-kind-tag {
   background: var(--action);
   color: var(--on-action);
 }
+/* Off, it has no fill: a dark button reads as one to press. */
+.cx-button.cx-primary[data-disabled],
+.cx-button.cx-primary:disabled {
+  border-color: var(--line-control);
+  background: var(--surface);
+  color: var(--text);
+}
 .cx-button.cx-primary[data-hovered] {
   background: var(--action);
   opacity: 0.88;
@@ -207,6 +215,10 @@ abbr.cx-kind-tag {
 .cx-button[data-focus-visible] {
   outline: var(--focus-ring-width) solid var(--focus-ring);
   outline-offset: var(--focus-ring-offset);
+}
+/* Beside controls, the hint's text is in line with theirs. */
+.cx-folder-hint {
+  align-self: center;
 }
 .cx-segmented {
   display: inline-flex;

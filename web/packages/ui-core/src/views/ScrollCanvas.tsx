@@ -1,11 +1,14 @@
 import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
 
+/** The empty edge every drawing keeps around itself: with only that out of sight, nothing is. */
+const MARGIN = 24;
+
 /** Which sides of a scrolling box hold more than it shows, from its sizes and scroll position. */
 export function hiddenSides(el: { scrollLeft: number; clientWidth: number; scrollWidth: number }): {
   left: boolean;
   right: boolean;
 } {
-  return { left: el.scrollLeft > 1, right: el.scrollLeft + el.clientWidth < el.scrollWidth - 1 };
+  return { left: el.scrollLeft > 1, right: el.scrollLeft + el.clientWidth < el.scrollWidth - MARGIN };
 }
 
 /** What to say above a drawing wider than its pane, or nothing when it fits. */

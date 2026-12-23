@@ -148,12 +148,14 @@ export function notInstalledText(items: NotInstalled[]): string | undefined {
 /** Why a test file could not be read, in one line: pytest's own reason rather than its first line, which only
  * says that importing the file failed. The last block of its `E` lines is the error that stopped it (one before
  * it was handled); that error's name opens a line, `E   some.Name: message`, where a longer message goes on
- * further in. A syntax error shows the source first, so there the last such line is it. */
+ * further in. A syntax error shows the source first, so there the last such line is it. A bare `assert` has no name:
+ * its first line is `E   assert 1 == 2`. */
 export function brokenCause(text: string): string {
   const blocks = text.match(/(?:^E\b.*(?:\n|$))+/gm) ?? [];
   const named = [...(blocks.at(-1) ?? "").matchAll(/^E {3}([A-Za-z_][\w.]*(?::.*)?)$/gm)].map((m) => m[1] ?? "");
   const syntax = named.findLast((l) => /^(SyntaxError|IndentationError|TabError)\b/.test(l));
-  return (syntax ?? named[0] ?? text.split("\n")[0] ?? "").trim();
+  const bare = blocks.at(-1)?.match(/^E +(.*)$/m)?.[1];
+  return (syntax ?? named[0] ?? bare ?? text.split("\n")[0] ?? "").trim();
 }
 
 /** What an empty list says: not looked yet, looked and found none, or that some could not be looked for, which
@@ -218,12 +220,17 @@ function TestActions({ ws, tests, discover }: { ws: string; tests: TestRow[]; di
   const left = notInstalledText((discover.job?.result?.not_installed as NotInstalled[] | undefined) ?? []);
   return (
     <div className="cx-tests-actions">
-      <Button className="cx-button" onPress={discover.run} isDisabled={busy}>
+      {/* The one primary button is the next step: Find tests while there are none, Run failed tests while any
+          failed, else Run all tests. */}
+      <Button
+        className={tests.length === 0 ? "cx-button cx-primary" : "cx-button"}
+        onPress={discover.run}
+        isDisabled={busy}
+      >
         Find tests
       </Button>
-      {/* The one primary button: Run failed tests while any failed, else Run all tests. */}
       <Button
-        className={failed.length === 0 ? "cx-button cx-primary" : "cx-button"}
+        className={tests.length > 0 && failed.length === 0 ? "cx-button cx-primary" : "cx-button"}
         onPress={runAll.run}
         isDisabled={busy || tests.length === 0}
       >
@@ -561,19 +568,21 @@ export function TestsScreen() {
       }
     >
       {ws && <TestActions ws={ws} tests={rows} discover={discover} />}
-      <Segmented<View>
-        label="View"
-        value={view}
-        options={[
-          ["list", "List"],
-          ["map", "Map"],
-          ["gaps", "Coverage gaps"],
-          ["unreached", "Unreached lines"],
-        ]}
-        onChange={(to) => void set({ view: to === "list" ? undefined : to })}
-      />
-      {/* The other views narrow to the folder even while no tests are found. */}
-      {(rows.length > 0 || !listed) && <FolderChip value={prefix} onClear={() => void set({ in: undefined })} />}
+      <div className="cx-note-fields">
+        <Segmented<View>
+          label="View"
+          value={view}
+          options={[
+            ["list", "List"],
+            ["map", "Map"],
+            ["gaps", "Coverage gaps"],
+            ["unreached", "Unreached lines"],
+          ]}
+          onChange={(to) => void set({ view: to === "list" ? undefined : to })}
+        />
+        {/* The other views narrow to the folder even while no tests are found. */}
+        {(rows.length > 0 || !listed) && <FolderChip value={prefix} onClear={() => void set({ in: undefined })} />}
+      </div>
       {listed && rows.length > 0 && (
         <div className="cx-tests-filters">
           <SearchField aria-label="Filter tests by name" className="cx-field cx-tests-filter" {...filter}>
