@@ -241,8 +241,15 @@ def test_failing_tests_errors_are_captured_with_their_calls(project: Path, servi
     services.jobs.wait(again, timeout=60)
     assert services.job_status(wid, again)["result"]["errors"] == 1
     boom = services.get_error(wid, boom["id"])
-    assert (boom["count"], boom["run_id"]) == (2, again)
+    assert (boom["count"], boom["run_id"], boom["test_status"]) == (2, again, "failed")
     assert services.list_errors(wid)["total"] == 2
+    # one test's errors; once the test passes again, its error says so and the other test's does not
+    only = services.list_errors(wid, test_id=boom["test_id"])
+    assert (only["total"], [e["id"] for e in only["items"]]) == (1, [boom["id"]])
+    (project / "test_err.py").write_text("def test_boom():\n    assert True\n")
+    services.jobs.wait(services.start_test_run(wid, [boom["test_id"]])["job_id"], timeout=60)
+    status = {e["test_id"]: e["test_status"] for e in services.list_errors(wid)["items"]}
+    assert status == {"pytest:test_calc.py::test_fail": "failed", "pytest:test_err.py::test_boom": "passed"}
 
 
 def test_made_up_results_and_unreadable_stacks_store_no_error(

@@ -771,7 +771,8 @@ def build_mcp(backend: Backend, tools: Literal["all", "core"] = "all") -> MCPSer
         )  # fmt: skip
 
     @tool(
-        description="What a change affects. Give symbol_id, or diff (a unified diff of the working tree, e.g. "
+        description="What a change affects. Give one of symbol_id, uncommitted=true (the working folder's "
+        "changes since the last commit: no diff to send) or diff (a unified diff of the working tree, e.g. "
         "`git diff --relative` run in the workspace folder; its new-side lines are read against the index). "
         "Returns changed symbols, their callers and the code that reads them within depth steps (affected, each "
         "with the changed symbol it reaches as via), the entry points "
@@ -792,10 +793,11 @@ def build_mcp(backend: Backend, tools: Literal["all", "core"] = "all") -> MCPSer
         min_confidence: str = "medium",
         limit: int = 500,
         include_disputed: bool = False,
+        uncommitted: bool = False,
     ) -> Any:
         return await backend.call(
             "impact", workspace=workspace, symbol_id=symbol_id, diff=diff, depth=depth,
-            min_confidence=min_confidence, limit=limit, include_disputed=include_disputed,
+            min_confidence=min_confidence, limit=limit, include_disputed=include_disputed, uncommitted=uncommitted,
         )  # fmt: skip
 
     @tool(
@@ -1171,11 +1173,15 @@ def _prompts(mcp: MCPServer, backend: Backend, offered: Callable[..., list[str]]
     @mcp.prompt(description="Review the working folder's uncommitted changes, symbol by symbol, with their impact.")
     async def review_change(workspace: str, path_prefix: str = "") -> str:
         changes = await call("uncommitted_changes", workspace=workspace, path_prefix=path_prefix)
+        # One call for the whole change; a folder's part of it is weighed symbol by symbol.
+        weigh = "For each changed symbol, call impact (with its symbol_id)" if path_prefix else (
+            "Call impact (with uncommitted=true)"
+        )  # fmt: skip
         return "\n\n".join([
             "Review these uncommitted changes as a careful reviewer: correctness bugs first, then missing "
-            "tests and risky callers. For each changed symbol, call impact (with its symbol_id) to see what "
-            f"depends on it{', diff_symbol for its text before and after,' * bool(offered('diff_symbol'))} and "
-            f"get_tests_for for the tests to run. Use workspace `{workspace}`. Report findings with file and line.",
+            f"tests and risky callers. {weigh} to see what depends on it and which tests to run"
+            f"{', and diff_symbol for a symbol before and after' * bool(offered('diff_symbol'))}. "
+            f"Use workspace `{workspace}`. Report findings with file and line.",
             _context("Changed symbols, from the Code-Ithax index", changes),
         ])  # fmt: skip
 

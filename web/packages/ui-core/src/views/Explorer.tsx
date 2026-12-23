@@ -1,8 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
 import { getRouteApi, Link, useNavigate } from "@tanstack/react-router";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { must, useApi } from "../api.tsx";
 import { useWorkspace } from "../workspace.ts";
+import { useAddress } from "./address.ts";
 import { CallCards } from "./explorer/CallCards.tsx";
 import { CodeSnippets } from "./explorer/CodeSnippets.tsx";
 import { ShowDisputed } from "./explorer/disputed.tsx";
@@ -83,13 +84,19 @@ const filtersOf = (s: ExplorerState): Filters => ({
 });
 
 export function ExplorerScreen() {
-  const { symbol, tab, zoom: askedZoom, view: askedView } = route.useSearch();
   const navigate = useNavigate();
   const { workspace, isSuccess: loaded, isError: failed } = useWorkspace();
+  const [given, setAddress] = useAddress(route.useSearch(), workspace?.id ?? "", ["in"]);
+  const { symbol, in: within, tab, zoom: askedZoom, view: askedView } = given;
   const files = useFiles(workspace?.id);
-  // The folder or file row last picked on this screen: shown in the main
-  // pane while no symbol is selected.
-  const place = useFilesState(workspace?.id ?? "").places["/explorer"];
+  // The folder or file picked, in the address so that Back, a reload and a link show it (NAV-04): summed up in
+  // the main pane while no symbol is open.
+  const place = useMemo(
+    () => (within && files.data ? { path: within, folder: !files.data.some((f) => f.path === within) } : undefined),
+    [within, files.data],
+  );
+  // The one last picked, kept while other screens are shown: coming back to the bare screen opens it again.
+  const last = useFilesState(workspace?.id ?? "").places["/explorer"];
   // One set of filters for the focus graph, the file tree and the inspector lists (Screens.md "Filter bar").
   const [filters, setFilters] = useState<Filters>(NO_FILTERS);
   // Graph, Code (the code of each use, ADPT-06) or both side by side; kept while other symbols are opened.
@@ -133,7 +140,18 @@ export function ExplorerScreen() {
   // A folder or file row's summary shows while no symbol is selected; a picked symbol keeps its graph,
   // so opening folders to reach another symbol does not lose it. Picked from a summary, the tree opens
   // down to it.
-  const pick = (p: Place) => reveal(p, "/explorer");
+  const pick = (p: Place) => {
+    const path = p.path === "." ? "" : p.path;
+    if (!symbol && path !== (within ?? "")) void setAddress({ in: path || undefined }, true);
+  };
+  // Files opens to the place shown and picks its row, however it was reached (a click, Back, a link).
+  useEffect(() => {
+    if (!symbol && place) reveal(place, "/explorer");
+  }, [symbol, place]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only as the screen opens, not after Back clears it
+  useEffect(() => {
+    if (!symbol && !within && last) void setAddress({ in: last.path });
+  }, []);
   const ws = workspace?.id;
   // With Sync on, Files opens down to the open symbol.
   useFollow(ws, symbol ? { symbol } : undefined);
@@ -184,13 +202,18 @@ export function ExplorerScreen() {
     if (isNarrowed(filtersOf(s))) setFiltersOpen(true);
   });
   const symbolPath = symbol ? pathOf(symbol) : undefined;
-  const side = useFilesSide(ws, { filters: applied, selected: symbol, onSymbol: select, keepPlace: true });
+  const side = useFilesSide(ws, {
+    filters: applied,
+    selected: symbol,
+    onSymbol: select,
+    onPath: pick,
+    keepPlace: true,
+  });
   const filterBar = symbol ? filtersOpen : isNarrowed(filters);
   // At the Project level a click on the symbol's own file goes back in; another file opens its summary.
   const openFile = (path: string) => {
     if (path === symbolPath) return setZoom("file");
-    navigate({ to: "/explorer", search: {} });
-    pick({ path, folder: false });
+    navigate({ to: "/explorer", search: { in: path } });
   };
   // "Show them" in a note on hidden disputed calls. Every other filter that could still hide them goes off too
   // (they are low confidence calls, from any kind of symbol), so that the button never seems to do nothing.
@@ -238,7 +261,7 @@ export function ExplorerScreen() {
                 Could not load the test states, so the Tests filter hides nothing. {status.error.message}
               </p>
             )}
-            {!symbol && !place && <WaysIn />}
+            {!symbol && !within && <WaysIn />}
             {!symbol && place && files.data && (
               <PlaceSummary ws={ws} place={place} files={files.data} onPick={pick} onSelect={select} />
             )}

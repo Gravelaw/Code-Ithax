@@ -1,7 +1,7 @@
 import { ApiError, type components } from "@codeithax/api-client";
-import { useQuery } from "@tanstack/react-query";
+import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
 import { getRouteApi, useNavigate } from "@tanstack/react-router";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Button } from "react-aria-components";
 import { must, useApi } from "../api.tsx";
 import { useLiveJob } from "../live.ts";
@@ -31,11 +31,22 @@ const REASON: Record<string, string> = {
   reachable: "Tests a caller",
 };
 
+/** Why to run a test, and through which symbol: none when that is the test itself, which reaches the change. */
+function reasonText(t: TestToRun): string {
+  const itself = t.via === t.symbol_id;
+  if (t.reason === "reachable" && itself) return "Reaches the changed code";
+  return `${REASON[t.reason] ?? t.reason}${t.via && !itself && t.reason !== "changed" ? ` · ${shortName(t.via)}` : ""}`;
+}
+
+/** The diff pasted last in this tab, so that Back from a result it led to shows it again. By query client: one
+ * for each page (and each test). */
+const pasted = new WeakMap<QueryClient, { ws: string; draft: string; diff: string }>();
+
 /** The name after the last `:` or `::` of an id, for the symbol a row reaches through. */
 const shortName = (id: string) => id.split(/::?/).at(-1) ?? id;
 
-/** What a change affects (ADPT-03, UC-09; Screens.md "Impact"): a pasted diff, or the symbol in `?symbol=`, to
- * the symbols it changes, their callers a few calls up, the entry points among them and the tests to run. */
+/** What a change affects (ADPT-03, UC-09; Screens.md "Impact"): the symbol in `?symbol=`, the
+ * uncommitted changes (`?changes=`) or a pasted diff, to the symbols it changes, their callers a few calls up, the entry points among them and the tests to run. */
 // Reads of these are not followed (services/impact.py), so "nothing reads it" would be a guess.
 const NAMED_ONLY = new Set(["class", "struct", "interface", "module", "namespace", "type_alias"]);
 
@@ -50,8 +61,11 @@ export function ImpactScreen() {
   const search = route.useSearch();
   const set = useSetSearch<typeof search>();
   const symbol = search.symbol ?? "";
-  const [draft, setDraft] = useState("");
-  const [diff, setDiff] = useState("");
+  const changes = !symbol && Boolean(search.changes);
+  const client = useQueryClient();
+  const kept = pasted.get(client)?.ws === ws ? pasted.get(client) : undefined;
+  const [draft, setDraft] = useState(kept?.draft ?? "");
+  const [diff, setDiff] = useState(kept?.diff ?? "");
   // Low-confidence and disputed callers are left out, and counted, until the person asks for them.
   const unsure = search.unsure ?? false;
   const depth = DEPTHS.find((d) => d === search.depth) ?? DEPTH;
@@ -62,8 +76,11 @@ export function ImpactScreen() {
     setDraft("");
     setDiff("");
   }
-  // A symbol in the address wins over a pasted diff, so a link always shows what it names.
-  const asked = symbol ? { symbol_id: symbol } : diff ? { diff } : undefined;
+  useEffect(() => {
+    if (ws && diffOf === ws) pasted.set(client, { ws, draft, diff });
+  }, [client, ws, diffOf, draft, diff]);
+  // What the address names wins over a pasted diff, so a link always shows it.
+  const asked = symbol ? { symbol_id: symbol } : changes ? { uncommitted: true } : diff ? { diff } : undefined;
   const impact = useQuery({
     queryKey: ["impact", ws, asked, depth, unsure],
     enabled: Boolean(ws && asked),
@@ -74,7 +91,9 @@ export function ImpactScreen() {
             params: { path: { ws } },
             body: {
               symbol_id: symbol,
-              diff: symbol ? "" : diff,
+              diff: symbol || changes ? "" : diff,
+              // Only when asked for: an older server refuses a field it does not know.
+              ...(changes ? { uncommitted: true } : ({} as { uncommitted: boolean })),
               depth,
               limit: 500,
               min_confidence: unsure ? "low" : "medium",
@@ -127,7 +146,7 @@ export function ImpactScreen() {
   useFollow(ws, symbol ? { symbol } : undefined);
   const side = useFilesSide(ws, {
     selected: symbol || undefined,
-    onSymbol: (id) => set({ symbol: id }, true),
+    onSymbol: (id) => set({ symbol: id, changes: undefined }, true),
   });
   return (
     <Panes
@@ -140,17 +159,26 @@ export function ImpactScreen() {
         them.
       </p>
       {/* One row of controls under the diff: how far up the callers go, then Show impact. */}
-      {symbol ? (
+      {symbol || changes ? (
         <div className="cx-note-filters">
-          <p className="cx-impact-of">
-            Impact of{" "}
-            <span className="cx-mono" title={symbol}>
-              {symbolName(symbol)}
-            </span>{" "}
-            <span className="cx-faint">{symbol.split(":")[1]}</span>
-          </p>
+          {symbol ? (
+            <p className="cx-impact-of">
+              Impact of{" "}
+              <span className="cx-mono" title={symbol}>
+                {symbolName(symbol)}
+              </span>{" "}
+              <span className="cx-faint">{symbol.split(":")[1]}</span>
+            </p>
+          ) : (
+            <p className="cx-impact-of">Impact of your uncommitted changes</p>
+          )}
           {depthField}
-          <Button className="cx-button" onPress={() => set({ symbol: undefined }, true)}>
+          {symbol && (
+            <Button className="cx-button" onPress={() => set({ symbol: undefined, changes: true }, true)}>
+              Use my uncommitted changes
+            </Button>
+          )}
+          <Button className="cx-button" onPress={() => set({ symbol: undefined, changes: undefined }, true)}>
             Paste a diff instead
           </Button>
         </div>
@@ -161,6 +189,15 @@ export function ImpactScreen() {
             setDiff(draft.trim() ? `${draft.trimEnd()}\n` : "");
           }}
         >
+          {/* The usual way in is the primary button until a diff is typed. */}
+          <p>
+            <Button
+              className={draft.trim() ? "cx-button" : "cx-button cx-primary"}
+              onPress={() => set({ changes: true }, true)}
+            >
+              Use my uncommitted changes
+            </Button>
+          </p>
           <label className="cx-field-label cx-impact-diff">
             Diff
             <textarea
@@ -173,7 +210,11 @@ export function ImpactScreen() {
           </label>
           <div className="cx-note-filters">
             {depthField}
-            <Button type="submit" className="cx-button cx-primary">
+            <Button
+              type="submit"
+              className={draft.trim() ? "cx-button cx-primary" : "cx-button"}
+              isDisabled={!draft.trim() && !diff}
+            >
               Show impact
             </Button>
           </div>
@@ -188,13 +229,19 @@ export function ImpactScreen() {
       {r && (
         <>
           {r.changed.length === 0 && r.removed.length === 0 && (
-            <p className="cx-empty">The change touches no indexed symbol.</p>
+            <p className="cx-empty">
+              {changes
+                ? "No function, class or other indexed code has uncommitted changes."
+                : "The change touches no indexed symbol."}
+            </p>
           )}
           {r.unindexed.length > 0 && (
             <p className="cx-faint">{`Not in the index, so not followed: ${r.unindexed.join(", ")}.`}</p>
           )}
           {r.unread.length > 0 && (
-            <p className="cx-faint">{`Merge diffs not read, so not followed: ${r.unread.join(", ")}.`}</p>
+            <p className="cx-faint">
+              {`${changes ? "Changed but could not be read" : "Merge diffs not read"}, so not followed: ${r.unread.join(", ")}.`}
+            </p>
           )}
           {r.truncated && (
             <p className="cx-faint">Not everything is shown: a limit cut the changed symbols, callers or tests.</p>
@@ -227,10 +274,7 @@ export function ImpactScreen() {
                       >
                         <span className="cx-mono">{testName(t).name}</span>{" "}
                         <span className="cx-faint">{testName(t).file}</span>{" "}
-                        <span className="cx-faint">
-                          {REASON[t.reason] ?? t.reason}
-                          {t.via && t.reason !== "changed" ? ` · ${shortName(t.via)}` : ""}
-                        </span>
+                        <span className="cx-faint">{reasonText(t)}</span>
                         {t.stale && <span className="cx-tag">coverage out of date</span>}
                       </button>
                     </li>

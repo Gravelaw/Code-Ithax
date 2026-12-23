@@ -40,6 +40,18 @@ const SOURCE: Record<string, string> = {
   block: "from a block",
 };
 
+/** On an error whose test passes again (TRACE-01): likely fixed, so it need not be looked into. */
+function PassesNow({ status }: { status?: string | null }) {
+  return status === "passed" ? (
+    <>
+      {" · "}
+      <span className="cx-tag" title="The test that raised it passed the last time it ran">
+        its test passes now
+      </span>
+    </>
+  ) : null;
+}
+
 /** A test's name without its file or framework: "pytest:tests/test_a.py::test_zero" is "test_zero". */
 const testName = (id: string) => id.split("::").pop() ?? id;
 
@@ -221,7 +233,7 @@ export function ErrorView(props: {
       <FailedLine ws={ws} frames={e.frames} raw={e.raw_trace} />
       {e.test_id && (
         <p className="cx-faint">
-          {"Raised in the failing test "}
+          {e.test_status === "passed" ? "Raised in a test that passes now: " : "Raised in the failing test "}
           <Button className="cx-link" onPress={() => navigate({ to: "/tests", search: { test: e.test_id ?? "" } })}>
             {e.test_id}
           </Button>
@@ -294,6 +306,7 @@ function ErrorHeadline({ ws, id }: { ws: string; id: string }) {
         )}
         {` · ${e.lang ? langName(e.lang) : "unknown language"} · ${SOURCE[e.source] ?? e.source}`}
         {e.test_id ? ` · in ${testName(e.test_id)}` : ""}
+        <PassesNow status={e.test_status} />
       </p>
     </header>
   );
@@ -450,6 +463,7 @@ export function ErrorsScreen() {
                     {e.count > 1 ? `×${num(e.count)} · ` : ""}last <When iso={e.last_seen} />
                     {e.test_id ? ` · in ${testName(e.test_id)}` : ""}
                   </span>
+                  <PassesNow status={e.test_status} />
                 </button>
               </li>
             ))}

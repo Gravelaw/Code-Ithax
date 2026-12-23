@@ -3400,7 +3400,9 @@ class Store:
 
     # ------------------------------------------------------------------ traced errors (state.db, TRACE-02/03/10)
     _ERROR_COLS = (
-        "id, source, lang, error_type, message, causes, path_fingerprint, first_seen, last_seen, count, test_id, run_id"
+        "id, source, lang, error_type, message, causes, path_fingerprint, first_seen, last_seen, count, test_id, "
+        "run_id, (SELECT status FROM test_runs r WHERE r.test_id=errors.test_id ORDER BY r.rowid DESC LIMIT 1) "
+        "AS test_status"
     )
     _FRAME_COLS = ("idx", "file", "line", "name", "path", "symbol_id", "is_library")
 
@@ -3458,13 +3460,15 @@ class Store:
         err["frames"] = [{**dict(f), "is_library": bool(f["is_library"])} for f in frames]
         return err
 
-    def errors(self, limit: int, offset: int) -> tuple[int, list[dict[str, Any]]]:
-        """Traced errors, last seen first, and how many there are, without traces or frames."""
+    def errors(self, limit: int, offset: int, test_id: str = "") -> tuple[int, list[dict[str, Any]]]:
+        """Traced errors, last seen first, and how many there are, without traces or frames; ``test_id`` keeps
+        to those last seen in that test."""
         with self.snapshot():
-            total = int(self._read("SELECT COUNT(*) FROM errors")[0][0])
+            total = int(self._read("SELECT COUNT(*) FROM errors WHERE ?='' OR test_id=?", (test_id, test_id))[0][0])
             rows = self._read(
-                f"SELECT {self._ERROR_COLS} FROM errors ORDER BY last_seen DESC, rowid DESC LIMIT ? OFFSET ?",
-                (limit, offset),
+                f"SELECT {self._ERROR_COLS} FROM errors WHERE ?='' OR test_id=? "
+                "ORDER BY last_seen DESC, rowid DESC LIMIT ? OFFSET ?",
+                (test_id, test_id, limit, offset),
             )
         return total, [self._error(r) for r in rows]
 

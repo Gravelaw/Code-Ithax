@@ -435,7 +435,7 @@ describe("Explorer zoom levels", () => {
     const { history } = setup(`/explorer?symbol=${encodeURIComponent(ID)}&zoom=project`);
     const project = await screen.findByRole("region", { name: "Project level" });
     await user.click(await within(project).findByRole("button", { name: "tax.py 3 symbols" }));
-    await waitFor(() => expect(history.location.search).toBe(""));
+    await waitFor(() => expect(history.location.search).toBe("?in=billing%2Ftax.py"));
     expect(screen.queryByRole("region", { name: "Project level" })).toBeNull();
     expect(await screen.findAllByText(/billing\/tax.py/)).not.toHaveLength(0);
   });

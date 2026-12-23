@@ -100,6 +100,10 @@ function setup(
         const items = tests.filter((t) => (opts.flaky ?? []).includes(t.id));
         return { total: items.length, offset: 0, items };
       }
+      if (url.pathname === "/api/v1/ws/w1/errors") {
+        const test_id = url.searchParams.get("test_id");
+        return { total: 1, items: test_id?.includes("test_scale") ? [{ id: "e7", test_id }] : [] };
+      }
       if (url.pathname === "/api/v1/ws/w1/tests") return { total: tests.length, offset: 0, items: tests };
       if (url.pathname === "/api/v1/ws/w1/tests/history") {
         if (opts.historyError) return "404";
@@ -325,6 +329,16 @@ const filesShown = () =>
     .getAllByRole("rowgroup")
     .map((g) => g.getAttribute("aria-label"))
     .filter(Boolean);
+
+it("opens a failing test's error on Errors", async () => {
+  const user = userEvent.setup();
+  const { history } = setup(undefined, {
+    path: `/tests?test=${encodeURIComponent("pytest:tests/test_area.py::TestShape::test_scale[2]")}`,
+  });
+  await user.click(await screen.findByRole("button", { name: /^See the path to this error/ }));
+  await waitFor(() => expect(history.location.pathname).toBe("/errors"));
+  expect(history.location.search).toBe("?error=e7");
+});
 
 describe("Tests screen", () => {
   it("lists tests by file as tables, broken files last, with each last result in words", async () => {
@@ -746,9 +760,12 @@ describe("Tests screen", () => {
       }),
     );
     expect(posts("/tests/run")).toHaveLength(3);
+    // The error it raised is one click away (TRACE-01).
+    expect(await within(inspector).findByRole("button", { name: /^See the path to this error/ })).toBeTruthy();
     // A test with a symbol links to the graph; a broken test cannot be run.
     await user.click(screen.getByRole("button", { name: /test_total/ }));
     expect(within(inspector).getByRole("button", { name: "Show on graph" })).toBeTruthy();
+    expect(within(inspector).queryByRole("button", { name: /^See the path to this error/ })).toBeNull(); // it passed
     // The symbols the test is linked to, each opening on the graph.
     const linked = await within(inspector).findByRole("region", { name: "Tests these" });
     const asked = seen.filter((x) => x.url.pathname.endsWith("/tests/links")).at(-1)?.url.searchParams;

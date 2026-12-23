@@ -64,6 +64,51 @@ def test_uncommitted_changes_per_symbol(tmp_path: Path, services: Services, via:
         services.uncommitted_changes(wid, "", 0)
 
 
+def test_impact_of_the_uncommitted_changes(tmp_path: Path, services: Services, via: str) -> None:
+    """Impact reads the working folder's changes itself: the symbols of ``uncommitted_changes``, with no diff
+    to paste (ADPT-03)."""
+    large = ADD + "#" * (source.MAX_BLOB + 1) + "\n"
+    r = Repo(tmp_path)
+    r.commit(
+        "first",
+        {
+            "calc.py": "MAX = 3\n\n" + ADD + "\n\n" + SUB + "    # end\n",
+            "use.py": "from calc import add\n\ndef total():\n    return add(1, 2)\n",
+            "eol.py": SUB,
+            "gone.py": SUB,
+            "shrunk.py": large,
+        },
+    )
+    body = "MAX = 3\n\n" + ADD.replace("a + b", "b + a") + "\n\n" + SUB  # add edited, sub's last line removed
+    (tmp_path / "calc.py").write_bytes(body.replace("\n", "\r\n").encode())
+    (tmp_path / "eol.py").write_bytes(SUB.replace("\n", "\r\n").encode())  # only its line endings
+    (tmp_path / "new.py").write_text("def fresh():\n    return 2\n")
+    (tmp_path / "gone.py").unlink()
+    (tmp_path / "shrunk.py").write_text(ADD)
+    (tmp_path / "never.py").write_text(ADD)
+    wid = _index(services, tmp_path)
+    (tmp_path / "never.py").unlink()  # indexed, never committed, gone again: no change
+    got = services.impact(wid, uncommitted=True)
+    lines = {c["id"]: c["lines"] for c in got["changed"]}
+    at = body.split("\n").index("    total = b + a") + 1
+    assert lines["py:calc.py:add"] == [at] and "py:calc.py:sub" in lines
+    assert {k for k in lines if k.endswith(("fresh", "sub", "total", "add"))} == {
+        "py:calc.py:add", "py:calc.py:sub", "py:new.py:fresh",
+    }  # fmt: skip
+    assert "py:calc.py:<module>" not in lines and "never.py" not in str(got)
+    assert [(a["id"], a["via"]) for a in got["affected"]] == [("py:use.py:total", "py:calc.py:add")]
+    assert (got["unindexed"], got["unread"]) == (["gone.py"], ["shrunk.py"])
+    for wrong in ({"uncommitted": True, "diff": "x"}, {"uncommitted": True, "symbol_id": "py:calc.py:add"}, {}):
+        with pytest.raises(CodeIthaxError, match="exactly one"):
+            services.impact(wid, **wrong)
+
+
+def test_impact_of_uncommitted_changes_without_git_says_so(tmp_path: Path, services: Services) -> None:
+    (tmp_path / "calc.py").write_text(ADD)
+    with pytest.raises(CodeIthaxError, match="git"):
+        services.impact(_index(services, tmp_path), uncommitted=True)
+
+
 def test_a_change_outside_every_function_names_its_file(
     tmp_path: Path, services: Services, via: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -177,6 +222,8 @@ async def test_rest_and_mcp_for_changes_and_diffs(tmp_path: Path, services: Serv
     assert [(i["symbol_id"], i["change"]) for i in changes["items"]] == [("py:calc.py:add", "modified")]
     d = await tool("diff_symbol", {"symbol_id": "py:calc.py:add"})
     assert "+    total = a - b" in d["diff"] and "rev" not in d["new"]
+    reached = await tool("impact", {"uncommitted": True})  # through the REST body, as the tool's server calls it
+    assert [(c["id"], c["lines"]) for c in reached["changed"]] == [("py:calc.py:add", [2])]
     r = await remote.client.get(f"/api/v1/ws/{wid}/history/diff", params={"id": "py:calc.py:add", "from_rev": "-x"})
     assert r.status_code == 400
     await remote.client.aclose()

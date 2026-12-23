@@ -1270,12 +1270,15 @@ class Services:
         min_confidence: str = "medium",
         limit: int = 500,
         include_disputed: bool = False,
+        uncommitted: bool = False,
     ) -> dict[str, Any]:
-        """Symbols, callers, flows and tests a symbol or a unified diff affects (ADPT-03, UC-09)."""
+        """Symbols, callers, flows and tests that a symbol, a unified diff or the uncommitted changes affect
+        (ADPT-03, UC-09)."""
         if symbol_id:
             self._check_id(symbol_id)
         floor = self._confidence(min_confidence)
-        return impact.impact(self.workspaces.get(wid), symbol_id, diff, depth, floor, limit, include_disputed)
+        ws = self.workspaces.get(wid)
+        return impact.impact(ws, symbol_id, diff, depth, floor, limit, include_disputed, uncommitted)
 
     QUERY_VIEWS = query_views.VIEWS  # documented views and their columns, for the MCP tool text
 
@@ -2167,8 +2170,8 @@ class Services:
         with ws.store.snapshot():
             return error_graph.graph(ws, error_id, around, floor, include_disputed)
 
-    def list_errors(self, wid: str, limit: int = 100, offset: int = 0) -> dict[str, Any]:
-        return errors.listing(self.workspaces.get(wid), limit, offset)
+    def list_errors(self, wid: str, limit: int = 100, offset: int = 0, test_id: str = "") -> dict[str, Any]:
+        return errors.listing(self.workspaces.get(wid), limit, offset, test_id)
 
     def get_error(self, wid: str, error_id: str) -> dict[str, Any]:
         ws = self.workspaces.get(wid)

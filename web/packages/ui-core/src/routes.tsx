@@ -65,9 +65,11 @@ export function makeRouteTree(Root: () => ReactNode) {
     component: onDemand(() => import("./views/Explorer.tsx"), "ExplorerScreen"),
     // ?symbol=<id> is the selected symbol, so a selection is a deep link; ?tab= opens one of its inspector
     // tabs (history, say), for links from an editor; ?zoom= opens the graph at project, file or function level;
-    // ?view= opens it as the graph, the code of each use, or both side by side (split, the editor panel's).
-    validateSearch: (s: Record<string, unknown>): { symbol?: string; tab?: string; zoom?: Zoom; view?: ViewMode } => ({
+    // ?view= opens it as the graph, the code of each use, or both side by side (split, the editor panel's);
+    // ?in= is the folder or file summed up while no symbol is open.
+    validateSearch: (s: Given): { symbol?: string; in?: string; tab?: string; zoom?: Zoom; view?: ViewMode } => ({
       ...(typeof s.symbol === "string" ? { symbol: s.symbol } : {}),
+      ...text(s, "in"),
       ...(typeof s.tab === "string" ? { tab: s.tab } : {}),
       ...(ZOOMS.includes(s.zoom as Zoom) ? { zoom: s.zoom as Zoom } : {}),
       ...(VIEW_MODES.includes(s.view as ViewMode) ? { view: s.view as ViewMode } : {}),
@@ -141,12 +143,13 @@ export function makeRouteTree(Root: () => ReactNode) {
     getParentRoute: () => root,
     path: "/impact",
     component: onDemand(() => import("./views/Impact.tsx"), "ImpactScreen"),
-    // ?symbol=<id> is the symbol whose change is weighed; without it a pasted diff is. ?depth= is how many calls
-    // up the callers go, ?unsure= shows the callers that are not confirmed.
+    // ?symbol=<id> is the symbol whose change is weighed, ?changes= weighs the uncommitted changes; without
+    // either a pasted diff is. ?depth= is how many calls up the callers go, ?unsure= shows the callers that are not
+    // confirmed.
     validateSearch: (s: Given) => ({
       ...text(s, "symbol"),
       ...(typeof s.depth === "number" ? { depth: s.depth } : {}),
-      ...on(s, "unsure"),
+      ...on(s, "changes", "unsure"),
     }),
   });
   const changes = createRoute({
