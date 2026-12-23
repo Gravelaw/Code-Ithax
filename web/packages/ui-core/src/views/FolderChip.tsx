@@ -19,7 +19,7 @@ export function FolderChip({ value, onClear }: { value: string; onClear: () => v
       </span>
     );
   return (
-    <span className="cx-note-fields">
+    <span className="cx-note-fields cx-folder-chip">
       <span className="cx-tag cx-mono">{`In ${value}`}</span>
       <Button
         className="cx-button"

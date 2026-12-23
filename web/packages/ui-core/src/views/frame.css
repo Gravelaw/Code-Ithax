@@ -220,6 +220,9 @@ abbr.cx-kind-tag {
 .cx-folder-hint {
   align-self: center;
 }
+.cx-note-fields.cx-folder-chip {
+  align-items: center; /* its words beside its button */
+}
 .cx-segmented {
   display: inline-flex;
   flex-wrap: wrap; /* a long set of choices takes a second row in a narrow pane */

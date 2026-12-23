@@ -14,10 +14,12 @@
 .cx-actions > .cx-button {
   margin-top: 0;
 }
-/* A form or segmented control inside a filter row lines up with the controls beside it (Flows: Kind and
- * the folder picked in Files). */
+/* A form, folder chip or segmented control inside a row lines up with the controls beside it (Flows: Kind and
+ * the folder picked in Files; the same on Tests and Changes). */
 .cx-note-filters > .cx-note-fields,
-.cx-note-filters > .cx-segmented {
+.cx-note-filters > .cx-segmented,
+.cx-note-fields > .cx-note-fields,
+.cx-note-fields > .cx-segmented {
   margin: 0;
 }
 .cx-note-form {
