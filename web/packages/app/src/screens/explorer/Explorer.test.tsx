@@ -209,6 +209,7 @@ function setup(path = "/explorer", opts: Options = {}) {
         case "/api/v1/ws/w1/symbol":
           return {
             ...sym(url.searchParams.get("id")?.split(":").pop() ?? "total_area"),
+            ...(url.searchParams.get("id")?.endsWith(":doubted") ? { disputed: { calls_in: 1, calls_out: 2 } } : {}),
             ...(opts.docstring ? { docstring: opts.docstring } : {}),
             children: [],
             callers: [
@@ -2242,6 +2243,37 @@ describe("focus graph", () => {
     expect(screen.queryByRole("figure", { name: /Focus graph/ })).toBeNull(); // the next one is not here yet
     answer();
     expect(await screen.findByRole("figure", { name: /Focus graph/ })).toBeTruthy();
+  });
+
+  it("puts no note about cut, hidden or disputed links beside a drawing of the symbol before", async () => {
+    const user = userEvent.setup();
+    const focusGate: { wait?: Promise<void> } = {};
+    const history = createMemoryHistory({
+      initialEntries: ["/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area&zoom=file"],
+    });
+    const requests = setup("", { history, focusGate });
+    await screen.findByRole("figure", { name: /Focus graph/ });
+    await user.click(await filter(user, /^Symbols/));
+    await user.click(screen.getByRole("checkbox", { name: "Tests" }));
+    await user.keyboard("{Escape}");
+    const pane = screen.getByRole("region", { name: "Focus" });
+    const notes = () =>
+      [/only the first 3 linked symbols/, /hidden by the Symbols/, /1 possible caller is/, /2 possible calls are/].map(
+        (text) => within(pane).queryByText(text) !== null,
+      );
+    await waitFor(() => expect(notes()).toEqual([true, true, false, false]));
+    let answer = () => {};
+    focusGate.wait = new Promise((r) => {
+      answer = r;
+    });
+    act(() => history.push("/explorer?symbol=py%3Aapp%2Farea.py%3Adoubted&zoom=file"));
+    // The next symbol's own facts are here, its disputed calls among them; its drawing is not.
+    await screen.findByRole("heading", { name: /doubted/ });
+    expect(requests.some((u) => u.pathname.endsWith("/symbol") && u.search.includes("doubted"))).toBe(true);
+    expect(pane.getAttribute("aria-busy")).toBe("true");
+    expect(notes()).toEqual([false, false, false, false]);
+    answer();
+    await waitFor(() => expect(notes()).toEqual([true, true, true, true]));
   });
 
   it("scrolls the symbol in focus into view when another is picked, not when a box folds", async () => {

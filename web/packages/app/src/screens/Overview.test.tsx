@@ -584,6 +584,29 @@ describe("overview", () => {
     expect(left).toBeCloseTo(x * 1.25 - x);
   });
 
+  it("forgets the point of a zoom cut short by opening a folder", async () => {
+    const user = userEvent.setup();
+    const { frame } = withMotion();
+    setup();
+    const zoomAt = (figure: HTMLElement, clientX: number) =>
+      act(() => {
+        figure.dispatchEvent(new WheelEvent("wheel", { deltaY: -100, ctrlKey: true, bubbles: true, clientX }));
+      });
+    const folder = await screen.findByRole("button", { name: "app/api 2 files · 9 symbols" });
+    const folders = screen.getByRole("figure", { name: "Dependencies between folders" });
+    placed(folders, 0, 0, 400, 300);
+    zoomAt(folders, 40);
+    frame(75);
+    await user.dblClick(folder);
+    await screen.findByRole("button", { name: "routes.py 2 files · 9 symbols" });
+    const files = screen.getByRole("figure", { name: /^Dependencies between files/ });
+    placed(files, 0, 0, 400, 300);
+    files.scrollLeft = 0;
+    zoomAt(files, 200);
+    for (let i = 0; i < 10; i++) frame(15);
+    expect(files.scrollLeft).toBeCloseTo(200 * 1.25 - 200);
+  });
+
   it("goes back from a folder a link opened to all the project's folders", async () => {
     const user = userEvent.setup();
     const requests = setup({ at: "/overview?path=app/api" });
