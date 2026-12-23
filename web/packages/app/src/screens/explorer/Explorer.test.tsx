@@ -1131,7 +1131,7 @@ describe("explorer", () => {
     expect(within(row("total_area")).getByRole("img").textContent).toBe("✎2");
     expect(within(row("Shape")).queryByRole("img")).toBeNull();
     // A graph node says how many open notes its symbol has.
-    expect(await screen.findByRole("button", { name: "function run in main.py, 1 open note" })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "function run 1 open note in main.py" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "function area in app/area.py" })).toBeTruthy();
     // The code view marks the first line of a symbol with notes.
     const inspector = screen.getByRole("complementary", { name: "Inspector" });
@@ -1152,11 +1152,11 @@ describe("explorer", () => {
       ],
     });
     // A graph node says it is bookmarked, and in which category.
-    const run = await screen.findByRole("button", { name: "function run in main.py, bookmarked as Docs" });
-    expect(within(run).getByRole("img", { hidden: true }).classList.contains("cx-note-mark-review")).toBe(false);
+    const run = await screen.findByRole("button", { name: "function run bookmarked as Docs in main.py" });
+    expect(within(run).getByRole("img").classList.contains("cx-note-mark-review")).toBe(false);
     // The symbol in focus is read out with its bookmark needing review.
     expect(
-      screen.getByRole("button", { name: /total_area in app\/area\.py \(in focus\), bookmarked, needing review$/ }),
+      screen.getByRole("button", { name: /total_area bookmarked, needing review in app\/area\.py \(in focus\)$/ }),
     ).toBeTruthy();
     expect(screen.getByRole("button", { name: "function area in app/area.py" })).toBeTruthy();
     const tree = await screen.findByRole("treegrid", { name: "Files" });
@@ -1276,7 +1276,9 @@ describe("explorer", () => {
     };
     setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area&zoom=file", { styles });
     // A graph node: its label read out and shown, its colour as an accent, its tooltip on hover.
-    const run = await screen.findByRole("button", { name: "function run in main.py, labelled Entry" });
+    // Named by what it shows, in that order (2.5.3).
+    const run = await screen.findByRole("button", { name: "function run Entry in main.py" });
+    expect(run.textContent).toBe("function runEntry");
     expect(run.getAttribute("title")).toBe("Starts the app");
     expect(run.getAttribute("style")).toContain("rgb(170, 51, 0)");
     expect(run.textContent).toContain("Entry");
@@ -1362,9 +1364,7 @@ describe("explorer", () => {
     focusManager.setFocused(false);
     focusManager.setFocused(true);
     await waitFor(() =>
-      expect(
-        screen.getByRole("button", { name: "function total_area in app/area.py (in focus), labelled Theirs" }),
-      ).toBeTruthy(),
+      expect(screen.getByRole("button", { name: "function total_area Theirs in app/area.py (in focus)" })).toBeTruthy(),
     );
     expect(label.value).toBe("Mine");
     focusManager.setFocused(undefined);

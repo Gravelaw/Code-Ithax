@@ -62,8 +62,8 @@ The same axe rules, by hand, on the built panels:
 | Rule | Where | Fix |
 |---|---|---|
 | Keyboard (2.1.1), serious | The code of each use in the Explorer's Code view scrolls sideways and took no focus | It takes focus, so the arrow keys scroll it |
-| Label in name (2.5.3), serious | Focus graph nodes and the boxes of a traced error's path had a name in other words than they show | Named by what they show, then the details (its marks, its place in the path) in text only a screen reader gets |
-| Frame title (4.1.2), serious | JupyterLab's side panel and graph frames had no title | Both are titled Code-Ithax |
+| Label in name (2.5.3), serious | Focus graph nodes and the boxes of a traced error's path had a name in other words than they show | Named by what they show, in that order, its icons in words, then the file and its place in the path |
+| Frame title (4.1.2), serious | JupyterLab's side panel and graph frames had no title | They are titled "Code-Ithax side panel" and "Code-Ithax graph" |
 
 After the fixes, axe reports no violation in either panel, every Tab stop shows its focus, and nothing
 overflows sideways at 320 px. The first two were in the web app too, which shares these views.

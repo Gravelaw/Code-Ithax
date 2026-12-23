@@ -14,7 +14,6 @@ import { type Bookmark, BookmarkMark, bookmarkWords, useBookmarkMarks } from "..
 import { type Mark, markWords, NoteMark, useNoteMarks } from "../notes/marks.tsx";
 import { ScrollCanvas } from "../ScrollCanvas.tsx";
 import { accent, StyleLabel, useNodeStyles } from "../styles/NodeStyles.tsx";
-import "../a11y.css";
 
 type Focus = components["schemas"]["FocusGraphOut"];
 type Hops = "1" | "2" | "3";
@@ -393,25 +392,25 @@ export function FocusGraph({
                   <button
                     type="button"
                     className={n.id === f?.root ? "cx-fnode cx-fnode-root" : "cx-fnode"}
+                    // What it shows, in that order, its icons in words, then the file (2.5.3, label in name).
+                    aria-label={`${[
+                      n.kind,
+                      n.name,
+                      styles.get(n.id)?.label,
+                      marks.symbols.has(n.id) && markWords(marks.symbols.get(n.id) as Mark),
+                      bookmarks.has(n.id) && bookmarkWords(bookmarks.get(n.id) as Bookmark),
+                    ]
+                      .filter(Boolean)
+                      .join(" ")} in ${n.path}${n.id === f?.root ? " (in focus)" : ""}`}
                     aria-current={n.id === f?.root ? "true" : undefined}
                     title={styles.get(n.id)?.tooltip || n.id}
                     style={accent(styles.get(n.id))}
                     onClick={() => n.id !== f?.root && onSelect(n.id)}
                   >
-                    {/* Named by what it shows, then the rest in words (2.5.3, label in name). */}
-                    <span className="cx-kind-tag">{n.kind}</span> <span className="cx-mono">{n.name}</span>{" "}
-                    <span className="cx-visually-hidden">
-                      {`in ${n.path}${n.id === f?.root ? " (in focus)" : ""}${
-                        marks.symbols.has(n.id) ? `, ${markWords(marks.symbols.get(n.id) as Mark)}` : ""
-                      }${styles.get(n.id)?.label ? `, labelled ${styles.get(n.id)?.label}` : ""}${
-                        bookmarks.has(n.id) ? `, ${bookmarkWords(bookmarks.get(n.id) as Bookmark)}` : ""
-                      }`}
-                    </span>
-                    <span className="cx-fnode-marks" aria-hidden="true">
-                      <StyleLabel style={styles.get(n.id)} />
-                      <NoteMark mark={marks.symbols.get(n.id)} />
-                      <BookmarkMark mark={bookmarks.get(n.id)} />
-                    </span>
+                    <span className="cx-kind-tag">{n.kind}</span> <span className="cx-mono">{n.name}</span>
+                    <StyleLabel style={styles.get(n.id)} />
+                    <NoteMark mark={marks.symbols.get(n.id)} />
+                    <BookmarkMark mark={bookmarks.get(n.id)} />
                   </button>
                 </foreignObject>
               ))}

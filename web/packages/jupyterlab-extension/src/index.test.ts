@@ -202,8 +202,8 @@ describe("the JupyterLab extension", () => {
       { kind: "show", ws: "w1", to: "/explorer?symbol=py%3An.ipynb%3Acell%5Bc2%5D&view=split" },
     ]);
     expect(activated).toEqual(["codeithax-main", "codeithax-main"]);
-    // The side panel's frame and the graph's each have a name a screen reader says (WCAG 4.1.2).
-    expect(frameTitles).toEqual(["Code-Ithax", "Code-Ithax"]);
+    // The side panel's frame and the graph's each have a name of their own (WCAG 4.1.2).
+    expect(frameTitles).toEqual(["Code-Ithax side panel", "Code-Ithax graph"]);
   });
 
   it("marks each code cell with open notes once a view opens, and the marker opens the cell's Notes tab", async () => {
