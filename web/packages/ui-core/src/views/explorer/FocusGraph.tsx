@@ -242,19 +242,20 @@ export function FocusGraph({
         {root !== id && <span className="cx-faint cx-wait">Loading.</span>}
       </div>
       {focus.isError && <p className="cx-empty">Could not load the focus graph. {focus.error.message}</p>}
-      {f?.truncated && (
+      {/* These notes speak of the symbol in focus, so none while the picture is still the last one's. */}
+      {f?.truncated && root === id && (
         <p className="cx-empty">
           {hops === "1"
             ? `This symbol has more direct links than can be shown; only the first ${num(f.nodes.length - 1)} linked symbols are drawn.`
             : `Only the ${num(f.nodes.length)} nearest symbols are shown. Choose fewer steps to see all of the nearest ones.`}
         </p>
       )}
-      {hidden > 0 && (
+      {hidden > 0 && root === id && (
         <p className="cx-faint">
           {plural(hidden, "linked symbol is", "linked symbols are")} hidden by the Symbols, Language or Tests filter.
         </p>
       )}
-      {drawn && drawnEdges.length === 0 && (
+      {drawn && root === id && drawnEdges.length === 0 && (
         <p className="cx-empty">
           {listNarrowed(filters) || hidden > 0
             ? "No links match these filters. Clear filters to see them all."
@@ -263,8 +264,8 @@ export function FocusGraph({
               : "Nothing calls, reads or tests this symbol."}
         </p>
       )}
-      {drawn && <DisputedNote count={disputedIn} direction="in" />}
-      {drawn && <DisputedNote count={disputedOut} direction="out" />}
+      {drawn && root === id && <DisputedNote count={disputedIn} direction="in" />}
+      {drawn && root === id && <DisputedNote count={disputedOut} direction="out" />}
       {drawn && drawnEdges.length > 0 && !asTable && (
         <ScrollCanvas label="Focus graph: callers on the left, callees on the right" margin={PAD}>
           <svg width={drawn.width + PAD * 2} height={(view?.height ?? drawn.height) + PAD * 2}>

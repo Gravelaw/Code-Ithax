@@ -456,16 +456,24 @@ export function OverviewScreen() {
   // the middle of what is in view.
   const pointAt = useRef<{ x: number; y: number }>(undefined);
   const drawnAt = useRef({ view: viewKey, zoom: zoomNow });
+  // That point in the pane and in the drawing at 100%, for the zoom to `to`. Kept for the whole move: the browser
+  // holds the scroll at 0 while the drawing still fits, so a point read again on each frame would drift.
+  const pin = useRef<{ to: number; x: number; y: number; left: number; top: number }>(undefined);
   useLayoutEffect(() => {
     const was = drawnAt.current;
     drawnAt.current = { view: viewKey, zoom: zoomNow };
     const box = canvasRef.current?.querySelector("figure");
+    if (was.view !== viewKey) pin.current = undefined;
     if (!box || was.view !== viewKey || was.zoom === zoomNow) return;
-    const { x, y } = pointAt.current ?? { x: box.clientWidth / 2, y: box.clientHeight / 2 };
-    const by = zoomNow / was.zoom;
-    box.scrollLeft = (box.scrollLeft + x) * by - x;
-    box.scrollTop = (box.scrollTop + y) * by - y;
-  }, [zoomNow, viewKey]);
+    if (pin.current?.to !== zoom) {
+      const { x, y } = pointAt.current ?? { x: box.clientWidth / 2, y: box.clientHeight / 2 };
+      pin.current = { to: zoom, x, y, left: (box.scrollLeft + x) / was.zoom, top: (box.scrollTop + y) / was.zoom };
+    }
+    const { x, y, left, top } = pin.current;
+    box.scrollLeft = left * zoomNow - x;
+    box.scrollTop = top * zoomNow - y;
+    if (zoomNow === zoom) pin.current = undefined;
+  }, [zoomNow, zoom, viewKey]);
   const zoomTo = (to: number | ((z: number) => number)) => {
     pointAt.current = undefined;
     setZoom(to);
