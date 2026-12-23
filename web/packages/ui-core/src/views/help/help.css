@@ -1,0 +1,81 @@
+/* Tips, the ? beside a screen's title, and Help's list of words. */
+.cx-tip {
+  max-width: 17rem;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  box-shadow: var(--shadow-popover);
+  color: var(--text);
+  font-size: var(--type-floor);
+}
+.cx-title-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.cx-help-button {
+  flex: none;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  font-size: var(--type-floor);
+}
+.cx-help-popover {
+  max-width: min(24rem, calc(100vw - var(--space-8)));
+  max-height: 60vh;
+  overflow: auto;
+}
+.cx-help-popover p {
+  margin: 0;
+}
+.cx-help-words {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+}
+.cx-help-words dt {
+  font-weight: var(--type-title-weight);
+}
+.cx-help-words dd {
+  margin: 0;
+  color: var(--text-muted);
+}
+.cx-help [role="dialog"] {
+  box-sizing: border-box;
+  max-height: 80vh;
+  overflow: auto;
+  padding: var(--space-5) var(--space-6);
+}
+.cx-help-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.cx-help-screen {
+  margin: 0;
+  padding: var(--space-2) 0;
+  border-top: 1px solid var(--soft);
+  color: var(--text-muted);
+}
+p.cx-help-screen {
+  padding-left: var(--tree-indent); /* in line with the names that have a fold mark before them */
+}
+.cx-help-screen summary {
+  cursor: pointer;
+}
+.cx-help-screen strong {
+  color: var(--text);
+  font-weight: var(--type-title-weight);
+}
+.cx-help-screen .cx-help-words {
+  padding: var(--space-2) var(--tree-indent);
+}
+.cx-button.cx-help-open,
+.cx-help-head .cx-button {
+  margin-top: 0; /* in a row of its own height, not under something */
+}
+.cx-menu-what {
+  display: block;
+  color: var(--text-muted);
+  font-size: var(--type-floor);
+}

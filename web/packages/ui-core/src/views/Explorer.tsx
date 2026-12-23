@@ -175,13 +175,15 @@ export function ExplorerScreen() {
   const modeRef = useRef(mode);
   modeRef.current = mode;
   // F opens the filter bar and moves to it (Screens.md "Filter bar"); R reads the open symbol in Reading mode; + and −
-  // zoom the graph of the open symbol in and out (spec: Core shortcuts). None while the person is typing.
+  // zoom the graph of the open symbol in and out (spec: Core shortcuts). None while the person is typing, or in a
+  // dialog (Help, a ?), which would act on the page behind it.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented) return;
       if (!["f", "r", "+", "=", "-", "−"].includes(e.key)) return;
       const t = e.target as HTMLElement | null;
-      if (t && (t.closest("input, textarea, select, [contenteditable='true']") || t.isContentEditable)) return;
+      if (t && (t.closest("input, textarea, select, [contenteditable='true'], [role='dialog']") || t.isContentEditable))
+        return;
       if (e.key === "r") {
         if (!symbolRef.current) return;
         e.preventDefault();

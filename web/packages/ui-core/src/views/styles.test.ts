@@ -31,22 +31,25 @@ it.each(["app/src/main.tsx", "vscode/src/webview/main.tsx", "jupyterlab/src/page
 );
 
 it("gives no kind of button a rule of its own that is meant for something else", () => {
-  const views = readdirSync(import.meta.dirname, { recursive: true, encoding: "utf-8" });
+  const packages = join(import.meta.dirname, "../../..");
+  const files = ["ui-core/src", "app/src", "vscode/src", "jupyterlab/src"].flatMap((dir) =>
+    readdirSync(join(packages, dir), { recursive: true, encoding: "utf-8" }).map((f) => join(packages, dir, f)),
+  );
+  const text = (end: string) => files.filter((f) => f.endsWith(end)).map((f) => readFileSync(f, "utf-8"));
   const kinds = new Set(
-    views
-      .filter((f) => f.endsWith(".tsx"))
-      .flatMap((f) => [...read(f).matchAll(/"cx-button ([^"]+)"/g)].flatMap((m) => m[1]?.split(" ") ?? [])),
+    text(".tsx").flatMap((t) =>
+      [...t.matchAll(/"cx-button ([^"]+)"/g)].flatMap((m) => m[1]?.split(" ").filter(Boolean) ?? []),
+    ),
   );
   expect(kinds).toContain("cx-ghost");
-  const bare = views
-    .filter((f) => f.endsWith(".css"))
-    .flatMap((f) => {
-      const css = read(f).replace(/\/\*[\s\S]*?\*\//g, "");
-      return [...css.matchAll(/([^{}]+)\{[^{}]*position:\s*(?:fixed|absolute)/g)].flatMap((m) =>
-        (m[1] ?? "").split(",").map((s) => s.trim()),
-      );
-    });
+  const taken = text(".css").flatMap((t) =>
+    [
+      ...t
+        .replace(/\/\*[\s\S]*?\*\//g, "")
+        .matchAll(/([^{}]+)\{[^{}]*(?:position:\s*(?:fixed|absolute)|pointer-events:\s*none)/g),
+    ].flatMap((m) => (m[1] ?? "").split(",").map((s) => s.trim())),
+  );
   // `.cx-ghost` once named both a quiet button and the picture a drawing leaves, which took the buttons off their
   // place and let no click through.
-  expect([...kinds].filter((k) => bare.includes(`.${k}`))).toEqual([]);
+  expect([...kinds].filter((k) => taken.includes(`.${k}`))).toEqual([]);
 });
