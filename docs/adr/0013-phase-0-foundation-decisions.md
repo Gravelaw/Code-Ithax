@@ -3575,8 +3575,10 @@ helper in `benchmarks/` with any other name. Ruled out: reading `asv.conf.json` 
   2. At the end of every index pass each request is matched to the routes the entry points hold
      (`store/routes.py`). A segment the route spells out must be spelled out by the request; a parameter takes any.
      Of the routes that fit, the one that spells out most wins, as `/users/me` does over `/users/{id}`. When two
-     handlers are left there is no link: a wrong step costs a reader more than a missing one. A route declared in a
-     test file answers only tests.
+     handlers are left there is no link: a wrong step costs a reader more than a missing one. In `/users${more}`
+     the code may add a query or more of the word, so both are tried. Two kinds of route are left out: one that
+     takes every path (`/{path:path}`, the page of a single-page app), which would take each request whose real
+     route has a prefix the index does not know; and one declared in a test file, which answers that test only.
   3. The link is a `calls` edge from the calling symbol to the handler, medium confidence, resolver `route`. So
      Callers, Flows, Impact, Explore and the tests of a handler follow it without knowing of it. It stands beside
      what the name itself means: a client of the project (`http.get`) keeps its own call, and a precise answer for
@@ -3584,8 +3586,9 @@ helper in `benchmarks/` with any other name. Ruled out: reading `asv.conf.json` 
      symbol of the project. The method's name is never matched by name alone.
   4. A route on a FastAPI `APIRouter(prefix=...)` or Flask `Blueprint(url_prefix=...)` of the same file has the
      prefix in its path, in Flows too.
-- Consequences: on this repository 181 of 184 requests are linked; two of the others go to the Jupyter
-  extension, whose routes are not read, and one works out its last segment. Matching takes 35 ms a pass here.
+- Consequences: on this repository 177 of 184 requests are linked. Three of the others go to the Jupyter
+  extension, whose routes are not read, three to the page that takes every path, and one works out its last
+  segment. Matching takes about 30 ms a pass here.
   A prefix given in another file (`include_router(prefix=)`, `register_blueprint`, Django's `include`, Express's
   `app.use`) or a client's own base path (`baseURL`) is not known, so those requests have no link.
 - Rules out: matching the end of a path when the whole does not fit (`/items` is in many routers); guessing

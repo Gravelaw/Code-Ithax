@@ -1,4 +1,4 @@
-"""Calls from a web client linked to the route that answers them (IDX-08, ADR-90)."""
+"""Calls from a web client linked to the route that answers them (IDX-10, ADR-90)."""
 
 from __future__ import annotations
 
@@ -229,3 +229,58 @@ def test_a_precise_answer_for_the_method_keeps_the_link(tmp_path: Path, services
     store.apply_precise("web/a.ts", fhash, [(ref[0], "web/a.ts", 1, "GET")], [ref[0]])
     callees = {e["other_id"]: e["resolver"] for e in services.get_symbol(wid, "ts:web/a.ts:f")["callees"]}
     assert callees == {"ts:web/a.ts:Api.GET": "jedi", "py:api.py:health": "route"}
+
+
+def test_a_route_that_takes_every_path_is_not_guessed(tmp_path: Path, services: Services) -> None:
+    main = (
+        "from fastapi import FastAPI\nfrom users import router\napp = FastAPI()\n"
+        "app.include_router(router, prefix='/api')\n"
+        "@app.get('/{full_path:path}')\ndef spa(full_path): ...\n"
+        "@app.get('/{lang}/{rest:path}')\ndef page(lang, rest): ...\n"
+    )
+    users = "from fastapi import APIRouter\nrouter = APIRouter()\n@router.get('/users/{id}')\ndef user(id): ...\n"
+    client = "export function f(id) {\n  fetch(`/api/users/${id}`);\n  fetch(`/users/${id}`);\n}\n"
+    wid = _index(services, tmp_path, {"main.py": main, "users.py": users, "web/a.js": client})
+    assert _links(services, wid, "js:web/a.js:f") == {(3, "user")}  # not spa: its real route has a prefix
+
+
+def test_a_query_added_to_the_path_is_not_part_of_its_last_word(tmp_path: Path, services: Services) -> None:
+    api = (
+        "from fastapi import FastAPI\napp = FastAPI()\n"
+        "@app.get('/users')\ndef users(): ...\n@app.get('/{page}')\ndef page(page): ...\n"
+        "@app.get('/files/v{n}')\ndef version(n): ...\n@app.get('/files/v')\ndef versions(): ...\n"
+    )
+    asked = {
+        "'/users' + q": "users",
+        "`/users${q}`": "users",
+        "`/about${q}`": "page",
+        "`/files/v${q}`": "versions",
+        "`/${q}`": "page",
+    }
+    client = "".join(f"export function f{i}(q) {{ fetch({path}); }}\n" for i, path in enumerate(asked))
+    wid = _index(services, tmp_path, {"api.py": api, "web/a.js": client})
+    for i, (path, handler) in enumerate(asked.items()):
+        assert {name for _, name in _links(services, wid, f"js:web/a.js:f{i}")} == {handler}, path
+
+
+def test_a_verb_after_a_parameter_is_spelled_out(tmp_path: Path, services: Services) -> None:
+    api = (
+        "from fastapi import FastAPI\napp = FastAPI()\n"
+        "@app.get('/items/{id}')\ndef item(id): ...\n@app.get('/items/{id}:status')\ndef status(id): ...\n"
+        "@app.post('/items/{id}:close')\ndef close(id): ...\n"
+        "@app.get('/items/r-{n}.csv')\ndef report(n): ...\n"
+    )
+    client = (
+        "export function f(id) {\n  fetch(`/items/${id}`);\n  fetch(`/items/${id}:status`);\n"
+        "  axios.post('/items/new');\n  fetch(`/items/r-${id}.csv`);\n}\n"
+    )
+    wid = _index(services, tmp_path, {"api.py": api, "web/a.js": client})
+    assert _links(services, wid, "js:web/a.js:f") == {(2, "item"), (3, "status"), (5, "report")}
+
+
+def test_a_route_that_a_test_declares_answers_no_other_test(tmp_path: Path, services: Services) -> None:
+    fake = "from fastapi import FastAPI\napp = FastAPI()\n"
+    fake += "@app.get('/health')\ndef fake(): ...\n@app.get('/only')\ndef only(): ...\n"
+    client = "it('is up', async () => { await fetch('/health');\n await fetch('/only'); });\n"
+    wid = _index(services, tmp_path, {"api.py": API, "tests/test_x.py": fake, "web/up.test.js": client})
+    assert {name for _, name in _links(services, wid, "js:web/up.test.js:<module>")} == {"health"}
