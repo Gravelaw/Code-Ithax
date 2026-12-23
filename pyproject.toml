@@ -1,5 +1,6 @@
 [project]
-name = "codeithax"
+# The PyPI name. The command (`codeithax`) and the import (`import codeithax`) keep the short name.
+name = "code-ithax"
 version = "0.0.1"
 description = "Local-first tool for understanding codebases: code graph, tests-to-code map, notes, history, error tracing and an MCP server for agents."
 # readme: README.md with its relative links made absolute for PyPI (hatch_build.py).

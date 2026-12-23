@@ -30,12 +30,14 @@ NPM_EXCEPTIONS = {
 WEB = Path(__file__).resolve().parents[1] / "web"
 
 
-def runtime_closure(root: str = "codeithax") -> set[str]:
-    """Names of the packages codeithax needs at run time (dev tools are not shipped)."""
+def runtime_closure(root: str = "code-ithax") -> set[str]:
+    """Names of the packages ``root`` (an installed distribution we publish) needs at run time; dev tools are
+    not shipped. A ``root`` that is not installed is an error: an empty closure would let any licence through."""
     from importlib.metadata import PackageNotFoundError, requires
 
     from packaging.requirements import Requirement
 
+    requires(root)  # raises PackageNotFoundError when the name is wrong or the package is not installed
     seen: set[str] = set()
     todo = [root]
     while todo:

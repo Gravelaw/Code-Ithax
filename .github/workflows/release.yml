@@ -123,7 +123,7 @@ jobs:
     runs-on: ubuntu-latest
     environment:
       name: pypi
-      url: https://pypi.org/project/codeithax/
+      url: https://pypi.org/project/code-ithax/
     permissions:
       id-token: write # PyPI swaps the workflow's identity for a short-lived upload token
     steps:

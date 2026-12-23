@@ -6,7 +6,7 @@ an LLM provider and ask for a summary.
 
 ## 1. Install
 
-Code-Ithax is not on PyPI yet, so `uv tool install codeithax` and `pipx install codeithax` do not work
+Code-Ithax is not on PyPI yet, so `uv tool install code-ithax` and `pipx install code-ithax` do not work
 yet. Until it is published there, build it from a clone, or install a wheel from a GitHub release once
 one exists.
 
@@ -32,7 +32,7 @@ one exists.
 git clone https://github.com/Gravelaw/Code-Ithax.git
 cd Code-Ithax
 scripts/build_release.sh                   # web app, then the wheel and sdist in dist/
-uv tool install dist/codeithax-*.whl
+uv tool install dist/code_ithax-*.whl
 ```
 
 `build_release.sh` stops at once and says what to install if uv, Node or pnpm is missing or too old.
@@ -47,7 +47,7 @@ To update, pull and build again, then reinstall:
 ```bash
 git pull
 scripts/build_release.sh
-uv tool install --reinstall dist/codeithax-*.whl
+uv tool install --reinstall dist/code_ithax-*.whl
 ```
 
 ### From a GitHub release (once one is published)
@@ -57,7 +57,7 @@ Each release attaches the wheel, with the web app built in, to its
 there is one, download the `.whl` and you need only uv, not git, Node or pnpm:
 
 ```bash
-uv tool install ./codeithax-<version>-py3-none-any.whl
+uv tool install ./code_ithax-<version>-py3-none-any.whl
 ```
 
 ### From PyPI (later)
@@ -66,7 +66,7 @@ Publishing to PyPI comes with the pre-release builds of the editor extensions (t
 [Releasing to PyPI](release.md)). Then this will be all it takes:
 
 ```bash
-uv tool install codeithax                  # or: pipx install codeithax
+uv tool install code-ithax                 # or: pipx install code-ithax; the command is still codeithax
 ```
 
 ### Working on Code-Ithax itself

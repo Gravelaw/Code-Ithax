@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import importlib.util
+from importlib.metadata import PackageNotFoundError
 from pathlib import Path
 from types import ModuleType
+
+import pytest
 
 
 def _load(name: str) -> ModuleType:
@@ -27,3 +30,12 @@ def test_web_licence_policy() -> None:
         "GPL-3.0": [{"name": "copyleft-widget", "versions": ["1.0.0"]}],
     }
     assert check_licenses.web_violations(listing) == ["copyleft-widget 1.0.0: GPL-3.0"]
+
+
+def test_the_python_licence_check_covers_what_we_publish() -> None:
+    # The PyPI names: a wrong one must fail, not give an empty closure that lets any licence through.
+    shipped = check_licenses.runtime_closure()
+    assert {"fastapi", "tree-sitter", "mcp"} <= shipped
+    assert check_licenses.runtime_closure("codeithax-jupyter")
+    with pytest.raises(PackageNotFoundError):
+        check_licenses.runtime_closure("codeithax")

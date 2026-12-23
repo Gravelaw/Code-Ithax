@@ -19,6 +19,8 @@ from pathlib import Path
 from types import ModuleType
 
 ROOT = Path(__file__).resolve().parents[1]
+# The distribution name in file names (PyPI's `code-ithax`, normalized as wheels and sdists spell it).
+DIST = "code_ithax"
 
 # Files the installed server needs at run time, beside the Python modules.
 REQUIRED = (
@@ -43,20 +45,20 @@ def problems(dist: Path, version: str, tag: str | None = None) -> list[str]:
     if tag is not None and tag != f"v{version}":
         out.append(f"tag {tag} does not match the project version {version} (expected v{version})")
     wheels, sdists = sorted(dist.glob("*.whl")), sorted(dist.glob("*.tar.gz"))
-    if [w.name for w in wheels] != [f"codeithax-{version}-py3-none-any.whl"]:
-        out.append(f"expected one wheel codeithax-{version}-py3-none-any.whl, found {[w.name for w in wheels]}")
-    if [s.name for s in sdists] != [f"codeithax-{version}.tar.gz"]:
-        out.append(f"expected one sdist codeithax-{version}.tar.gz, found {[s.name for s in sdists]}")
+    if [w.name for w in wheels] != [f"{DIST}-{version}-py3-none-any.whl"]:
+        out.append(f"expected one wheel {DIST}-{version}-py3-none-any.whl, found {[w.name for w in wheels]}")
+    if [s.name for s in sdists] != [f"{DIST}-{version}.tar.gz"]:
+        out.append(f"expected one sdist {DIST}-{version}.tar.gz, found {[s.name for s in sdists]}")
     for wheel in wheels:
         with zipfile.ZipFile(wheel) as z:
             names = z.namelist()
         out += [f"{wheel.name}: missing {need}" for need in REQUIRED if need not in names]
         if not any(n.startswith("codeithax/webui/assets/") and n.endswith(".js") for n in names):
             out.append(f"{wheel.name}: no web app script under codeithax/webui/assets/")
-        if f"codeithax-{version}.dist-info/licenses/LICENSE" not in names:
+        if f"{DIST}-{version}.dist-info/licenses/LICENSE" not in names:
             out.append(f"{wheel.name}: no LICENSE in its dist-info")
         out += [f"{wheel.name}: ships {n}" for n in names if any(_forbidden(n, f) for f in FORBIDDEN)]
-        out += [f"{wheel.name}: {p}" for p in _metadata_problems(wheel, f"codeithax-{version}.dist-info/METADATA")]
+        out += [f"{wheel.name}: {p}" for p in _metadata_problems(wheel, f"{DIST}-{version}.dist-info/METADATA")]
     for sdist in sdists:
         with tarfile.open(sdist) as t:
             names = [m.name.split("/", 1)[-1] for m in t.getmembers()]

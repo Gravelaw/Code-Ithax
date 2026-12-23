@@ -30,8 +30,8 @@ GOOD = [
     "codeithax/runner/py_block/codeithax_block.py",
     "codeithax/store/schema_index.sql",
     "codeithax/store/schema_state.sql",
-    f"codeithax-{V}.dist-info/licenses/LICENSE",
-    f"codeithax-{V}.dist-info/METADATA",
+    f"code_ithax-{V}.dist-info/licenses/LICENSE",
+    f"code_ithax-{V}.dist-info/METADATA",
 ]
 URLS = "".join(f"Project-URL: {label}, https://example.org/{label}\n" for label in check.URLS)
 METADATA = (
@@ -43,12 +43,12 @@ METADATA = (
 def _dist(tmp: Path, wheel: list[str], sdist: list[str] | None = None, metadata: str = METADATA) -> Path:
     dist = tmp / "dist"
     dist.mkdir()
-    with zipfile.ZipFile(dist / f"codeithax-{V}-py3-none-any.whl", "w") as z:
+    with zipfile.ZipFile(dist / f"code_ithax-{V}-py3-none-any.whl", "w") as z:
         for name in wheel:
             z.writestr(name, metadata if name.endswith("/METADATA") else "x")
-    with tarfile.open(dist / f"codeithax-{V}.tar.gz", "w:gz") as t:
+    with tarfile.open(dist / f"code_ithax-{V}.tar.gz", "w:gz") as t:
         for name in sdist or ["src/codeithax/__init__.py"]:
-            info = tarfile.TarInfo(f"codeithax-{V}/{name}")
+            info = tarfile.TarInfo(f"code_ithax-{V}/{name}")
             info.size = 1
             t.addfile(info, io.BytesIO(b"x"))
     return dist
@@ -92,7 +92,7 @@ def test_the_tag_the_version_the_files_and_the_licence(tmp_path: Path) -> None:
     assert "tag v9.9.9 does not match the project version 1.2.3 (expected v1.2.3)" in found
     assert any("no LICENSE" in p for p in found) and any("missing codeithax/store/schema_state.sql" in p for p in found)
     assert any(p.endswith("ships .env") for p in found)
-    (dist / "codeithax-0.0.0-py3-none-any.whl").write_bytes((dist / f"codeithax-{V}-py3-none-any.whl").read_bytes())
+    (dist / "code_ithax-0.0.0-py3-none-any.whl").write_bytes((dist / f"code_ithax-{V}-py3-none-any.whl").read_bytes())
     assert any("expected one wheel" in p for p in check.problems(dist, V))
     assert check.main([str(dist)]) == 1
 
@@ -120,4 +120,4 @@ def test_what_pypi_would_show_wrong(tmp_path: Path, metadata: str, problem: str)
 
 def test_a_wheel_without_metadata_fails(tmp_path: Path) -> None:
     found = check.problems(_dist(tmp_path, [n for n in GOOD if not n.endswith("METADATA")]), V)
-    assert any(p.endswith(f"no codeithax-{V}.dist-info/METADATA") for p in found)
+    assert any(p.endswith(f"no code_ithax-{V}.dist-info/METADATA") for p in found)

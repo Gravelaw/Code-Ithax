@@ -478,7 +478,7 @@ wheels = [
 ]
 
 [[package]]
-name = "codeithax"
+name = "code-ithax"
 version = "0.0.1"
 source = { editable = "." }
 dependencies = [
