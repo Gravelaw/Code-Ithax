@@ -182,7 +182,11 @@ CREATE TABLE agg_edges (level TEXT, src TEXT, dst TEXT, kind TEXT, count INTEGER
 CREATE TABLE clusters (id TEXT PRIMARY KEY, subproject TEXT, name TEXT, folder TEXT,
   members TEXT, input_key TEXT);                   -- index.db (ADR-43); members: JSON list of file paths
 CREATE TABLE entry_points (file_id INTEGER, sid INTEGER, ref_id INTEGER,  -- index.db (ADR-51): the
-  kind TEXT, framework TEXT, detail TEXT, line INTEGER);  -- symbol, or the handler reference's target
+  kind TEXT, framework TEXT, detail TEXT, line INTEGER,   -- symbol, or the handler reference's target
+  written TEXT, router TEXT, router_ref INTEGER);          -- a route without prefixes, and its router (ADR-92)
+CREATE TABLE routers (file_id INTEGER, name TEXT, prefix TEXT);  -- index.db (ADR-92): made in the file
+CREATE TABLE mounts (file_id INTEGER, router TEXT, router_ref INTEGER, parent TEXT, parent_ref INTEGER,
+  prefix TEXT, replaces INTEGER);                  -- index.db (ADR-92): a router served below another
 
 CREATE TABLE tests (
   id TEXT PRIMARY KEY, symbol_id TEXT, framework TEXT, runner_id TEXT,
