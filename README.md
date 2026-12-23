@@ -54,7 +54,7 @@ Node has no corepack, as from Node 25). On Windows, use Git Bash or WSL.
 git clone https://github.com/Gravelaw/Code-Ithax.git
 cd Code-Ithax
 scripts/build_release.sh                     # builds the web app, then the wheel in dist/
-uv tool install dist/codeithax-*.whl
+uv tool install dist/code_ithax-*.whl
 codeithax doctor                             # every line should start with [ok ]
 codeithax serve --open path/to/project
 ```

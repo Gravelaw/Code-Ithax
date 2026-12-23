@@ -22,6 +22,8 @@ from pathlib import Path
 from types import ModuleType
 
 ROOT = Path(__file__).resolve().parents[1]
+# The server's distribution name in file names (PyPI's `code-ithax`, normalized as wheels and sdists spell it).
+DIST = "code_ithax"
 
 # Files the installed server needs at run time, beside the Python modules.
 REQUIRED = (
@@ -53,7 +55,7 @@ def project_version(root: Path = ROOT) -> str:
 
 def problems(dist: Path, version: str, tag: str | None = None, jupyter: bool = False) -> list[str]:
     """What is wrong with the build in ``dist``; empty when it can be published."""
-    name = "codeithax_jupyter" if jupyter else "codeithax"
+    name = "codeithax_jupyter" if jupyter else DIST
     out: list[str] = []
     if tag is not None and tag != f"v{version}":
         out.append(f"tag {tag} does not match the project version {version} (expected v{version})")

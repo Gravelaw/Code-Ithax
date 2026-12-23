@@ -34,7 +34,7 @@ tests reach which code, and what a change affects. I want to know where it fails
 - It runs on your computer. It has no telemetry, and your code goes to no server of ours. Code goes to a
   language model only if you set one up and ask it for something.
 - It writes its data to ~/.codeithax, and to your project only when you share notes, views, words or
-  rules through git. To remove it: uv tool uninstall codeithax, then delete ~/.codeithax.
+  rules through git. To remove it: uv tool uninstall code-ithax (or codeithax, if you installed before the rename), then delete ~/.codeithax.
 - It is an early version. Expect wrong or missing links between functions, and tell me about them.
 
 Install: https://gravelaw.github.io/Code-Ithax/guides/first-run/
