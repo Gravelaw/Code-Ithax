@@ -3683,6 +3683,35 @@ helper in `benchmarks/` with any other name. Ruled out: reading `asv.conf.json` 
 - Rules out: Pyright's command line, whose output lists problems and not where names lead; and running both checkers
   after every save.
 
+## ADR-94 Folder rules say which folders may use which, checked against the index
+
+- Status: accepted (2026-12-23, leftovers lane). Implements STATS-10.
+- Problem: a project has layers ("the store never uses the API") that live in people's heads and in documents. The
+  index knows every import and call between files, but nothing compares them with what was meant.
+- Decision:
+  1. The rules are one file, `.codeithax/rules.json`, which git shares and people can edit. A rule names a folder or
+     file, says `may_not_use` or `may_only_use`, lists the others it is about, and may say why. A folder may always
+     use what is inside it, so `may_not_use` with a folder inside its own is no rule. What else the file says is kept
+     when a rule is added or deleted.
+  2. What breaks a rule is worked out from the index when it is asked for (`GET /stats/health`, MCP
+     `get_project_health`, Project stats), so it is right after every index pass and nothing is stored: no schema
+     changes. A break is a pair of files, with the first line of the first that uses the second. Counted are
+     imports (those inside a function too), calls, references, reads, writes and base classes at medium confidence or
+     better and not disputed. A guess by name alone, a test link and coverage break nothing. Neither does a web
+     request to a route (ADR-90), since a frontend that calls the backend's address does not depend on its code, nor
+     a call that only a test run or a stack trace showed (ADR-35), which another machine's index would not have.
+  3. A rule about a folder that holds no indexed file says so, since it would pass for ever after a rename. An
+     entry that is no rule is counted and stays in the file. A file that cannot be read is said, and never
+     written over.
+  4. `codeithax rules FOLDER` indexes a folder and prints each break as `path:line: ...`. It ends with 1 when a
+     rule is broken and with 2 when rules, or a file under a rule's folder, could not be checked, so a CI job can use
+     it.
+- Consequences: this repository's own layers, written as five rules, take 24 ms to check. Libraries from outside the
+  project are not covered, because the index holds no file of theirs. Rules are the same for test files and
+  application code under a folder.
+- Rules out: rules in `state.db`, which would not reach the rest of a team; patterns (`src/*/api`), until someone
+  needs them; and refusing an edit or a commit, which is for the project's CI to do.
+
 ## ADR-96 A coding agent's plan is used from the agent, and API keys are set up by answering questions
 
 - Status: accepted (2026-12-23). Amends ADR-75 (the key is only in the keychain; the subscription route comes

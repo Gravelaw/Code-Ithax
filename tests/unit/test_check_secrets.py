@@ -49,6 +49,12 @@ def _git(root: Path, *args: str) -> None:
         ('{"apiKey": "' + MIXED + '"}', "random value under a secret's name"),
         ("export SERVICE_TOKEN=" + MIXED, "random value under a secret's name"),
         ("  api_key: " + MIXED + "  # ours", "random value under a secret's name"),
+        ("token: str = '" + MIXED + "'", "random value under a secret's name"),
+        ("{token: " + MIXED + ", a: 1}", "random value under a secret's name"),
+        ("PRIVATE_KEY=" + MIXED + ";", "random value under a secret's name"),
+        ("curl -H 'x-api-key: " + MIXED + "'", "random value under a secret's name"),
+        ("Authorization: Bearer " + MIXED, "random value under a secret's name"),
+        ("sk_live_" + MIXED, "Stripe key"),
         ('API_KEY = "' + HEX + '"', "random value under a secret's name"),
         ("password=" + HEX + "e7a0b3f2", "random value under a secret's name"),
         ("-----BEGIN PGP PRIVATE" + " KEY BLOCK-----\nVersion: 1\n\n" + MIXED + MIXED, "private key"),
@@ -96,7 +102,7 @@ def test_files_and_commits_that_would_be_pushed_are_read(
     (tmp_path / "new.py").write_text(f"x = 1\nKEY = '{key}'\n")
     (tmp_path / "web").mkdir()
     (tmp_path / "web" / ".env").write_text("")
-    (tmp_path / ".env.example").write_text("KEY=\n")
+    (tmp_path / ".env.example").write_bytes(b"KEY=\n")  # the same size on Windows
     found = ["new.py:2: Anthropic or OpenAI key", "web/.env: a file that holds credentials"]
     assert check.check(tmp_path, "pushed") == found
     _git(tmp_path, "add", "-A")
@@ -106,6 +112,11 @@ def test_files_and_commits_that_would_be_pushed_are_read(
     left = [line.split(" ", 2)[2] for line in check.check(tmp_path, "pushed")]
     assert left == ["new.py: Anthropic or OpenAI key", "web/.env: a file that holds credentials"]
     assert check.check(tmp_path, "nothing") == []  # no such branch here, as in CI
+    monkeypatch.setattr(check, "MAX_FILE", 5)
+    assert check.check(tmp_path, "nothing") == [
+        ".gitignore: too large to search (5 bytes at most)",
+    ]
+    monkeypatch.undo()
     monkeypatch.setattr(check, "ROOT", tmp_path)
     (tmp_path / "new.py").write_text(key)
     assert check.main() == 1
@@ -119,14 +130,26 @@ def test_no_git_setting_or_name_hides_what_a_commit_added(check: ModuleType, tmp
     _git(tmp_path, "commit", "-qm", "one", "--allow-empty")
     _git(tmp_path, "branch", "pushed")
     _git(tmp_path, "config", "diff.noprefix", "true")
-    for name in ("clé.py", "a b.py"):
-        (tmp_path / name).write_text(key, encoding="utf-8")
+    files = {
+        "clé.py": key.encode(),
+        "a b.py": key.encode(),
+        "data.bin": b"\0\1x\0" + key.encode() + b"\0",
+        "marked.txt": key.encode(),  # git is told it is binary
+        "return.txt": b"one\r" + key.encode() + b"\x0c" + key.encode(),
+        "plus.txt": b"++ " + key.encode(),
+        "windows.txt": key.encode("utf-16"),
+        ".gitattributes": b"marked.txt binary\n",
+    }
+    for name, data in files.items():
+        (tmp_path / name).write_bytes(data)
+    want = {*files} - {".gitattributes"}
+    assert {line.split(":")[0] for line in check.check(tmp_path, "pushed")} == want
     _git(tmp_path, "add", "-A")
     _git(tmp_path, "commit", "-qm", f"two\n\nit works with {key}")
     _git(tmp_path, "rm", "-rq", ".")
     _git(tmp_path, "commit", "-qm", "three")
     found = {line.split(" ", 2)[2] for line in check.check(tmp_path, "pushed")}
-    assert found == {f"{where}: Anthropic or OpenAI key" for where in ("clé.py", "a b.py", "its message")}
+    assert found == {f"{where}: Anthropic or OpenAI key" for where in {*want, "its message"}}
 
 
 def test_this_repository_holds_no_credential(check: ModuleType) -> None:

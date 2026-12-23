@@ -130,6 +130,7 @@ function setup(trend: unknown = TREND, trusted?: boolean, at = "/stats") {
             unused: { count: 0, items: [], disputed: 0, disputed_items: [] },
             unreadable: { count: 0, failed: 0, items: [] },
             notes_needing_review: 0,
+            rules: { count: 0, items: [], skipped: 0, error: null },
           };
         return {
           path_prefix: prefix,
@@ -179,6 +180,7 @@ function setup(trend: unknown = TREND, trusted?: boolean, at = "/stats") {
             ],
           },
           notes_needing_review: 3,
+          rules: { count: 0, items: [], skipped: 0, error: null },
         };
       }
       if (url.pathname === "/api/v1/ws/w1/tests/summary") {
@@ -728,6 +730,7 @@ describe("shareSeries", () => {
         unused: { count: 0, items: [], disputed: 0, disputed_items: [] },
         unreadable: { count: 0, failed: 0, items: [] },
         notes_needing_review: 0,
+        rules: { count: 0, items: [], skipped: 0, error: null },
       };
       return new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
     }) as unknown as typeof globalThis.fetch;

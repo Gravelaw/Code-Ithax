@@ -448,12 +448,50 @@ class UnreadableOut(BaseModel):
     items: list[UnreadableFileOut]
 
 
+class RuleIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    folder: str  # a folder or file of the project
+    kind: Literal["may_not_use", "may_only_use"]
+    to: list[str]  # the folders or files it is about; a folder may always use itself
+    why: str = ""
+
+
+class RuleOut(RuleIn):
+    model_config = ConfigDict(extra="ignore")
+
+    id: str
+
+
+class RuleBreakOut(BaseModel):
+    path: str
+    to: str  # the file it uses
+    kinds: list[str]  # imports | calls | references | reads | writes | inherits
+    uses: int  # links from one to the other
+    line: int | None  # the first of them in ``path``
+    symbol_id: str | None  # what that line is in
+
+
+class RuleResultOut(RuleOut):
+    missing: list[str]  # folders it names that hold no indexed file, renamed ones say
+    count: int  # pairs of files that break it
+    breaks: list[RuleBreakOut]
+
+
+class RulesOut(BaseModel):
+    count: int  # over all rules
+    items: list[RuleResultOut]
+    skipped: int  # entries of the file that are no rule this version reads, said twice, or past the first 100
+    error: str | None  # why `.codeithax/rules.json` cannot be used
+
+
 class ProjectHealthOut(BaseModel):
     path_prefix: str
     cycles: CyclesOut
     unused: UnusedOut
     unreadable: UnreadableOut
     notes_needing_review: int
+    rules: RulesOut  # which folders may use which (`.codeithax/rules.json`)
 
 
 class NoteOut(BaseModel):
