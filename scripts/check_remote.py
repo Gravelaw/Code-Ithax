@@ -99,7 +99,11 @@ def checks(command: str, project: Path, home: Path) -> list[tuple[str, bool, str
     out: list[tuple[str, bool, str]] = []
     doctor = subprocess.run([command, "doctor"], env=env, capture_output=True, text=True, encoding="utf-8", check=False)
     # Only the names of what failed: the rest of a line can hold a path.
-    bad = [m[1] for line in doctor.stdout.splitlines() if (m := re.match(r"\[(?!ok )[^]]*\] ([^:]*)", line))]
+    bad = [
+        m[1]
+        for line in doctor.stdout.splitlines()
+        if (m := re.match(r"\[(?!ok )[^]]*\] (.*?)(?:: |  \(fix: |$)", line))
+    ]
     help_ = ", ".join([*bad, "run `codeithax doctor` to see why"])
     out.append(("codeithax doctor finds nothing wrong", doctor.returncode == 0, help_))
     (project / "area.py").write_text("def area(w, h):\n    return w * h\n", "utf-8")
@@ -148,18 +152,23 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
     command = shutil.which(args.command)
     if command is None:
-        print(f"check_remote: {args.command} is not on PATH here. Install it on this machine first.", file=sys.stderr)
+        print("check_remote: the program is not on PATH here. Install it on this machine first.", file=sys.stderr)
         return 1
     if args.folder and not args.folder.is_dir():
         print("check_remote: --folder is not a folder here.", file=sys.stderr)
         return 1
+    try:
+        # The server may still be closing a file as its folders go (Windows).
+        place = tempfile.TemporaryDirectory(prefix="codeithax-check-", dir=args.folder, ignore_cleanup_errors=True)
+    except OSError:
+        print("check_remote: the small project could not be made in that folder. Can you write there?", file=sys.stderr)
+        return 1
     in_container = Path("/.dockerenv").exists() or Path("/run/.containerenv").exists()
     machine = kind_of_machine(dict(os.environ), in_container)
     print(f"{machine}: {platform.system()} {platform.machine()}, Python {platform.python_version()}")
-    # The server may still be closing a file as its folders go (Windows).
     with (
         tempfile.TemporaryDirectory(prefix="codeithax-home-", ignore_cleanup_errors=True) as home,
-        tempfile.TemporaryDirectory(prefix="codeithax-check-", dir=args.folder, ignore_cleanup_errors=True) as project,
+        place as project,
     ):
         found = checks(command, Path(project), Path(home))
     for says, ok, help_ in found:
