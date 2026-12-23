@@ -918,7 +918,8 @@ class Services:
         through call edges at ``min_confidence`` or above. ``nodes`` holds each symbol once with the
         level it was first reached at; ``truncated`` is set when ``limit`` nodes cut the walk short.
         ``unfollowed`` counts the calls the index could not follow that may belong here (calls by name
-        to the nodes, or calls the nodes make; ``Store.unfollowed_calls``)."""
+        to the nodes, or calls the nodes make; ``Store.unfollowed_calls``). ``disputed`` counts the disputed
+        calls left out at the nodes the walk went through; 0 once they are followed."""
         self._check_id(symbol_id)
         if direction not in {"in", "out"}:
             raise CodeIthaxError("bad_request", "direction must be 'in' or 'out'")
@@ -932,8 +933,10 @@ class Services:
                 raise CodeIthaxError("not_found", f"no symbol {symbol_id}")
             nodes = {root.id: {"id": root.id, "name": root.name, "path": root.path, "kind": root.kind, "depth": 0}}
             edges: list[dict[str, Any]] = []
+            walked: list[str] = []  # the nodes whose calls were read: not those of the last level
             frontier, truncated = [root.id], False
             for level in range(1, depth + 1):
+                walked += frontier
                 reached: list[str] = []
                 for sid in frontier:
                     for e in store.edges(sid, direction, include_disputed=include_disputed):
@@ -964,6 +967,8 @@ class Services:
                         )
                 frontier = reached
             calls_in, calls_out = store.unfollowed_calls(list(nodes))
+            shown = include_disputed and floor <= Confidence.LOW  # each one is low confidence
+            disputed = 0 if shown else sum(store.disputed_calls(walked, direction).values())
         return {
             "root": root.id,
             "direction": direction,
@@ -972,6 +977,7 @@ class Services:
             "edges": edges,
             "truncated": truncated,
             "unfollowed": calls_in if direction == "in" else calls_out,
+            "disputed": disputed,
         }
 
     GRAPH_KINDS = (EdgeKind.CALLS, EdgeKind.IMPORTS, EdgeKind.INHERITS)

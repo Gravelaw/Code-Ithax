@@ -4,6 +4,7 @@ the real ones have their own tests (test_js_test_adapters.py)."""
 from __future__ import annotations
 
 import json
+import sys
 from collections.abc import Iterator
 from pathlib import Path
 from typing import cast
@@ -19,6 +20,7 @@ from codeithax.services.core import Services
 from codeithax.services.node_projects import NodeProjects, node_folders
 from codeithax.tests_sub.js import ADAPTERS
 from codeithax.tests_sub.js.adapters import JsAdapter
+from codeithax.tests_sub.python_env import PythonEnv
 
 
 class Runner:
@@ -230,10 +232,14 @@ def test_a_runner_counts_as_installed_in_its_project_or_hoisted_to_a_folder_abov
     assert found() == (True, ["docs/", "web/"], [])
 
 
-def test_the_services_find_and_run_the_tests_of_a_subfolder(root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("has_python", [False, True])
+def test_the_services_find_and_run_the_tests_of_a_subfolder(
+    root: Path, monkeypatch: pytest.MonkeyPatch, has_python: bool
+) -> None:
     monkeypatch.setattr(testing, "JS_ADAPTERS", (Runner,))
     monkeypatch.setattr(testing, "CPP_ADAPTERS", ())
-    monkeypatch.setattr(testing, "find_python", lambda _root: None)
+    python = PythonEnv(Path(sys.executable), "path") if has_python else None  # no Python test here: not to be blamed
+    monkeypatch.setattr(testing, "find_python", lambda _root: python)
     _package(root, "web")
     _package(root, "site", "vitest absent")
     (root / "web" / "a.test.ts").write_text('import { test } from "vitest";\n\ntest("adds", () => {});\n')
@@ -263,5 +269,12 @@ def test_the_services_find_and_run_the_tests_of_a_subfolder(root: Path, monkeypa
             status = services.job_status(wid, job)
             assert status["state"] == "failed"  # and it blames no missing Python
             assert status["result"]["error"] == "the packages of site (vitest) are not installed"
+
+        _package(root, "docs", "vitest broken")
+        job = services.start_test_discovery(wid)["job_id"]
+        services.jobs.wait(job, timeout=60)
+        assert services.job_status(wid, job)["result"]["error"] == (
+            "vitest: docs: the config is broken; not looked for: site (vitest), whose packages are not installed"
+        )
     finally:
         services.close()

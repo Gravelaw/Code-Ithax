@@ -122,9 +122,13 @@ def _not_installed(known: Mapping[str, _Framework | None]) -> list[dict[str, str
     ]
 
 
+def _named(folders: Iterable[Mapping[str, str]]) -> str:
+    return ", ".join(f"{n['folder']} ({n['framework']})" for n in folders)
+
+
 def _nothing_runs(known: Mapping[str, _Framework | None]) -> JobFailed:
     """Why no framework can run: packages to install in the projects that need them, else no Python."""
-    left = ", ".join(f"{n['folder']} ({n['framework']})" for n in _not_installed(known))
+    left = _named(_not_installed(known))
     return JobFailed(f"the packages of {left} are not installed" if left else NO_PYTHON, "environment")
 
 
@@ -180,6 +184,8 @@ def discover(ws: Workspace, ctx: JobContext) -> dict[str, Any]:
     with ws.index_lock:  # covers edges come only from tests that are still discovered (ADR-34)
         ws.store.relink_tests()
     if errors and not ctx.cancelled():
+        if not_installed:  # a failed job keeps only its error, so it says this too
+            errors["not looked for"] = f"{_named(not_installed)}, whose packages are not installed"
         raise _failed(errors)
     return {
         "frameworks": found,
@@ -216,7 +222,7 @@ def run(ws: Workspace, ctx: JobContext, bus: EventBus, test_ids: list[str] | Non
             for n, fw in known.items()
             if fw is not None and not (built and n in CPP) and fw.adapter.detect(fw.project)
         }
-        if not plan and known[PYTEST] is None and not built:
+        if not plan and not built and (known[PYTEST] is None or _not_installed(known)):
             raise _nothing_runs(known)
         expected = sum(ws.store.tests(n, limit=1)[1] for n in plan)
     started, counts, done = now(), dict.fromkeys(LAST[:4], 0), 0
@@ -335,7 +341,7 @@ def coverage(ws: Workspace, ctx: JobContext, test_ids: list[str] | None) -> dict
             for n, fw in known.items()
             if fw is not None and not (built and n in CPP) and fw.adapter.detect(fw.project)
         }
-        if not plan and known[PYTEST] is None and not built:
+        if not plan and not built and (known[PYTEST] is None or _not_installed(known)):
             raise _nothing_runs(known)
     opts = RunOptions(timeout_s=load_test_timeout(ws.root), cancelled=ctx.cancelled)
     errors: dict[str, str] = {"build": built} if built else {}

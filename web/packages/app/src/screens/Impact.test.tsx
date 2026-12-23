@@ -265,10 +265,19 @@ describe("impact", () => {
 
   it("says callers were left out because the index is not sure of them, and includes them when asked", async () => {
     const user = userEvent.setup();
-    const left: ImpactResult = { ...RESULT, affected: [], unfollowed: 0, hidden: { disputed: 8, low_confidence: 1 } };
+    const left: ImpactResult = {
+      ...RESULT,
+      affected: [],
+      tests: [],
+      flows: [],
+      unfollowed: 0,
+      hidden: { disputed: 8, low_confidence: 1 },
+    };
     const { impacts } = app("/impact?symbol=py%3Aapp%2Farea.py%3Aarea", { result: left });
     expect(await screen.findByText("No confirmed caller.")).toBeTruthy();
     expect(screen.queryByText(/^Nothing calls/)).toBeNull();
+    expect(screen.getByText("No test is linked to this change or its confirmed callers.")).toBeTruthy();
+    expect(screen.getByText("No confirmed path from an entry point reaches the changed code.")).toBeTruthy();
     expect(screen.getByText(/^9 possible callers are left out/)).toBeTruthy();
     expect(impacts().at(-1)?.body).toMatchObject({ min_confidence: "medium", include_disputed: false });
     await user.click(screen.getByRole("button", { name: "Include them" }));

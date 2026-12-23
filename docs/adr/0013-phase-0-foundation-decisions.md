@@ -1753,7 +1753,8 @@ helper in `benchmarks/` with any other name. Ruled out: reading `asv.conf.json` 
   answer may read as "nothing calls it" because of that. `GET /symbol` always counts the callers and
   callees known only by a disputed call (`disputed`). `impact` counts the callers within its depth that it
   left out (`hidden`: `disputed`, and `low_confidence` for those below `min_confidence`), and follows
-  disputed ones with `include_disputed`. The web app says the count wherever a list is empty or short for
+  disputed ones with `include_disputed`. `GET /symbol/calls` (`get_callers`, `get_callees`) counts those left
+  out of its walk (`disputed`). The web app says the count wherever a list is empty or short for
   that reason, with a button that shows them; the Flows tab counts the symbol's own callers, not those
   further up. Rules out turning disputed calls on by default.
 
@@ -3486,5 +3487,6 @@ helper in `benchmarks/` with any other name. Ruled out: reading `asv.conf.json` 
      fails and the earlier tests stay. A run goes through the folders one after the other, and one that cannot
      run fails it once the others have run.
 - Consequences: a trusted workspace runs the test configuration of the projects in it, which its trust already
-  covered. An inner project with its own configuration that an outer one does not include is not found. Python
+  covered. A runner measures only files of its own project, so a test in `packages/app` gives no coverage of the
+  code it runs in `packages/lib`; its static links stay. An inner project with its own configuration that an outer one does not include is not found. Python
   and C++ projects below the workspace folder are still those pytest and CMake find from the workspace folder.

@@ -476,10 +476,8 @@ export function TestsScreen() {
           chosen ? (
             // Keyed by test, so a run started for one test never shows on another.
             <TestDetails key={chosen.id} ws={ws} test={chosen} />
-          ) : (
-            <p className="cx-empty">Select a test to see its last result.</p>
-          )
-        ) : null
+          ) : undefined
+        ) : undefined
       }
     >
       {ws && <TestActions ws={ws} tests={rows} />}
