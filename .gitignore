@@ -17,6 +17,7 @@ node_modules/
 .pypirc
 .netrc
 *.pem
+*.key
 *.p12
 *.pfx
 src/codeithax/webui/

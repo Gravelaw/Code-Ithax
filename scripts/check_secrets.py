@@ -30,16 +30,19 @@ KINDS = {
     "npm token": r"(?<!\w)npm_[A-Za-z0-9]{36}",
     "Azure DevOps or Marketplace token": r"(?<!\w)[A-Za-z0-9]{76}AZDO[A-Za-z0-9]{4}(?!\w)",
     "JSON web token": r"(?<!\w)eyJ[\w-]{15,}\.eyJ[\w-]{15,}\.[\w-]{15,}",
-    "private key": r"-----BEGIN [A-Z ]*PRIVATE KEY-----(?:\s|\\n)*[A-Za-z0-9+/=]{40,}",
+    # A PGP block and a key with a passphrase have a few "Name: value" lines before the key itself.
+    "private key": r"-----BEGIN [A-Z ]*PRIVATE KEY(?: BLOCK)?-----(?:\s|\\n)*(?:[A-Za-z-]+: [^\n\\]*(?:\s|\\n)+){0,5}"
+    r"[A-Za-z0-9+/=]{40,}",
 }
 KNOWN = re.compile("|".join(f"(?P<k{i}>{p})" for i, p in enumerate(KINDS.values())))
-# Any other service's: a long random value written as text and given to a name that says what it is.
+# Any other service's: a long random value, in quotes or up to the next space, under a name that says what it is.
 NAMED = re.compile(
-    r"(?i)(?:api_?-?key|access_?-?key|secret|token|passw(?:or)?d|credential)\w{0,40}[\"']?\s*[:=]\s*[\"']([\w+/=.-]{20,})[\"']"
+    r"(?i)(?:api_?-?key|access_?-?key|secret|token|passw(?:or)?d|credential)\w{0,40}[\"']?\s*[:=]\s*(?:[\"']([\w+/=.-]{20,})[\"']"
+    r"|([\w+/=.-]{20,})(?=\s|\Z))"
 )
 FILES = re.compile(
     r"(?:^|/)(?:\.env(?:\.(?!example$|sample$)[^/]*)?|\.pypirc|\.netrc|id_(?:rsa|dsa|ecdsa|ed25519)|credentials?\.json"
-    r"|[^/]*\.(?:pem|p12|pfx|keystore))$"
+    r"|[^/]*\.(?:pem|key|p12|pfx|keystore))$"
 )
 RUNS = ("abcdefghijklmnopqrstuvwxyz", "0123456789", "1234567890")
 MAX_FILE = 5_000_000
@@ -54,7 +57,9 @@ def _random(value: str) -> bool:
     """Letters and digits mixed with no pattern, as a key is and a name or a path is not."""
     if not (re.search(r"\d", value) and re.search(r"[A-Za-z]", value)):
         return False
-    return -sum(n / len(value) * math.log2(n / len(value)) for n in Counter(value).values()) > 3.7
+    mixed = -sum(n / len(value) * math.log2(n / len(value)) for n in Counter(value).values())
+    # Sixteen different digits give 4 bits at most, and 32 random ones about 3.6 (3.0 in one of a million).
+    return mixed > (3.0 if len(value) >= 32 and re.fullmatch(r"[0-9a-fA-F-]+", value) else 3.7)
 
 
 def secrets(text: str) -> list[tuple[int, str]]:
@@ -67,7 +72,7 @@ def secrets(text: str) -> list[tuple[int, str]]:
     found += [
         (m.start(), "random value under a secret's name")
         for m in NAMED.finditer(text)
-        if not _example(m.group(1)) and _random(m.group(1))
+        if not _example(value := m.group(1) or m.group(2)) and _random(value)
     ]
     return sorted({(text.count("\n", 0, at) + 1, kind) for at, kind in found})
 
@@ -77,16 +82,22 @@ def _git(root: Path, *args: str) -> bytes:
 
 
 def _added(root: Path, base: str) -> Iterator[tuple[str, str]]:
-    """What each commit after ``base`` added, by commit and file: a key that a later commit took out is pushed too."""
-    log = _git(
-        root, "log", "-p", "-m", "--no-color", "--no-ext-diff", "--no-textconv", "--format=%x00%h", f"{base}..HEAD"
-    )
+    """What each commit after ``base`` says and added, by commit and file: a key that a later commit took out is
+    pushed too. The person's own git settings must not hide a file here."""
+    plain = ("-c", "core.quotePath=false", "-c", "diff.noprefix=false", "-c", "diff.mnemonicPrefix=false")
+    options = ("-p", "-m", "--no-color", "--no-ext-diff", "--no-textconv", "--src-prefix=a/", "--dst-prefix=b/")
+    log = _git(root, *plain, "log", *options, "--format=%x00%h%n%B", f"{base}..HEAD")
     for commit in log.decode("utf-8", errors="replace").split("\0")[1:]:
-        for part in re.split(r"(?m)^diff --git ", commit)[1:]:
-            name = re.match(r".* b/(.*)", part)  # an empty or binary file has no other line with its name
+        said, *parts = re.split(r"(?m)^diff --git ", commit)
+        sha, message = said.split("\n", 1)
+        yield f"{sha} its message", message
+        for part in parts:
+            if "\ndeleted file mode" in part:
+                continue
+            # The first line, as an empty or binary file has no other with its name; quoted when it has odd characters.
+            name = re.match(r'.* "?b/(.*?)"?\n', part)
             lines = [line[1:] for line in part.splitlines() if line.startswith("+") and not line.startswith("+++ ")]
-            if name and "\ndeleted file mode" not in part:
-                yield f"{commit[:12].split()[0]} {name[1]}", "\n".join(lines)
+            yield f"{sha} {name[1] if name else part.splitlines()[0]}", "\n".join(lines)
 
 
 def check(root: Path, base: str = "origin/main") -> list[str]:

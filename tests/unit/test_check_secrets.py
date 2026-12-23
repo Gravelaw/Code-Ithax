@@ -12,6 +12,7 @@ import pytest
 
 SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "check_secrets.py"
 MIXED = "Zq7Rt2Lm9Xc4Vb8Nw3Kj6Hf5Gd1Ps0TyUe"  # 34 letters and digits in no order
+HEX = "e3b07f1e" + "93a7bb2f" + "3e10c7f9" + "eb5107fe"  # 32 digits, some often: 3.4 bits each
 
 
 @pytest.fixture(scope="module")
@@ -46,6 +47,18 @@ def _git(root: Path, *args: str) -> None:
         ("-----BEGIN RSA PRIVATE" + " KEY-----\n" + MIXED + MIXED, "private key"),
         ('SERVICE_TOKEN = "' + MIXED + '"', "random value under a secret's name"),
         ('{"apiKey": "' + MIXED + '"}', "random value under a secret's name"),
+        ("export SERVICE_TOKEN=" + MIXED, "random value under a secret's name"),
+        ("  api_key: " + MIXED + "  # ours", "random value under a secret's name"),
+        ('API_KEY = "' + HEX + '"', "random value under a secret's name"),
+        ("password=" + HEX + "e7a0b3f2", "random value under a secret's name"),
+        ("-----BEGIN PGP PRIVATE" + " KEY BLOCK-----\nVersion: 1\n\n" + MIXED + MIXED, "private key"),
+        (
+            "-----BEGIN RSA PRIVATE"
+            + " KEY-----\nProc-Type: 4,ENCRYPTED\nDEK-Info: AES-128-CBC,0F\n\n"
+            + MIXED
+            + MIXED,
+            "private key",
+        ),
     ],
 )
 def test_each_kind_of_credential_is_found(check: ModuleType, text: str, kind: str) -> None:
@@ -61,6 +74,8 @@ def test_each_kind_of_credential_is_found(check: ModuleType, text: str, kind: st
         'token_type = "' + "a1" * 12 + '"',
         "-----BEGIN RSA PRIVATE KEY-----",
         "ask-the-user-allows-each-call",
+        "token: str = secrets.token_urlsafe(32)",
+        'TOKEN_HASH = "' + "a1b2" * 8 + '"',
     ],
 )
 def test_examples_and_plain_words_are_not(check: ModuleType, text: str) -> None:
@@ -96,6 +111,22 @@ def test_files_and_commits_that_would_be_pushed_are_read(
     assert check.main() == 1
     err = capsys.readouterr().err
     assert "new.py:1" in err and key not in err
+
+
+def test_no_git_setting_or_name_hides_what_a_commit_added(check: ModuleType, tmp_path: Path) -> None:
+    key = "sk-ant-" + MIXED
+    _git(tmp_path, "init", "-q", "-b", "main")
+    _git(tmp_path, "commit", "-qm", "one", "--allow-empty")
+    _git(tmp_path, "branch", "pushed")
+    _git(tmp_path, "config", "diff.noprefix", "true")
+    for name in ("clé.py", "a b.py"):
+        (tmp_path / name).write_text(key, encoding="utf-8")
+    _git(tmp_path, "add", "-A")
+    _git(tmp_path, "commit", "-qm", f"two\n\nit works with {key}")
+    _git(tmp_path, "rm", "-rq", ".")
+    _git(tmp_path, "commit", "-qm", "three")
+    found = {line.split(" ", 2)[2] for line in check.check(tmp_path, "pushed")}
+    assert found == {f"{where}: Anthropic or OpenAI key" for where in ("clé.py", "a b.py", "its message")}
 
 
 def test_this_repository_holds_no_credential(check: ModuleType) -> None:
