@@ -31,7 +31,7 @@ or by insane Valve programmers.
 - **Notes pinned to code.** Notes and bookmarks stay attached to their symbol as the code moves.
 - **Run a function.** The Run tab calls a single function with inputs you choose.
 - **Agents get the same index.** `codeithax mcp` gives Claude Code, VS Code, Cursor, Codex and other MCP
-  clients 49 tools: search symbols, find callers and references, tests and coverage, history, impact,
+  clients 52 tools: search symbols, find callers and references, tests and coverage, history, impact,
   error tracing, graph export and more.
 - **In your editor and notebooks.** A VS Code extension adds CodeLens, hovers, gutter marks, the Testing
   view and notes as comment threads; a Jupyter server extension indexes notebooks cell by cell.

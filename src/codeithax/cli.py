@@ -324,11 +324,82 @@ def cmd_llm(args: argparse.Namespace) -> int:
                 if not key.strip():
                     print("no key given")
                     return 2
-                llm_config.set_key(args.provider, key.strip())
+                keep = llm_config.set_key_in_file if args.file else llm_config.set_key
+                keep(args.provider, key.strip())
+        elif args.action == "setup":
+            return _llm_setup()
     except CodeIthaxError as e:
         print(e.detail)
         return 2
     print(json.dumps(llm_config.describe()))
+    return 0
+
+
+def _llm_setup() -> int:
+    """Set an LLM up by answering questions (ADR-96): whose, the key, and one of the models it may use.
+    Nothing is saved until the provider has accepted the key."""
+    import getpass
+
+    from codeithax.core import llm_config
+    from codeithax.core.errors import CodeIthaxError
+    from codeithax.llm import client as llm_client
+
+    if not sys.stdin.isatty():
+        print("setup asks questions, so it needs a terminal; `codeithax llm set` and `llm key` do not")
+        return 2
+
+    def pick(question: str, options: list[str]) -> int:
+        for i, option in enumerate(options, 1):
+            print(f"  {i}. {option}")
+        while True:
+            answer = input(f"{question} [1-{len(options)}]: ").strip()
+            if answer.isdecimal() and 1 <= int(answer) <= len(options):
+                return int(answer) - 1
+
+    try:
+        print("Code-Ithax asks a model only when you press a button for it. Which one?")
+        names = ["Claude, with an Anthropic API key", "OpenAI, with an API key", "A model on this computer"]
+        choice = pick("Your choice", names)
+        if choice == 2:
+            url = input("Its address (Enter for Ollama, http://127.0.0.1:11434/v1): ").strip()
+            model = input("The model's name: ").strip()
+            cfg = {"route": "local", "base_url": url or "http://127.0.0.1:11434/v1", "model": model}
+            llm_config.save(llm_config.check(cfg))
+        else:
+            provider = ("anthropic", "openai")[choice]
+            key = getpass.getpass("Paste the API key (it does not show): ").strip()
+            if not key:
+                print("no key given")
+                return 2
+            offered = llm_client.models(provider, key)
+            if not offered:
+                print("The key works, but may use no model.")
+                return 1
+            print("The key works. It may use these models:")
+            model = offered[pick("Model", offered)]
+            cfg = {"route": "api_key", "provider": provider, "model": model}
+            try:
+                llm_config.set_key(provider, key)
+            except CodeIthaxError as e:
+                if e.code != "unsupported":
+                    raise
+                print("This computer has no keychain to keep the key in.")
+                yes = input("Keep it in a file that only your user account can read? [y/N]: ").strip().lower()
+                if yes not in ("y", "yes"):
+                    print("Nothing was saved.")
+                    return 1
+                llm_config.set_key_in_file(provider, key)
+            llm_config.save(llm_config.check(cfg))
+    except llm_client.LlmError as e:
+        print(f"That did not work: {e}")
+        return 1
+    except CodeIthaxError as e:
+        print(e.detail)
+        return 2
+    except (EOFError, KeyboardInterrupt):
+        print("\nStopped.")
+        return 1
+    print(f"Done: Code-Ithax now uses {model}. Reload its page in the browser.")
     return 0
 
 
@@ -437,13 +508,18 @@ def build_parser() -> argparse.ArgumentParser:
     b.set_defaults(fn=cmd_build)
 
     lm = sub.add_parser("llm", help="set the LLM that writes summaries, or store an API key in the OS keychain")
-    lm.add_argument("action", choices=["set", "clear", "show", "key"], help="key: read a key from standard input")
+    lm.add_argument(
+        "action",
+        choices=["setup", "set", "clear", "show", "key"],
+        help="setup: answer a few questions; key: read a key from standard input",
+    )
     lm.add_argument("--route", choices=["api_key", "local"], help="a provider with an API key, or a local server")
     lm.add_argument("--provider", choices=["anthropic", "openai"], help="api_key: whose API")
     lm.add_argument("--model", help="the model name the provider or server knows")
     lm.add_argument("--base-url", dest="base_url", help="local: an OpenAI-compatible server on this machine")
     lm.add_argument("--max-tokens", dest="max_tokens", type=int, default=4096, help="longest answer, in tokens")
     lm.add_argument("--delete", action="store_true", help="with key: remove the stored key")
+    lm.add_argument("--file", action="store_true", help="with key: keep it in a user-only file, not the keychain")
     lm.set_defaults(fn=cmd_llm)
 
     po = sub.add_parser(

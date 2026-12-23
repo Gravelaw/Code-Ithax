@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "react-aria-components";
 import { must, useApi } from "../../api.tsx";
+import { AskAgent } from "../AskAgent.tsx";
 import { JobProblem } from "../JobRetry.tsx";
 import { useJobRun } from "../jobs.ts";
 
@@ -89,6 +90,13 @@ export function WriteSummary({ ws, onWritten }: { ws: string; onWritten: (id: st
           </p>
         </>
       )}
+      <AskAgent
+        ask={(root) => {
+          const what = !setup && folder.trim() ? `the folder ${folder.trim()} of ${root}` : `the project ${root}`;
+          return `Use code-ithax to write a README for ${what}: read get_summary_context, then save it with save_summary.`;
+        }}
+        saves="You are asked here before it saves its draft, which you then review below."
+      />
       {(write.job?.state === "cancelled" || (write.job?.state === "done" && !written)) && (
         <p className="cx-faint" role="status">
           The summary was stopped before a draft was saved.

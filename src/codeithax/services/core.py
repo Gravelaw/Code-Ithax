@@ -1687,7 +1687,7 @@ class Services:
         """The LLM route the user set up with ``codeithax llm``, and its key; ``unsupported`` without one."""
         cfg = llm_config.load()
         if cfg is None:
-            raise CodeIthaxError("unsupported", "no LLM is set up: run `codeithax llm set` first")
+            raise CodeIthaxError("unsupported", "no LLM is set up: run `codeithax llm setup` first")
         key = llm_config.get_key(str(cfg.provider)) if cfg.route == "api_key" else None
         if cfg.route == "api_key" and not key:
             raise CodeIthaxError(
@@ -1793,6 +1793,50 @@ class Services:
             return {"error_id": error_id, "batch": batch, "hypotheses": len(items), "model": cfg.model}
 
         return self._submit_llm(ws, "explain", error_id, run, "user")
+
+    def error_context(self, wid: str, error_id: str) -> dict[str, Any]:
+        """What an explanation of an error is written from (MCP get_error_context, ADR-96): the redacted
+        error, its path and the top suspects with their code and latest change, and how to answer."""
+        ws = self.workspaces.get(wid)
+        edited = suspects.edits(ws, error_id)
+        with ws.store.snapshot():
+            return {**explain.context(ws, error_id, edited), "how_to_answer": explain.SYSTEM}
+
+    def agent_save_explanation(
+        self,
+        wid: str,
+        error_id: str,
+        hypotheses: list[dict[str, Any]],
+        approval_id: str | None = None,
+        client: str = "mcp",
+    ) -> dict[str, Any]:
+        """An agent's hypotheses about an error (MCP save_explanation) under the folder's agent policy
+        (ADR-96): stored as suggestions, as the model's own are (ADR-76), refused, or pending until the user
+        allows exactly these."""
+        ws = self.workspaces.get(wid)
+        asked = {"error_id": error_id, "hypotheses": hypotheses}
+        approvals.refuse_if_denied(ws, client, "save_explanation", asked)
+        edited = suspects.edits(ws, error_id)
+        with ws.store.snapshot():
+            items = explain.given(ws, error_id, hypotheses, edited)  # never ask the user about what cannot be saved
+            explain.checkable(ws, items)
+        go = approvals.gate(ws, self.bus, client, "save_explanation", asked, lambda: asked, approval_id)
+        if not isinstance(go, approvals.Go):
+            return {"state": "pending", "approval_id": go["id"], "detail": "waiting for the user to allow it"}
+        args = json.dumps(asked, sort_keys=True)
+        try:
+            batch = explain.save(ws, error_id, items, client, "agent")
+        except Exception as e:  # nothing was saved: a retry may, so the user's yes is given back
+            approvals.restore(ws, go)
+            ws.store.log_agent_activity(client, "save_explanation", args, f"not saved: {type(e).__name__}")
+            raise
+        if batch is None:
+            ws.store.log_agent_activity(client, "save_explanation", args, "not saved: not_found")
+            raise CodeIthaxError("not_found", f"no error {error_id}")
+        self.bus.publish("error.explained", ws.id, error=error_id, batch=batch)
+        how = f" with approval {go.approval_id}" if go.approval_id else ""
+        ws.store.log_agent_activity(client, "save_explanation", args, f"explanation {batch}{how}")
+        return {"state": "saved", "batch": batch, "hypotheses": len(items)}
 
     def check_hypothesis(
         self, wid: str, error_id: str, hypothesis_id: str, inputs: dict[str, Any] | None = None

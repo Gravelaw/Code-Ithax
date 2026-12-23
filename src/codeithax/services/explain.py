@@ -188,6 +188,23 @@ def parse(answer: str, known: set[str]) -> list[dict[str, Any]]:
     return out
 
 
+def given(ws: Workspace, error_id: str, hypotheses: Any, edited: dict[str, str]) -> list[dict[str, Any]]:
+    """An agent's hypotheses, read as a model's answer is. An agent can put a mistake right, so what a
+    model's answer would lose without a word is ``bad_request`` here: no hypothesis, too many, one without
+    words, or blame on a symbol that is not one of the suspects shown (ADR-96)."""
+    if not isinstance(hypotheses, list) or not 1 <= len(hypotheses) <= MAX_HYPOTHESES:
+        raise CodeIthaxError("bad_request", f"give 1 to {MAX_HYPOTHESES} hypotheses")
+    known = {s["symbol_id"] for s in suspects.suspects(ws, error_id, edited, TOP_SUSPECTS)["items"]}
+    for h in hypotheses:
+        if not isinstance(h, dict) or not (_clip(h.get("title"), 1) or _clip(h.get("why"), 1)):
+            raise CodeIthaxError("bad_request", "each hypothesis needs a title or a why")
+        if h.get("symbol_id") is not None and not (isinstance(h["symbol_id"], str) and h["symbol_id"] in known):
+            raise CodeIthaxError(
+                "bad_request", "symbol_id must be one of the suspects get_error_context gives, or null"
+            )
+    return parse(json.dumps({"hypotheses": hypotheses}), known)
+
+
 def checkable(ws: Workspace, items: list[dict[str, Any]]) -> None:
     """Keep a hypothesis's case only when it can run as a block of the suspect it blames (ADR-77): inputs
     the block runner takes, for a symbol it can run. Anything else leaves the hypothesis without one."""

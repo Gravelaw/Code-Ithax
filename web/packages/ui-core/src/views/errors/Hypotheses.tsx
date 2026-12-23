@@ -2,6 +2,7 @@ import type { components } from "@codeithax/api-client";
 import { useQuery } from "@tanstack/react-query";
 import { Button } from "react-aria-components";
 import { must, useApi } from "../../api.tsx";
+import { AskAgent } from "../AskAgent.tsx";
 import { JobProblem } from "../JobRetry.tsx";
 import { useJobRun } from "../jobs.ts";
 import { setupCommand, useLlm, whereTo } from "../summaries/WriteSummary.tsx";
@@ -73,6 +74,12 @@ export function Hypotheses(props: {
           </p>
         </>
       )}
+      <AskAgent
+        ask={(root) =>
+          `Use code-ithax to explain error ${id} in ${root}: read get_error_context, then save the likely causes with save_explanation.`
+        }
+        saves="You are asked here before it saves its guesses, which then show below."
+      />
       {llm.isError && (
         <p className="cx-empty" role="alert">
           Could not read the model settings, so no explanation can start. {llm.error.message}

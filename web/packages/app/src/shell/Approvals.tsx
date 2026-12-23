@@ -11,7 +11,7 @@ import { plural } from "@codeithax/ui-core/views/words.ts";
 type Approval = components["schemas"]["ApprovalOut"];
 
 /** What an agent asks to do, in words: which tests, and whether with coverage (ADR-37), which symbol a
- * note goes on, or which block it runs (ADR-58). */
+ * note goes on, which block it runs (ADR-58), or what it wrote (ADR-73, ADR-96). */
 export function requestWords(a: Approval): string {
   const args = a.arguments as { test_ids?: string[] | null; with_coverage?: boolean; symbol_id?: unknown };
   if (a.tool === "run_block")
@@ -22,6 +22,12 @@ export function requestWords(a: Approval): string {
     return typeof args.symbol_id === "string" && args.symbol_id
       ? `${a.client} asks to add this note on ${symbolName(args.symbol_id)}.`
       : `${a.client} asks to add this note.`;
+  if (a.tool === "save_explanation") return `${a.client} asks to save these possible causes of an error.`;
+  if (a.tool === "save_summary") {
+    const path = (a.arguments as { path?: unknown }).path;
+    const of = typeof path === "string" && path ? path : "the project";
+    return `${a.client} asks to save this draft README of ${of} for you to review.`;
+  }
   const ids = Array.isArray(args.test_ids) ? args.test_ids : null;
   const what =
     a.tool === "run_tests" ? (ids === null ? "run every test" : `run ${plural(ids.length, "test")}`) : `use ${a.tool}`;
@@ -37,6 +43,24 @@ export function noteOf(args: unknown): { symbol: string; body: string; tags: str
     // Each tag once, as the server keeps them.
     tags: Array.isArray(a.tags) ? [...new Set(a.tags.filter((t): t is string => typeof t === "string"))] : [],
   };
+}
+
+/** What an agent wrote, as titled texts: the draft of a save_summary, or each cause of a save_explanation
+ * with every part of it, so nothing is saved unseen. */
+export function writtenOf(a: Approval): { title?: string; text: string }[] | undefined {
+  const args = a.arguments as { markdown?: unknown; hypotheses?: unknown };
+  if (a.tool === "save_summary") return [{ text: typeof args.markdown === "string" ? args.markdown : "" }];
+  if (a.tool !== "save_explanation") return undefined;
+  return (Array.isArray(args.hypotheses) ? args.hypotheses : []).map((given: unknown) => {
+    const { title, why, ...rest } = (given ?? {}) as Record<string, unknown>;
+    const more = Object.entries(rest)
+      .filter(([, v]) => v !== null && v !== undefined)
+      .map(([k, v]) => `${k}: ${typeof v === "string" ? v : JSON.stringify(v)}`);
+    return {
+      title: typeof title === "string" ? title : undefined,
+      text: [...(typeof why === "string" ? [why] : []), ...more].join("\n"),
+    };
+  });
 }
 
 const PARTS = [
@@ -112,6 +136,7 @@ function Request({
   const ids = (request.arguments as { test_ids?: string[] | null }).test_ids;
   const note = request.tool === "add_note" ? noteOf(request.arguments) : undefined;
   const block = request.tool === "run_block" ? blockRunOf(request.arguments) : undefined;
+  const written = writtenOf(request);
   return (
     <li className="cx-approval">
       <p id={label}>
@@ -133,6 +158,18 @@ function Request({
               ))}
             </p>
           )}
+        </div>
+      )}
+      {written && (
+        // In full, as text, so it is never allowed unseen.
+        <div className="cx-approval-note">
+          {written.map((w, i) => (
+            // biome-ignore lint/suspicious/noArrayIndexKey: a request's texts never change or move.
+            <div key={i}>
+              {w.title && <strong>{w.title}</strong>}
+              <p className="cx-note-body">{w.text || "(no text)"}</p>
+            </div>
+          ))}
         </div>
       )}
       {block && (
@@ -197,9 +234,8 @@ function Request({
   );
 }
 
-/** Agent requests waiting for the person (ADR-37): an agent's `run_tests`, `add_note` or `run_block` under
- * the `ask` policy waits
- * here until allowed or denied. Every open workspace's pending list is read from
+/** Agent requests waiting for the person (ADR-37): an agent's `run_tests`, `add_note`, `run_block`,
+ * `save_summary` or `save_explanation` under the `ask` policy waits here until allowed or denied. Every open workspace's pending list is read from
  * `GET /approvals?state=pending`, and read again on `approval.requested` and `approval.decided` events,
  * so a request for a workspace that is not on screen is shown too, under its name. */
 export function Approvals({ workspaces }: { workspaces: Workspace[] }) {

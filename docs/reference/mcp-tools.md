@@ -190,6 +190,15 @@ The code one test is linked to: links (symbols, with link confidence and types) 
 | `workspace` |  |  |
 | `test_id` | yes |  |
 
+## `get_error_context`
+
+What an explanation of a traced error is written from: the error, its path, and the top five suspects with their reasons, code and latest change. 'how_to_answer' says what to give save_explanation.
+
+| Parameter | Required | Description |
+|---|---|---|
+| `workspace` |  |  |
+| `error_id` | yes |  |
+
 ## `get_history`
 
 A symbol's change history from git, newest first: each commit that added, modified, renamed, moved or deleted it, with author, time, message and lines added and removed, followed back past renames and moves (symbol_id is the ID the symbol had after each change). walked is how many commits were read; 0 means run walk_history first.
@@ -472,6 +481,17 @@ Run tests: by id (test_ids), the tests linked to a symbol (symbol_id), or every 
 | `test_ids` |  |  |
 | `symbol_id` |  |  |
 | `with_coverage` |  |  |
+| `approval_id` |  |  |
+
+## `save_explanation`
+
+Save your explanation of a traced error, for the user to see beside it in Code-Ithax and check: 1 to 8 hypotheses about its cause, likeliest first, each with title, why, symbol_id (a suspect from get_error_context, or null), check and optionally case. They are kept as suggestions. By default the user must allow each save: on state 'pending', tell the user, and once they allow it call again with the same arguments and the approval_id.
+
+| Parameter | Required | Description |
+|---|---|---|
+| `workspace` |  |  |
+| `error_id` | yes |  |
+| `hypotheses` | yes |  |
 | `approval_id` |  |  |
 
 ## `save_summary`

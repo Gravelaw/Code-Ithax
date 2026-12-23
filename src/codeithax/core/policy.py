@@ -18,7 +18,7 @@ from codeithax.core.errors import CodeIthaxError
 from codeithax.core.paths import home
 
 #: Tools that run code or write data, and so follow the policy.
-GATED_TOOLS = ("run_tests", "add_note", "run_block", "save_summary")
+GATED_TOOLS = ("run_tests", "add_note", "run_block", "save_summary", "save_explanation")
 CHOICES = ("allow", "ask", "deny")
 DEFAULT = "ask"
 #: Tools with another default: calling any function with any arguments is off until the user turns it on.

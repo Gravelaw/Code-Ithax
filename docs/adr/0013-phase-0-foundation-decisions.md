@@ -3654,3 +3654,35 @@ helper in `benchmarks/` with any other name. Ruled out: reading `asv.conf.json` 
   handler still have no symbol to lead to.
 - Rules out: running the application to ask for its routes, which needs its environment and a trusted workspace;
   and reading settings, whose value depends on where the program runs.
+
+## ADR-96 A coding agent's plan is used from the agent, and API keys are set up by answering questions
+
+- Status: accepted (2026-12-23). Amends ADR-75 (the key is only in the keychain; the subscription route comes
+  through MCP sampling), ADR-76 (only the route set by `codeithax llm` explains errors) and ADR-37 (which tools
+  are gated). Implements more of DOC-07 and TRACE-06.
+- Problem: many people pay for a coding agent and have no API key. MCP sampling, the planned way to use that plan,
+  is deprecated, and Anthropic does not let other products sign in with a Claude plan or send requests through
+  one. For those with a key, setup took two commands and a model name known by heart, said nothing of a wrong key
+  until the first request, and was impossible on a machine without a keychain, such as WSL.
+- Decision:
+  1. The agent does the work, signed in to its own plan, and Code-Ithax holds no sign-in of it. It reads what
+     the model would get and saves its text: summaries as before (ADR-73), and now error explanations, with MCP
+     `get_error_context` (`GET /errors/{id}/context`) and `save_explanation` (`POST /errors/{id}/agent-explain`).
+  2. Reading needs no approval and no trust, as the summary context does not: the agent asks, and it can read the
+     folder already. The context is redacted as for a model. Saving is gated by the agent policy as
+     `save_explanation`, `ask` by default, and the approval prompt shows every part of what would be saved.
+  3. An agent's hypotheses are suggestions like a model's (route `agent`, author the client). What a model's
+     answer would lose without a word is an error here, before the user is asked: none or more than eight, one
+     without words, or blame on a symbol that is not one of the suspects shown.
+  4. Errors and Summaries give the words to paste into an agent, for the error or folder on screen.
+  5. `codeithax llm setup` asks which model to use, reads the key without showing it, lists the models the key may
+     use (`GET /v1/models` of the provider), which also checks it, and saves the one picked. Nothing is saved
+     before the provider accepts the key.
+  6. With no keychain, setup offers `~/.codeithax/keys.json`, mode 0600; no is the default. `llm key --file` does
+     the same. A key in that file is read before the keychain, one stored in the keychain later removes it, and
+     `--delete` clears both.
+- Consequences: a Claude plan covers summaries and explanations today, with a paste instead of a button. A key in
+  the file is plain text to any program that runs as the user; the keychain stays the default. Suggested call
+  targets (ADR-78) still need a model of their own.
+- Rules out: signing in to a Claude plan from Code-Ithax or reading Claude Code's stored sign-in; starting an agent
+  program from the server; a key in an environment variable; a silent fallback from the keychain to the file.

@@ -227,7 +227,7 @@ Requirements are grouped by feature area. Priority: **Must** = needed for 1.0, *
 | DOC-04 | Send code to an LLM provider only when the user starts a generation and has set up a provider. | Must |
 | DOC-05 | Mark a summary as stale when its module changes; regenerate only on request. | Should |
 | DOC-06 | Let agents fetch the same context and save summaries through MCP tools. | Should |
-| DOC-07 | Reach an LLM in three ways: an existing subscription (through the user's coding agent via MCP sampling, or VS Code's Language Model API), a provider API key, or a local model (Ollama, LM Studio or any OpenAI-compatible server). | Must |
+| DOC-07 | Reach an LLM in three ways: an existing subscription (through the user's coding agent, which reads the context and saves its text over MCP, or VS Code's Language Model API), a provider API key, or a local model (Ollama, LM Studio or any OpenAI-compatible server). | Must |
 | DOC-08 | Show where the project's own documents (decision records, guides, READMEs) name a symbol or a file, with the passage, so a reader sees why the code is as it is. Only where the name can mean nothing else. | Should |
 
 ### Features adopted from GitNexus and NumbatUI (ADPT)
@@ -374,7 +374,7 @@ The same views appear in three places: the browser app, VS Code panels and Jupyt
 
 ## MCP server
 
-The MCP server gives agents the same index the UI uses, through 49 tools, 4 resources and 3 prompts. It runs over stdio for local agent clients and over Streamable HTTP inside the main app. Tool names follow the style agents already know from [Sourcegraph's MCP server](https://sourcegraph.com/docs/api/mcp).
+The MCP server gives agents the same index the UI uses, through 52 tools, 4 resources and 3 prompts. It runs over stdio for local agent clients and over Streamable HTTP inside the main app. Tool names follow the style agents already know from [Sourcegraph's MCP server](https://sourcegraph.com/docs/api/mcp).
 
 ### Tools
 
@@ -414,6 +414,8 @@ The MCP server gives agents the same index the UI uses, through 49 tools, 4 reso
 | trace\_flow | entry\_id or symbol\_id, depth (1 to 5), min\_confidence, kinds?, limit | The flow from an entry point, or the flows through a symbol from each entry point that reaches it; steps marked covered, calls observed (ADR-51) | None |
 | query\_graph | one SQL `SELECT` over the documented views (`v_symbols`, `v_edges`, `v_files`, `v_entry_points`), limit | Columns and rows, at most 1,000 rows and 2 s, `truncated` (ADR-51 addendum 2) | None |
 | trace\_error | stack trace text, or test run or block run ID | Mapped error path, ranked suspects with reasons, linked tests and recent changes | Stores the error |
+| get\_error\_context | error\_id | The redacted error, its path and the top five suspects with reasons, code and latest change, and how to answer (ADR-96) | None |
+| save\_explanation | error\_id, hypotheses (1 to 8: title, why, symbol\_id, check, case?), approval\_id? | state `saved` with the batch, or `pending` with an approval ID; shown beside the error as suggestions to check | Stores suggestions under the folder's agent policy (allow, ask, deny; ADR-96) |
 
 A run\_block tool (run a function with given arguments) is off by default. Users turn it on per workspace.
 

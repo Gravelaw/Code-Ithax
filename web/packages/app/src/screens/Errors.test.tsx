@@ -176,7 +176,13 @@ const HYPOTHESIS = {
   created_at: "2026-12-13T09:00:00Z",
   suggestion: true,
 };
-const LLM = { route: "api_key", model: "claude-x", provider: "anthropic", key_stored: true, cli: "codeithax llm set" };
+const LLM = {
+  route: "api_key",
+  model: "claude-x",
+  provider: "anthropic",
+  key_stored: true,
+  cli: "codeithax llm setup",
+};
 
 function app(
   path: string,
@@ -223,7 +229,7 @@ function app(
         stale: false,
       });
     if (p === "/api/v1/llm" && opts.llmFails) return json(500, { status: 500, detail: "keyring locked" });
-    if (p === "/api/v1/llm") return json(200, opts.llm ?? { route: null, cli: "codeithax llm set" });
+    if (p === "/api/v1/llm") return json(200, opts.llm ?? { route: null, cli: "codeithax llm setup" });
     let hypotheses = opts.hypotheses ?? [];
     const guessed = p.match(/^\/api\/v1\/ws\/w1\/errors\/([^/]+)\/(hypotheses|explain)$/);
     if (guessed?.[2] === "hypotheses") return json(200, { error_id: guessed[1], items: hypotheses });
@@ -381,9 +387,16 @@ describe("errors", () => {
     app("/errors?error=e1");
     const causes = await screen.findByRole("region", { name: "Possible causes" });
     await waitFor(() =>
-      expect(causes.textContent).toContain("No model is set up to explain errors. Run codeithax llm set"),
+      expect(causes.textContent).toContain("No model is set up to explain errors. Run codeithax llm setup"),
     );
     expect(within(causes).queryByRole("button", { name: /^Explain/ })).toBeNull();
+    // Without a model here, the person's own agent can explain it on their plan (ADR-96).
+    await user.click(await within(causes).findByText(/^Use the plan of your own agent/));
+    const words = within(causes).getByText(/^Use code-ithax to explain error e1 in /);
+    expect(words.textContent).toContain("save_explanation");
+    await user.click(within(causes).getByRole("button", { name: "Copy" }));
+    expect(await within(causes).findByRole("button", { name: "Copied" })).toBeTruthy();
+    expect(await navigator.clipboard.readText()).toBe(words.textContent);
     cleanup();
     app("/errors?error=e1", { llm: LLM, explain: "busy" });
     const busy = await screen.findByRole("region", { name: "Possible causes" });
