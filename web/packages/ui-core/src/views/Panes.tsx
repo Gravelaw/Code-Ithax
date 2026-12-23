@@ -1,5 +1,6 @@
 import { type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
 import { glidePanes, glidePanesNext } from "../motion.ts";
+import { ScreenHelp } from "./help/Help.tsx";
 
 const WIDTH_KEY = "codeithax.inspectorWidth";
 /** The inspector's default width (the `inspector-width` token) and the widest it is let go, as a share of
@@ -218,7 +219,8 @@ export function Panes({
    * stays open until the screen or the view changes, and the fold kept for other views is left as it was. */
   foldInspector?: boolean;
   title: string;
-  /** Keep the heading for screen readers only, when the location bar already names what is shown. */
+  /** Keep the heading for screen readers only, when the location bar already names what is shown. The screen
+   * then puts its ScreenHelp in its own toolbar. */
   quietTitle?: boolean;
   meta?: ReactNode;
   children: ReactNode;
@@ -275,9 +277,18 @@ export function Panes({
         className={inspector === undefined ? "cx-main cx-main-wide" : "cx-main"}
         aria-labelledby="cx-title"
       >
-        <h1 id="cx-title" className={quietTitle ? "cx-visually-hidden" : "cx-title"}>
-          {title}
-        </h1>
+        {quietTitle ? (
+          <h1 id="cx-title" className="cx-visually-hidden">
+            {title}
+          </h1>
+        ) : (
+          <div className="cx-title-row">
+            <h1 id="cx-title" className="cx-title">
+              {title}
+            </h1>
+            <ScreenHelp screen={title} />
+          </div>
+        )}
         {meta && <p className={quietTitle ? "cx-visually-hidden" : "cx-meta"}>{meta}</p>}
         {children}
       </main>
