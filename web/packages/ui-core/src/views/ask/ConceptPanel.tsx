@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { must, useApi } from "../../api.tsx";
+import { said } from "../Announcer.tsx";
 import { KindTag } from "../explorer/KindTag.tsx";
 import { withCode } from "../withCode.tsx";
 import { askAbout, num, plural } from "../words.ts";
@@ -132,6 +133,7 @@ function Decide({ ws, term, concept }: { ws: string; term: string; concept: Conc
   const { meaning, aliases } = draft ?? now;
   const path = { params: { path: { ws }, query: { term } } };
   const save = useMutation({
+    meta: said("Word saved"),
     mutationFn: async (d: Decision | null) => {
       if (d) await api.PUT("/api/v1/ws/{ws}/concept", { ...path, body: d });
       else await api.DELETE("/api/v1/ws/{ws}/concept", path);
@@ -196,7 +198,11 @@ function Decide({ ws, term, concept }: { ws: string; term: string; concept: Conc
           </button>
         )}
       </div>
-      {save.isError && <p className="cx-empty">Could not save. {save.error.message}</p>}
+      {save.isError && (
+        <p role="alert" className="cx-empty">
+          Could not save. {save.error.message}
+        </p>
+      )}
     </form>
   );
 }

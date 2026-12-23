@@ -207,8 +207,9 @@ function TestActions(props: { ws: string; tests: TestRow[]; read: boolean; disco
   );
   const busy = Boolean(live) || discover.running || runAll.running || runFailed.running;
   // The run whose problem is shown, which Retry starts again.
-  // A run with a problem to show comes first; a cancelled one has none but can still be retried.
-  const runs = [discover, runAll, runFailed];
+  // A run with a problem to show comes first, the one started last before the others; a cancelled one has none
+  // but can still be retried.
+  const runs = [discover, runAll, runFailed].sort((a, b) => b.order - a.order);
   const shown = runs.find((r) => r.error) ?? runs.find((r) => r.retry);
   // Untrusted: say how to trust it, up front and in place of the refusal, until the workspace is trusted.
   const { workspace } = useWorkspace();
@@ -248,12 +249,12 @@ function TestActions(props: { ws: string; tests: TestRow[]; read: boolean; disco
         <span className="cx-faint">More than {num(MAX_IDS)} tests failed: run all tests instead.</span>
       )}
       {live && (
-        <span className="cx-faint" role="status">
-          {jobWords(live)}
-        </span>
+        // Not a status of its own: the status line, or the panel's root, says it aloud, and would say it twice.
+        <span className="cx-faint">{jobWords(live)}</span>
       )}
       {error && (
-        <p className="cx-empty" role="alert">
+        // A new element for each run: the same words twice in a row are read twice.
+        <p key={shown?.order} className="cx-empty" role="alert">
           {error}
         </p>
       )}

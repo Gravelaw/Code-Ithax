@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { Button } from "react-aria-components";
 import { must, useApi } from "../api.tsx";
 import { useWorkspace } from "../workspace.ts";
+import { said } from "./Announcer.tsx";
 import { ErrorPath } from "./errors/ErrorPath.tsx";
 import { Hypotheses } from "./errors/Hypotheses.tsx";
 import { errorMeaning } from "./errors/meaning.ts";
@@ -210,6 +211,7 @@ export function ErrorView(props: {
   const [confirm, setConfirm] = useState(false);
   const err = useTracedError(ws, id);
   const remove = useMutation({
+    meta: said("Error deleted"),
     mutationFn: async () => {
       await api.DELETE("/api/v1/ws/{ws}/errors/{error_id}", { params: { path: { ws, error_id: id } } });
     },
@@ -281,7 +283,11 @@ export function ErrorView(props: {
           Delete
         </Button>
       )}
-      {remove.isError && <p className="cx-empty">Could not delete the error. {remove.error.message}</p>}
+      {remove.isError && (
+        <p role="alert" className="cx-empty">
+          Could not delete the error. {remove.error.message}
+        </p>
+      )}
     </section>
   );
 }
@@ -367,6 +373,7 @@ export function ErrorsScreen() {
       ),
   });
   const trace = useMutation({
+    meta: said((d: { e: TracedError }) => `Traced: ${d.e.error_type ?? "Error"}, ${d.e.message}`),
     mutationFn: async (text: string) => ({
       ws,
       e: must(
@@ -441,7 +448,11 @@ export function ErrorsScreen() {
               Trace
             </Button>
           </form>
-          {trace.isError && tracedIn === ws && <p className="cx-empty">Could not trace it. {trace.error.message}</p>}
+          {trace.isError && tracedIn === ws && (
+            <p role="alert" className="cx-empty">
+              Could not trace it. {trace.error.message}
+            </p>
+          )}
           {trace.data?.e.repeated && trace.data.ws === ws && trace.data.e.id === shown && (
             <p className="cx-faint">{`Seen before: now ${plural(trace.data.e.count, "time")}.`}</p>
           )}

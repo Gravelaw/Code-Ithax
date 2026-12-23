@@ -4,6 +4,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { Button } from "react-aria-components";
 import { must, useApi } from "../../api.tsx";
+import { said } from "../Announcer.tsx";
 import { localDate } from "../explorer/History.tsx";
 import { MoveTo } from "./MoveTo.tsx";
 import { Markdown } from "./markdown.tsx";
@@ -78,11 +79,13 @@ export function useNoteWrites(ws: string) {
   const client = useQueryClient();
   const done = () => client.invalidateQueries({ queryKey: ["notes", ws] });
   const add = useMutation({
+    meta: said("Note added"),
     mutationFn: async (v: { symbol_id: string; body: string; tags: string[]; author: string }) =>
       must((await api.POST("/api/v1/ws/{ws}/notes", { params: { path: { ws } }, body: v })).data),
     onSuccess: done,
   });
   const change = useMutation({
+    meta: said("Note changed"),
     mutationFn: async (v: { id: string; body?: string; tags?: string[]; status?: string; symbol_id?: string }) => {
       const { id, ...body } = v;
       return must(
@@ -92,6 +95,7 @@ export function useNoteWrites(ws: string) {
     onSuccess: done,
   });
   const remove = useMutation({
+    meta: said("Note deleted"),
     mutationFn: async (id: string) => {
       // The client throws on a refusal; a 204 has no body.
       await api.DELETE("/api/v1/ws/{ws}/notes/{note_id}", { params: { path: { ws, note_id: id } } });

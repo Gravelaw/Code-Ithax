@@ -8,6 +8,7 @@ import { cleanup, render, screen, waitFor, within } from "@testing-library/react
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
 import { App } from "../App.tsx";
+import { aloud } from "../aloud.ts";
 
 const step = (n: number, name: string, more: object = {}) => ({
   step: n,
@@ -199,6 +200,7 @@ describe("Ask", () => {
     await user.type(within(panel).getByLabelText("Other words for it"), "shipment, , box ");
     await user.click(within(panel).getByRole("button", { name: "Approve" }));
     expect(await within(panel).findByText("Also called shipment, box.")).toBeTruthy();
+    expect(aloud()).toBe("Word saved");
     expect(sent.at(-1)).toEqual([
       "PUT",
       "parcel",
@@ -210,6 +212,15 @@ describe("Ask", () => {
     await user.click(within(panel).getByRole("button", { name: "Back to the draft" }));
     expect(await within(panel).findByText(/Draft · from/)).toBeTruthy();
     expect(sent.at(-1)?.[0]).toBe("DELETE");
+  });
+
+  it("says at once that a word could not be saved (NFR-11)", async () => {
+    const { user, server } = setup("/ask?word=parcel");
+    const panel = await screen.findByRole("complementary", { name: "Inspector" });
+    const approve = await within(panel).findByRole("button", { name: "Approve" });
+    server.broken = true;
+    await user.click(approve);
+    expect((await within(panel).findByRole("alert")).textContent).toBe("Could not save. it broke");
   });
 
   it("decides on the word it shows when it was opened by another word for it, and closes the form", async () => {

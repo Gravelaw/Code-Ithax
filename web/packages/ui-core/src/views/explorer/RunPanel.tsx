@@ -3,6 +3,7 @@ import { Link } from "@tanstack/react-router";
 import { useRef, useState } from "react";
 import { Button } from "react-aria-components";
 import { must, useApi } from "../../api.tsx";
+import { said } from "../Announcer.tsx";
 import { JobRetry } from "../JobRetry.tsx";
 import { useJobRun } from "../jobs.ts";
 import { msText } from "../words.ts";
@@ -247,6 +248,7 @@ export function RunPanel({ ws, id, method, lang = "py" }: { ws: string; id: stri
       must((await api.GET("/api/v1/ws/{ws}/blocks/cases", { params: { path: { ws }, query: { id } } })).data),
   });
   const save = useMutation({
+    meta: said("Case saved"),
     mutationFn: async (inputs: Inputs) =>
       must(
         (
@@ -262,6 +264,7 @@ export function RunPanel({ ws, id, method, lang = "py" }: { ws: string; id: stri
     },
   });
   const remove = useMutation({
+    meta: said("Case deleted"),
     mutationFn: async (caseId: string) => {
       await api.DELETE("/api/v1/ws/{ws}/blocks/cases/{case_id}", { params: { path: { ws, case_id: caseId } } });
     },
@@ -416,9 +419,17 @@ export function RunPanel({ ws, id, method, lang = "py" }: { ws: string; id: stri
         </div>
       </form>
       {invalid && <p role="alert">{invalid}</p>}
-      {run.error && <p className="cx-empty">{run.error}</p>}
+      {run.error && (
+        <p className="cx-empty" role="alert">
+          {run.error}
+        </p>
+      )}
       <JobRetry run={run} />
-      {stop.isError && <p className="cx-empty">Could not stop the run. {stop.error.message}</p>}
+      {stop.isError && (
+        <p className="cx-empty" role="alert">
+          Could not stop the run. {stop.error.message}
+        </p>
+      )}
       {result?.status && <RunResult r={result} timeout={limits.timeout} memory={limits.memory} />}
       <section aria-label="Cases">
         <h3 className="cx-rel-head">Cases</h3>
@@ -438,12 +449,20 @@ export function RunPanel({ ws, id, method, lang = "py" }: { ws: string; id: stri
             Save these inputs
           </Button>
         </form>
-        {save.isError && <p className="cx-empty">Could not save the case. {save.error.message}</p>}
+        {save.isError && (
+          <p role="alert" className="cx-empty">
+            Could not save the case. {save.error.message}
+          </p>
+        )}
         {cases.isError && <p className="cx-empty">Could not load the cases. {cases.error.message}</p>}
         {cases.data && cases.data.items.length === 0 && (
           <p className="cx-faint">No cases yet: name the inputs above to keep them.</p>
         )}
-        {remove.isError && <p className="cx-empty">Could not delete the case. {remove.error.message}</p>}
+        {remove.isError && (
+          <p role="alert" className="cx-empty">
+            Could not delete the case. {remove.error.message}
+          </p>
+        )}
         <ul className="cx-rel-list" aria-label="Saved cases">
           {cases.data?.items.map((c) => {
             const i = c.inputs as Inputs;

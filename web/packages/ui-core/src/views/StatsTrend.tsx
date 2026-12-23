@@ -71,6 +71,8 @@ function Earlier({ ws }: { ws: string }) {
     async () => must((await api.POST("/api/v1/ws/{ws}/history/walk", { params: { path: { ws } } })).data),
     "history read",
     ["history", "hotspots", "stats-trend"],
+    undefined,
+    (end) => end.state === "done" && !end.result?.trend,
   );
   const live = useLiveJob(ws, "history.walk");
   const walking = walk.running || Boolean(live);
@@ -89,7 +91,11 @@ function Earlier({ ws }: { ws: string }) {
       <Button className="cx-button" onPress={walk.run} isDisabled={walking}>
         {walking ? "Reading the git history" : "Add earlier commits"}
       </Button>
-      {walk.error && <p className="cx-empty">{walk.error}</p>}
+      {walk.error && (
+        <p className="cx-empty" role="alert">
+          {walk.error}
+        </p>
+      )}
       <JobRetry run={walk} />
     </>
   );

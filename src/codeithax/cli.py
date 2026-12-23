@@ -282,7 +282,7 @@ def doctor_checks() -> list[dict[str, Any]]:
     checks.append({"check": "tree-sitter python grammar", "ok": ts})
     ws_ok = importlib.util.find_spec("websockets") is not None
     checks.append(
-        {"check": "websocket library", "ok": ws_ok, "fix": None if ws_ok else "reinstall codeithax (websockets)"}
+        {"check": "websocket library", "ok": ws_ok, "fix": None if ws_ok else "reinstall code-ithax (websockets)"}
     )
     checks.append({"check": "home", "ok": True, "value": str(home())})
     try:

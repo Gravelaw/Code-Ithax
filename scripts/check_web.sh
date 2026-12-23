@@ -3,6 +3,7 @@
 # test, check npm licences, build. Run before every push that touches web/ or design/system/tokens.json.
 #   scripts/check_web.sh          all checks
 #   scripts/check_web.sh build    install, generate and build only (the server then serves the app)
+#   scripts/check_web.sh build-jupyter   the same for the parts of codeithax-jupyter
 set -euo pipefail
 cd "$(dirname "$0")/../web"
 # shellcheck source=web_pnpm.sh
@@ -18,6 +19,10 @@ pnpm tokens
 pnpm api
 if [[ "${1:-}" == "build" ]]; then
   pnpm --filter @codeithax/app build
+  exit 0
+elif [[ "${1:-}" == "build-jupyter" ]]; then
+  pnpm --filter @codeithax/jupyterlab build
+  pnpm --filter @codeithax/jupyterlab-extension build
   exit 0
 fi
 pnpm lint

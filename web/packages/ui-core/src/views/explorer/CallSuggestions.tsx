@@ -38,6 +38,8 @@ export function CallSuggestions({ ws, id, onSelect }: { ws: string; id: string; 
       must((await api.POST("/api/v1/ws/{ws}/symbol/suggest-calls", { params: { path: { ws }, query: { id } } })).data),
     "suggestion of call targets",
     ["call-suggestions"],
+    undefined,
+    () => true,
   );
   const items = list.data?.items ?? [];
   const ready = llm.data && !setupCommand(llm.data);

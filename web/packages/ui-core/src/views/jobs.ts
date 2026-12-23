@@ -1,27 +1,72 @@
 import { ApiError } from "@codeithax/api-client";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { must, useApi } from "../api.tsx";
+import { dropPolled, polledJob } from "../live.ts";
 import { all, type QueryName } from "../queries.ts";
+import { type End, starting, tell } from "../said.ts";
 import { untrustedCommand } from "./TrustNotice.tsx";
 
 const ENDED = ["done", "failed", "cancelled"];
-type JobState = { state: string; progress?: number; detail?: string | null; result?: Record<string, unknown> | null };
+type JobState = {
+  type?: string;
+  state: string;
+  progress?: number;
+  detail?: string | null;
+  result?: Record<string, unknown> | null;
+};
 
-/** Starts a workspace job and follows it by polling, so it works without the event stream too. */
+let begun = 0;
+
+/** Starts a workspace job and follows it by polling, so it works without the event stream too. The view shows
+ * `error` with `role="alert"`; `says` holds for the other ends that it says in a status of its own, which are then
+ * not said a second time (`Announcer`). */
 export function useJobRun(
   ws: string,
   start: () => Promise<unknown>,
   what: string,
   refresh: QueryName[] = ["files"],
   onStarted?: (job: string) => void,
+  says?: (end: End) => boolean,
 ) {
   const api = useApi();
   const client = useQueryClient();
   // Each start gets its own run number, so a reused job id never reads an old cached state.
   const [run, setRun] = useState<{ job: string; n: number }>();
+  // Its place among every start on this page: the latest is the one to show where several share a line.
+  const [order, setOrder] = useState(0);
+  const own = useRef(says);
+  own.current = says;
+  // What this view says of its job's end, from the moment the id is known until it goes or starts another.
+  const untell = useRef<() => void>(undefined);
+  const mounted = useRef(true);
+  // The job polled now, until its end was read: a later read of an ended job is no news.
+  const polled = useRef<string>(undefined);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      untell.current?.();
+      if (polled.current) dropPolled(polled.current);
+    };
+  }, []);
+  const follow = async <T>(request: () => Promise<T>): Promise<T> => {
+    setOrder(++begun);
+    const settled = starting();
+    try {
+      const answer = await request();
+      untell.current?.();
+      untell.current = mounted.current
+        ? tell((answer as { job_id: string }).job_id, (end) => end.state === "failed" || Boolean(own.current?.(end)))
+        : undefined;
+      polled.current = (answer as { job_id: string }).job_id;
+      return answer;
+    } finally {
+      settled();
+    }
+  };
   const begin = useMutation({
-    mutationFn: start,
+    mutationFn: () => follow(start),
     onSuccess: (data) => {
       const job = (data as { job_id: string }).job_id;
       setRun((r) => ({ job, n: (r?.n ?? 0) + 1 }));
@@ -35,15 +80,26 @@ export function useJobRun(
     queryFn: async () => {
       const res = await api.GET("/api/v1/ws/{ws}/jobs/{job_id}", { params: { path: { ws, job_id: run?.job ?? "" } } });
       const data = must(res.data) as JobState;
+      if (mounted.current && run && polled.current === run.job) {
+        polledJob(client, ws, run.job, data);
+        if (ENDED.includes(data.state)) polled.current = undefined;
+      }
       // What the job changed is read again once it ends.
       if (ENDED.includes(data.state)) await Promise.all(refresh.map((key) => client.invalidateQueries(all(key, ws))));
       return data;
     },
   });
+  // A job whose state cannot be read any more does not go on as running.
+  const lost = state.isError;
+  useEffect(() => {
+    if (lost && polled.current) dropPolled(polled.current);
+  }, [lost]);
   // Retry (POST /jobs/{id}/retry): the ended job again, with what it was started with, followed as a new run.
   const again = useMutation({
-    mutationFn: async (job: string) =>
-      must((await api.POST("/api/v1/ws/{ws}/jobs/{job_id}/retry", { params: { path: { ws, job_id: job } } })).data),
+    mutationFn: (job: string) =>
+      follow(async () =>
+        must((await api.POST("/api/v1/ws/{ws}/jobs/{job_id}/retry", { params: { path: { ws, job_id: job } } })).data),
+      ),
     onSuccess: (data) => setRun((r) => ({ job: data.job_id, n: (r?.n ?? 0) + 1 })),
   });
   const running =
@@ -73,6 +129,7 @@ export function useJobRun(
     },
     retry: retryable && run ? () => again.mutate(run.job) : undefined,
     what,
+    order,
     running,
     error,
     /** The `codeithax trust` command, when the start was refused because the workspace is not trusted. */

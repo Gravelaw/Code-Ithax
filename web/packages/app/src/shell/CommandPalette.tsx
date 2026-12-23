@@ -45,7 +45,15 @@ function useSettled(value: string, ms = 150): string {
 }
 
 /** ⌘K palette: go to a symbol or a file, or run a command (design/system/README.md, principle 8). */
-export function CommandPalette({ isOpen, onOpenChange }: { isOpen: boolean; onOpenChange: (open: boolean) => void }) {
+export function CommandPalette({
+  isOpen,
+  onOpenChange,
+  onHelp,
+}: {
+  isOpen: boolean;
+  onOpenChange: (open: boolean) => void;
+  onHelp: () => void;
+}) {
   const api = useApi();
   const navigate = useNavigate();
   const openSymbol = useRouterState({
@@ -117,6 +125,7 @@ export function CommandPalette({ isOpen, onOpenChange }: { isOpen: boolean; onOp
           },
         ]
       : []),
+    { id: "help", label: "Help: what the screens and words mean", run: onHelp },
     theme("paper", "Use the Paper theme (light)"),
     theme("ink", "Use the Ink theme (dark)"),
     theme("system", "Follow the system theme"),

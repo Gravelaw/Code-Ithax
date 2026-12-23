@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { Button } from "react-aria-components";
 import { must, useApi } from "../../api.tsx";
+import { said } from "../Announcer.tsx";
 import { plural } from "../words.ts";
 
 type Cluster = components["schemas"]["ClusterOut"];
@@ -22,6 +23,7 @@ export function ClusterPanel({ ws, id, onRenamed }: { ws: string; id: string; on
   // The field starts from the cluster's name, and again after each save.
   useEffect(() => setName(cluster?.name ?? ""), [cluster?.name]);
   const change = useMutation({
+    meta: said("Cluster changed"),
     mutationFn: async (body: { name?: string; pinned?: boolean }) =>
       must(
         (await api.PATCH("/api/v1/ws/{ws}/clusters/{cluster_id}", { params: { path: { ws, cluster_id: id } }, body }))

@@ -47,6 +47,8 @@ export function Hypotheses(props: {
       ),
     "explanation",
     ["error-hypotheses"],
+    undefined,
+    (end) => !end.result?.batch,
   );
   const items = list.data?.items ?? [];
   const setup = llm.data ? setupCommand(llm.data) : undefined;

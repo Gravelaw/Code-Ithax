@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { ToggleButton } from "react-aria-components";
 import { KIND_TAG } from "../../model.ts";
+import { ScreenHelp } from "../help/Help.tsx";
 import { Segmented } from "../Segmented.tsx";
 
 export type ViewMode = "graph" | "code" | "split";
@@ -144,6 +145,7 @@ export function ExplorerToolbar({
         Legend {legend ? "▾" : "▸"}
       </ToggleButton>
       {children}
+      <ScreenHelp screen="Explorer" />
     </div>
   );
 }
