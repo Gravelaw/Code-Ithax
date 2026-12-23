@@ -1,6 +1,6 @@
 import { ApiError, type components } from "@codeithax/api-client";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { getRouteApi, useNavigate } from "@tanstack/react-router";
+import { getRouteApi } from "@tanstack/react-router";
 import { useCallback, useDeferredValue, useMemo, useState } from "react";
 import { Button, ToggleButton, ToggleButtonGroup } from "react-aria-components";
 import { must, useApi } from "../api.tsx";
@@ -10,6 +10,7 @@ import { Panes } from "./Panes.tsx";
 import { lineDiff, linesOf } from "./summaries/lineDiff.ts";
 import { setupCommand, useLlm, WriteSummary } from "./summaries/WriteSummary.tsx";
 import "./summaries/summaries.css";
+import { among, useSetSearch } from "./address.ts";
 import { When } from "./time.tsx";
 
 const route = getRouteApi("/summaries");
@@ -39,9 +40,14 @@ export function SummariesScreen() {
   const api = useApi();
   const { workspace } = useWorkspace();
   const ws = workspace?.id ?? "";
-  const navigate = useNavigate();
-  const selected = route.useSearch().summary;
-  const [show, setShow] = useState<Show>("draft");
+  const search = route.useSearch();
+  const set = useSetSearch<typeof search>();
+  const selected = search.summary;
+  const show = among(
+    SHOW.map(([id]) => id),
+    search.show,
+    "draft",
+  );
   const list = useQuery({
     queryKey: ["summaries", ws, show],
     enabled: Boolean(ws),
@@ -58,10 +64,7 @@ export function SummariesScreen() {
   // "Write one above" only while there is a form above: WriteSummary shows how to set a model up otherwise.
   const llm = useLlm();
   const canWrite = llm.data !== undefined && setupCommand(llm.data) === undefined;
-  const open = useCallback(
-    (summary: string) => navigate({ to: "/summaries", resetScroll: false, search: { summary } }),
-    [navigate],
-  );
+  const open = useCallback((summary: string) => set({ summary }, true), [set]);
   return (
     <Panes
       picked={selected}
@@ -76,7 +79,10 @@ export function SummariesScreen() {
         selectionMode="single"
         disallowEmptySelection
         selectedKeys={[show]}
-        onSelectionChange={(keys) => setShow([...keys][0] as Show)}
+        onSelectionChange={(keys) => {
+          const to = [...keys][0] as Show;
+          void set({ show: to === "draft" ? undefined : to });
+        }}
       >
         {SHOW.map(([id, label]) => (
           <ToggleButton key={id} id={id} className="cx-seg-item">

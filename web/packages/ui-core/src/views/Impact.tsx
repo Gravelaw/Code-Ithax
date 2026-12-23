@@ -18,6 +18,7 @@ import { distanceText, noTestsText, useTestsFound } from "./testsFound.ts";
 import "./explorer/explorer.css";
 import "./overview/overview.css";
 import "./impact.css";
+import { useSetSearch } from "./address.ts";
 
 export type ImpactResult = components["schemas"]["ImpactOut"];
 type TestToRun = components["schemas"]["ImpactTestOut"];
@@ -41,17 +42,22 @@ const shortName = (id: string) => id.split(/::?/).at(-1) ?? id;
 // Reads of these are not followed (services/impact.py), so "nothing reads it" would be a guess.
 const NAMED_ONLY = new Set(["class", "struct", "interface", "module", "namespace", "type_alias"]);
 
+const DEPTHS = [1, 2, 3, 4, 5];
+const DEPTH = 3;
+
 export function ImpactScreen() {
   const api = useApi();
   const { workspace } = useWorkspace();
   const ws = workspace?.id ?? "";
   const navigate = useNavigate();
-  const symbol = route.useSearch().symbol ?? "";
+  const search = route.useSearch();
+  const set = useSetSearch<typeof search>();
+  const symbol = search.symbol ?? "";
   const [draft, setDraft] = useState("");
   const [diff, setDiff] = useState("");
   // Low-confidence and disputed callers are left out, and counted, until the person asks for them.
-  const [unsure, setUnsure] = useState(false);
-  const [depth, setDepth] = useState(3);
+  const unsure = search.unsure ?? false;
+  const depth = DEPTHS.find((d) => d === search.depth) ?? DEPTH;
   // A diff belongs to the workspace it was pasted in.
   const [diffOf, setDiffOf] = useState(ws);
   if (diffOf !== ws) {
@@ -104,8 +110,15 @@ export function ImpactScreen() {
   const depthField = (
     <label className="cx-field-label">
       Callers up to
-      <select className="cx-input" value={depth} onChange={(e) => setDepth(Number(e.target.value))}>
-        {[1, 2, 3, 4, 5].map((d) => (
+      <select
+        className="cx-input"
+        value={depth}
+        onChange={(e) => {
+          const to = Number(e.target.value);
+          void set({ depth: to === DEPTH ? undefined : to });
+        }}
+      >
+        {DEPTHS.map((d) => (
           <option key={d} value={d}>
             {`${d} ${d === 1 ? "call" : "calls"}`}
           </option>
@@ -117,7 +130,7 @@ export function ImpactScreen() {
   useFollow(ws, symbol ? { symbol } : undefined);
   const side = useFilesSide(ws, {
     selected: symbol || undefined,
-    onSymbol: (id) => navigate({ to: "/impact", search: { symbol: id } }),
+    onSymbol: (id) => set({ symbol: id }, true),
   });
   return (
     <Panes
@@ -140,7 +153,7 @@ export function ImpactScreen() {
             <span className="cx-faint">{symbol.split(":")[1]}</span>
           </p>
           {depthField}
-          <Button className="cx-button" onPress={() => navigate({ to: "/impact", search: {} })}>
+          <Button className="cx-button" onPress={() => set({ symbol: undefined }, true)}>
             Paste a diff instead
           </Button>
         </div>
@@ -271,7 +284,7 @@ export function ImpactScreen() {
                 {hidden === 1 ? "1 possible caller is" : `${hidden.toLocaleString("en")} possible callers are`} left
                 out, because the index is not sure of {hidden === 1 ? "it" : "them"}. Entry points and tests may be
                 missing too.{" "}
-                <button type="button" className="cx-link" onClick={() => setUnsure(true)}>
+                <button type="button" className="cx-link" onClick={() => void set({ unsure: true })}>
                   Include {hidden === 1 ? "it" : "them"}
                 </button>
               </p>
@@ -279,7 +292,7 @@ export function ImpactScreen() {
             {unsure && (
               <p className="cx-faint">
                 Callers the index is not sure of are included.{" "}
-                <button type="button" className="cx-link" onClick={() => setUnsure(false)}>
+                <button type="button" className="cx-link" onClick={() => void set({ unsure: undefined })}>
                   Leave them out
                 </button>
               </p>

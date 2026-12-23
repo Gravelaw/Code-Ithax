@@ -110,7 +110,14 @@ const symbolOf = (id: string, is_test: boolean) => {
 /** Set by a test that holds the next /definition answers back until it says so. */
 let held: Promise<void> | undefined;
 
-function setup(path: string, symbolStatus = 200, stale = false, isTest = false, linkedBy = "coverage") {
+function setup(
+  path: string,
+  symbolStatus = 200,
+  stale = false,
+  isTest = false,
+  linkedBy = "coverage",
+  measured: boolean | "fails" = true,
+) {
   held = undefined;
   const fetch = (async (req: Request) => {
     const url = new URL(req.url);
@@ -162,19 +169,26 @@ function setup(path: string, symbolStatus = 200, stale = false, isTest = false, 
             },
           ];
         case "/api/v1/ws/w1/tests/coverage": {
+          if (measured === "fails") return [500, { status: 500, title: "Broken" }];
           const t = url.searchParams.get("test");
           const lines = t === "t-pass" ? [10, 11, 12, 14] : [10, 11];
           return [
             200,
             {
               test_id: t,
-              run_id: "r",
-              measured: true,
-              items: [
-                { symbol_id: ID, lines, line_ratio: 0.5, stale: false },
-                // Coverage measured before the file changed: its lines are not marked.
-                ...(stale && t === "t-fail" ? [{ symbol_id: ID, lines: [12], line_ratio: 0.1, stale: true }] : []),
-              ],
+              run_id: measured ? "r" : null,
+              measured,
+              // A test linked another way ran none of the symbol when it was measured.
+              items:
+                linkedBy !== "coverage"
+                  ? []
+                  : [
+                      { symbol_id: ID, lines, line_ratio: 0.5, stale: false },
+                      // Coverage measured before the file changed: its lines are not marked.
+                      ...(stale && t === "t-fail"
+                        ? [{ symbol_id: ID, lines: [12], line_ratio: 0.1, stale: true }]
+                        : []),
+                    ],
             },
           ];
         }
@@ -273,7 +287,7 @@ describe("Reading mode", () => {
   });
 
   it("calls no line not covered while its linked tests were never measured", async () => {
-    setup(`/read?symbol=${encodeURIComponent(ID)}`, 200, false, false, "static");
+    setup(`/read?symbol=${encodeURIComponent(ID)}`, 200, false, false, "static", false);
     const page = await screen.findByRole("article", { name: "Reading compute_total" });
     expect(await within(page).findByText("No linked test has measured coverage yet.")).toBeTruthy();
     const code = within(page).getByRole("list", { name: "billing/invoice.py, lines 10 to 14" });
@@ -288,6 +302,28 @@ describe("Reading mode", () => {
       .map((l) => l.querySelector("code"))
       .find((c) => c?.textContent === "\treturn sub") as HTMLElement;
     expect([tabbed.style.paddingLeft, tabbed.style.textIndent]).toEqual(["8ch", "-8ch"]);
+  });
+
+  it("calls lines not covered when a linked test was measured and ran none of them", async () => {
+    setup(`/read?symbol=${encodeURIComponent(ID)}`, 200, false, false, "static");
+    const page = await screen.findByRole("article", { name: "Reading compute_total" });
+    const code = await within(page).findByRole("list", { name: "billing/invoice.py, lines 10 to 14" });
+    expect((await within(code).findAllByRole("img")).map((m) => m.getAttribute("aria-label"))).toEqual(["not covered"]);
+    expect(within(page).queryByText("No linked test has measured coverage yet.")).toBeNull();
+  });
+
+  it("does not say that no linked test was measured when their coverage could not be read", async () => {
+    for (const linkedBy of ["coverage", "static"]) {
+      setup(`/read?symbol=${encodeURIComponent(ID)}`, 200, false, false, linkedBy, "fails");
+      const page = await screen.findByRole("article", { name: "Reading compute_total" });
+      const code = await within(page).findByRole("list", { name: "billing/invoice.py, lines 10 to 14" });
+      await within(code).findByRole("complementary", { name: "Notes on line 12" });
+      // A test linked by its coverage was measured, so the line no test reaches is still known.
+      if (linkedBy === "coverage") expect(await within(code).findByRole("img", { name: "not covered" })).toBeTruthy();
+      else expect(within(code).queryAllByRole("img")).toEqual([]);
+      expect(within(page).queryByText("No linked test has measured coverage yet.")).toBeNull();
+      cleanup();
+    }
   });
 
   it("goes back to the Explorer on Esc, and R opens it from the Explorer", async () => {

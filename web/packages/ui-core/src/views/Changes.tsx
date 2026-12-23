@@ -9,6 +9,7 @@ import "./changes.css";
 import { parentLabel } from "./explorer/focus/layout.ts";
 import { GraphChanges } from "./GraphChanges.tsx";
 import "./notes/notes.css";
+import { useAddress, useDraft } from "./address.ts";
 import { useFilesSide, useFollow } from "./files/FilesPane.tsx";
 import { Panes } from "./Panes.tsx";
 import { SyntaxText } from "./Syntax.tsx";
@@ -225,18 +226,15 @@ export function ChangesScreen() {
   const client = useQueryClient();
   const { workspace } = useWorkspace();
   const ws = workspace?.id ?? "";
-  const navigate = useNavigate();
-  const selected = route.useSearch().symbol;
-  const [draft, setDraft] = useState("");
-  const [prefix, setPrefix] = useState("");
   // The folder asked about belongs to the workspace it was typed in.
+  const [given, set] = useAddress(route.useSearch(), ws, ["in"]);
+  const { symbol: selected, in: prefix = "" } = given;
+  const [draft, setDraft] = useDraft(prefix, ws);
   // The ID in HEAD of each renamed or moved symbol the list has shown, so narrowing the folder keeps it.
   const [oldOf, setOldOf] = useState<Record<string, string>>({});
-  const [prefixOf, setPrefixOf] = useState(ws);
-  if (prefixOf !== ws) {
-    setPrefixOf(ws);
-    setDraft("");
-    setPrefix("");
+  const [oldIn, setOldIn] = useState(ws);
+  if (oldIn !== ws) {
+    setOldIn(ws);
     setOldOf({});
   }
   const changes = useQuery({
@@ -290,7 +288,7 @@ export function ChangesScreen() {
         className="cx-note-fields"
         onSubmit={(e) => {
           e.preventDefault();
-          setPrefix(draft.trim());
+          void set({ in: draft.trim() || undefined });
         }}
       >
         <label className="cx-field-label">
@@ -382,9 +380,7 @@ export function ChangesScreen() {
                           aria-label={`${CHANGE[x.change] ?? x.change} ${qualName(x.symbol_id)} ${x.path} · ${what}`}
                           aria-current={x.symbol_id === selected ? "true" : undefined}
                           title={x.symbol_id}
-                          onClick={() =>
-                            navigate({ to: "/changes", resetScroll: false, search: { symbol: x.symbol_id } })
-                          }
+                          onClick={() => set({ symbol: x.symbol_id }, true)}
                         >
                           {qualName(x.symbol_id)}
                         </button>

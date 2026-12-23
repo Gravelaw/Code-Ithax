@@ -2,9 +2,31 @@ import { createRootRoute, createRoute, lazyRouteComponent, redirect } from "@tan
 import type { ReactNode } from "react";
 import { VIEW_MODES, type ViewMode, ZOOMS, type Zoom } from "./views/explorer/ExplorerToolbar.tsx";
 import { NotFound, NotLoaded, ScreenError } from "./views/Fallback.tsx";
+import type { OpenCluster, OverviewSearch } from "./views/Overview.tsx";
 
 /** What every host shows for an address with no screen, and for a screen that could not be shown. */
 export const FALLBACKS = { defaultNotFoundComponent: NotFound, defaultErrorComponent: ScreenError };
+
+type Given = Record<string, unknown>;
+
+/** The named parameters that hold text (the router reads `?q=12` as a number). */
+function text<K extends string>(s: Given, ...keys: K[]): { [P in K]?: string } {
+  const held = keys.filter((k) => ["string", "number"].includes(typeof s[k]) && s[k] !== "");
+  return Object.fromEntries(held.map((k) => [k, String(s[k])])) as { [P in K]?: string };
+}
+
+/** The named parameters that are switched on. */
+function on<K extends string>(s: Given, ...keys: K[]): { [P in K]?: true } {
+  return Object.fromEntries(keys.filter((k) => s[k] === true).map((k) => [k, true])) as { [P in K]?: true };
+}
+
+/** An opened cluster (Overview), which no single value names. */
+function openCluster(c: unknown): { cluster?: OpenCluster } {
+  const { id, name, from } = (c ?? {}) as Partial<Record<keyof OpenCluster, unknown>>;
+  return typeof id === "string" && typeof name === "string" && typeof from === "string"
+    ? { cluster: { id, name, from } }
+    : {};
+}
 
 /** A screen whose code is fetched when it is first opened. A failed fetch is passed on as our own error: for the
  * browser's, the router reloads the page at once, and with the server stopped that leaves no app at all. */
@@ -61,9 +83,15 @@ export function makeRouteTree(Root: () => ReactNode) {
     getParentRoute: () => root,
     path: "/overview",
     component: onDemand(() => import("./views/Overview.tsx"), "OverviewScreen"),
-    // ?path=<folder> opens that folder's files (Explorer's "Show in Overview").
-    validateSearch: (s: Record<string, unknown>): { path?: string } =>
-      typeof s.path === "string" ? { path: s.path } : {},
+    // ?path=<folder> opens that folder's own files (Explorer's "Show in Overview"; empty for the project's
+    // root); with ?level= it shows the folders, files or clusters under it. ?cluster= is an opened cluster;
+    // the rest are the screen's choices.
+    validateSearch: (s: Given): OverviewSearch => ({
+      ...(typeof s.path === "string" ? { path: s.path } : {}),
+      ...openCluster(s.cluster),
+      ...text(s, "level", "confidence", "mark"),
+      ...on(s, "table"),
+    }),
   });
   const stats = createRoute({
     getParentRoute: () => root,
@@ -74,49 +102,48 @@ export function makeRouteTree(Root: () => ReactNode) {
     getParentRoute: () => root,
     path: "/tests",
     component: onDemand(() => import("./views/Tests.tsx"), "TestsScreen"),
-    // ?test=<id> is the selected test, so the symbol inspector can link to one.
-    validateSearch: (s: Record<string, unknown>): { test?: string } =>
-      typeof s.test === "string" ? { test: s.test } : {},
+    // ?test=<id> is the selected test, so the symbol inspector can link to one; the rest filter the list.
+    validateSearch: (s: Given) => text(s, "test", "view", "show", "name"),
   });
   const notes = createRoute({
     getParentRoute: () => root,
     path: "/notes",
     component: onDemand(() => import("./views/Notes.tsx"), "NotesScreen"),
-    // ?note=<id> is the selected note, so a note is a link.
-    validateSearch: (s: Record<string, unknown>): { note?: string } =>
-      typeof s.note === "string" ? { note: s.note } : {},
+    // ?note=<id> is the selected note, so a note is a link; ?show=, ?find= and ?in=<folder> filter the list.
+    validateSearch: (s: Given) => text(s, "note", "show", "find", "in"),
   });
   const bookmarks = createRoute({
     getParentRoute: () => root,
     path: "/bookmarks",
     component: onDemand(() => import("./views/Bookmarks.tsx"), "BookmarksScreen"),
-    // ?mark=<id> is the selected bookmark.
-    validateSearch: (s: Record<string, unknown>): { mark?: string } =>
-      typeof s.mark === "string" ? { mark: s.mark } : {},
+    // ?mark=<id> is the selected bookmark; ?category=, ?review= and ?in=<folder> filter the list.
+    validateSearch: (s: Given) => ({ ...text(s, "mark", "category", "in"), ...on(s, "review") }),
   });
   const flows = createRoute({
     getParentRoute: () => root,
     path: "/flows",
     component: onDemand(() => import("./views/Flows.tsx"), "FlowsScreen"),
-    // ?entry=<id> is the selected entry point.
-    validateSearch: (s: Record<string, unknown>): { entry?: string } =>
-      typeof s.entry === "string" ? { entry: s.entry } : {},
+    // ?entry=<id> is the selected entry point; ?kind= and ?in=<folder> filter the list.
+    validateSearch: (s: Given) => text(s, "entry", "kind", "in"),
   });
   const impact = createRoute({
     getParentRoute: () => root,
     path: "/impact",
     component: onDemand(() => import("./views/Impact.tsx"), "ImpactScreen"),
-    // ?symbol=<id> is the symbol whose change is weighed; without it a pasted diff is.
-    validateSearch: (s: Record<string, unknown>): { symbol?: string } =>
-      typeof s.symbol === "string" ? { symbol: s.symbol } : {},
+    // ?symbol=<id> is the symbol whose change is weighed; without it a pasted diff is. ?depth= is how many calls
+    // up the callers go, ?unsure= shows the callers that are not confirmed.
+    validateSearch: (s: Given) => ({
+      ...text(s, "symbol"),
+      ...(typeof s.depth === "number" ? { depth: s.depth } : {}),
+      ...on(s, "unsure"),
+    }),
   });
   const changes = createRoute({
     getParentRoute: () => root,
     path: "/changes",
     component: onDemand(() => import("./views/Changes.tsx"), "ChangesScreen"),
-    // ?symbol=<id> is the changed symbol whose diff is shown.
-    validateSearch: (s: Record<string, unknown>): { symbol?: string } =>
-      typeof s.symbol === "string" ? { symbol: s.symbol } : {},
+    // ?symbol=<id> is the changed symbol whose diff is shown; ?in=<folder> filters the list.
+    validateSearch: (s: Given) => text(s, "symbol", "in"),
   });
   const errors = createRoute({
     getParentRoute: () => root,
@@ -142,9 +169,8 @@ export function makeRouteTree(Root: () => ReactNode) {
     getParentRoute: () => root,
     path: "/summaries",
     component: onDemand(() => import("./views/Summaries.tsx"), "SummariesScreen"),
-    // ?summary=<id> is the summary under review in the inspector.
-    validateSearch: (s: Record<string, unknown>): { summary?: string } =>
-      typeof s.summary === "string" ? { summary: s.summary } : {},
+    // ?summary=<id> is the summary under review in the inspector; ?show= filters the list.
+    validateSearch: (s: Given) => text(s, "summary", "show"),
   });
 
   const workspaces = createRoute({

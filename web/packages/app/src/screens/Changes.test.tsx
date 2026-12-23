@@ -249,6 +249,18 @@ describe("changes", () => {
     expect(within(inspector).getByText(/ · in HEAD~1 at app\/area\.py:9 · /)).toBeTruthy();
   });
 
+  it("lists the folder the address says, and picking a symbol keeps it (NAV-04)", async () => {
+    const user = userEvent.setup();
+    const { seen, history } = app("/changes?in=app%2Fgeo.py");
+    const list = await screen.findByRole("list", { name: "Changed symbols" });
+    await user.click(await within(list).findByRole("button"));
+    expect(seen.find((s) => s.url.pathname.endsWith("/uncommitted"))?.url.searchParams.get("prefix")).toBe(
+      "app/geo.py",
+    );
+    expect(new URLSearchParams(history.location.search).get("in")).toBe("app/geo.py");
+    expect(new URLSearchParams(history.location.search).has("symbol")).toBe(true);
+  });
+
   it("narrows to a folder, says when nothing changed or there is no commit, and reports a failure", async () => {
     const user = userEvent.setup();
     const { seen } = app("/changes");

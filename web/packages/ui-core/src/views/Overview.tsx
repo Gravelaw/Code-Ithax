@@ -16,6 +16,7 @@ import { markStep, markText, OVERLAYS, type OverlayKind, OverlayPanel, overlaySu
 import { StartHere, useStartHere } from "./overview/StartHere.tsx";
 import { fitZoom, MAX_ZOOM, MIN_ZOOM, stepZoom } from "./overview/zoom.ts";
 import "./overview/overview.css";
+import { among, useAddress } from "./address.ts";
 import { useFilesSide, useFollow } from "./files/FilesPane.tsx";
 import { useFolderHint } from "./folderHint.ts";
 import { Panes } from "./Panes.tsx";
@@ -27,10 +28,35 @@ import { useTestsFound } from "./testsFound.ts";
 type Level = "folder" | "file" | "cluster";
 /** A module cluster opened from its box (ADPT-01): the view lists all its files, wherever they are, and
  * going back shows the clusters under the path it was opened from. */
-type OpenCluster = { id: string; name: string; from: string };
+export type OpenCluster = { id: string; name: string; from: string };
 /** What the graph shows, kept when a box is opened so Back returns to it. */
 type View = { prefix: string; level: Level; direct: boolean; cluster: OpenCluster | undefined };
 type Confidence = "low" | "medium" | "high";
+const LEVELS = ["folder", "file", "cluster"] as const;
+const CONFIDENCES = ["low", "medium", "high"] as const;
+/** What is shown, as the address keeps it (NAV-04): a path alone is a folder opened to its own files. */
+export type OverviewSearch = {
+  path?: string;
+  level?: string;
+  cluster?: OpenCluster;
+  confidence?: string;
+  mark?: string;
+  table?: true;
+};
+const OWN = ["path", "level", "cluster"] as const;
+const viewOf = (s: OverviewSearch): View => ({
+  prefix: (s.path ?? "").replace(/^\/+|\/+$/g, ""),
+  level: among(LEVELS, s.level, s.path === undefined ? "folder" : "file"),
+  direct: s.path !== undefined && s.level === undefined,
+  cluster: s.cluster,
+});
+const searchOf = (v: View): OverviewSearch => ({
+  path: v.prefix || (v.direct ? "" : undefined),
+  level: v.direct || (v.level === "folder" && !v.prefix) ? undefined : v.level,
+  cluster: v.cluster,
+});
+/** Two views with one key show the same boxes (a cluster can be renamed while it is open). */
+const keyOf = (v: View) => JSON.stringify([v.prefix, v.level, v.direct, v.cluster?.id]);
 const PAD = 24;
 /** A folder opened from its box lists its own files: up to the server cap, then filtered to direct children. */
 const DIRECT_LIMIT = 2000;
@@ -170,35 +196,44 @@ export function OverviewScreen() {
   const { workspace } = useWorkspace();
   const ws = workspace?.id ?? "";
   const hint = useFolderHint(ws);
-  const [prefix, setPrefix] = useState("");
+  const [given, set] = useAddress(route.useSearch(), ws, OWN);
+  // `direct`: a folder box was opened, so the view shows that folder's own files, as its box counts them.
+  const here = viewOf(given);
+  const { prefix, level, direct, cluster } = here;
+  const viewKey = keyOf(here);
+  const minConfidence = among(CONFIDENCES, given.confidence, "low");
+  const asTable = given.table ?? false;
+  const overlay = among(
+    OVERLAYS.map(([kind]) => kind),
+    given.mark,
+    "none",
+  );
   const startHere = (useStartHere(ws, prefix).data?.steps.length ?? 0) > 0;
-  const [level, setLevel] = useState<Level>("folder");
-  // True when a folder box was opened: the view shows that folder's own files, as its box counts them.
-  const [direct, setDirect] = useState(false);
-  const [minConfidence, setMinConfidence] = useState<Confidence>("low");
-  const [asTable, setAsTable] = useState(false);
-  const [overlay, setOverlay] = useState<OverlayKind>("none");
   const testsFound = useTestsFound(ws);
-  const [selected, setSelected] = useState<string>();
+  // The picked box belongs to the view it is in, so another view (the browser's Back, too) starts with none.
+  const [pick, setPick] = useState<{ view: string; id?: string }>({ view: "" });
+  const selected = pick.view === viewKey ? pick.id : undefined;
   // The box under the pointer or keyboard focus: its dependencies are drawn on top of the rest.
   const [hovered, setHovered] = useState<string>();
   const [pathInput, setPathInput] = useState("");
-  const [cluster, setCluster] = useState<OpenCluster>();
-  // The views opened boxes came from, newest last: Back returns to the last.
-  const [trail, setTrail] = useState<View[]>([]);
+  // The views opened boxes came from, newest last: Back returns to the last. The browser's Back can return to
+  // one of them too, and the ones after it no longer count.
+  const [steps, setTrail] = useState<View[]>([]);
+  const [stepsOf, setStepsOf] = useState(ws);
+  if (stepsOf !== ws) {
+    setStepsOf(ws);
+    setTrail([]); // folders of the workspace that was open
+    setPick({ view: "" });
+  }
+  const returned = steps.findIndex((v) => keyOf(v) === viewKey);
+  const trail = returned < 0 ? steps : steps.slice(0, returned);
   const [zoom, setZoom] = useState(1);
+  const [zoomOf, setZoomOf] = useState(viewKey);
+  if (zoomOf !== viewKey) {
+    setZoomOf(viewKey);
+    setZoom(1); // a zoom that fitted the last drawing would shrink the next one
+  }
   const { hidden, hide, show, showAll, setAll } = useHidden(ws);
-  // ?path= (Explorer's "Show in Overview") opens that folder's own files, as clicking its box does.
-  const { path: asked } = route.useSearch();
-  useEffect(() => {
-    if (asked === undefined) return;
-    setPrefix(asked.replace(/^\/+|\/+$/g, ""));
-    setLevel("file");
-    setDirect(true);
-    setCluster(undefined);
-    setSelected(undefined);
-    setTrail([]);
-  }, [asked]);
   const graph = useQuery({
     queryKey: modulesKey(ws, prefix, level, direct, minConfidence, cluster?.id, overlay),
     enabled: Boolean(ws),
@@ -307,49 +342,44 @@ export function OverviewScreen() {
   const at = useMemo(() => new Map((drawn?.placed ?? []).map((p) => [p.id, p])), [drawn]);
   const focus = hovered !== undefined && at.has(hovered) ? hovered : selected;
   const touches = (l: { src: string; dst: string }) => focus !== undefined && (l.src === focus || l.dst === focus);
-  const here: View = { prefix, level, direct, cluster };
   const open = (n: Placed) => {
-    if (level !== "file") {
-      setTrail((t) => [...t, here]);
-      setZoom(1);
-    }
+    if (level !== "file") setTrail([...trail, here]);
     if (level === "cluster") {
-      setCluster({ id: n.id.replace(/^cluster:/, ""), name: names.get(n.id) ?? n.id, from: prefix });
-      setPrefix("");
-      setLevel("file");
-      setSelected(undefined);
-    } else if (level === "folder") {
-      setPrefix(n.id === "." ? "" : n.id);
-      setLevel("file");
-      setDirect(true);
-      setSelected(undefined);
-    } else setSelected(n.id); // a file: the double click's two clicks leave it as it was, so pick it
+      const opened = { id: n.id.replace(/^cluster:/, ""), name: names.get(n.id) ?? n.id, from: prefix };
+      showView({ prefix: "", level: "file", direct: false, cluster: opened });
+    } else if (level === "folder")
+      showView({ prefix: n.id === "." ? "" : n.id, level: "file", direct: true, cluster: undefined });
+    else setPick({ view: viewKey, id: n.id }); // a file: the double click's two clicks leave it as it was, so pick it
   };
 
   // Stable for the memoised boxes: they call the latest open through a ref.
   const openRef = useRef(open);
   openRef.current = open;
   const onOpen = useCallback((n: Placed) => openRef.current(n), []);
-  const onPick = useCallback((n: Placed) => setSelected((s) => (s === n.id ? undefined : n.id)), []);
+  const onPick = useCallback(
+    (n: Placed) => setPick((p) => ({ view: viewKey, id: p.view === viewKey && p.id === n.id ? undefined : n.id })),
+    [viewKey],
+  );
   const onHover = useCallback(
     (id: string | undefined, leaving = false) => setHovered((h) => (leaving ? (h === id ? undefined : h) : id)),
     [],
   );
-  const showView = (v: View) => {
-    setPrefix(v.prefix);
-    setLevel(v.level);
-    setDirect(v.direct);
-    setCluster(v.cluster);
-    setSelected(undefined);
-    setZoom(1); // a zoom that fitted the last drawing would shrink the next one
+  const showView = (v: View, choices: OverviewSearch = {}) => {
+    void set({ ...searchOf(v), ...choices }, true);
+    setPick({ view: "" });
+    setZoom(1);
   };
   // A saved view (VIEW-09) replaces what is shown, the hidden boxes too.
   useOpenedView("overview", (s) => {
-    showView({ prefix: s.prefix, level: s.level, direct: s.direct, cluster: undefined });
+    showView(
+      { prefix: s.prefix, level: s.level, direct: s.direct, cluster: undefined },
+      {
+        confidence: s.min_confidence === "low" ? undefined : s.min_confidence,
+        table: s.table || undefined,
+        mark: s.overlay === "none" ? undefined : s.overlay,
+      },
+    );
     setTrail([]);
-    setMinConfidence(s.min_confidence);
-    setAsTable(s.table);
-    setOverlay(s.overlay);
     // A view names no clusters (their ids are this index's own), so the ones hidden here stay hidden.
     setAll([...s.hidden, ...hidden.filter((h) => h.startsWith("cluster:"))]);
   });
@@ -373,7 +403,7 @@ export function OverviewScreen() {
   const back = () => {
     if (last) {
       showView(last);
-      setTrail((t) => t.slice(0, -1));
+      setTrail(trail.slice(0, -1));
     } else if (cluster) backToClusters();
     else goTo("");
   };
@@ -446,7 +476,7 @@ export function OverviewScreen() {
       focusNext.current = "show-all";
       hide(id);
       setHovered((h) => (h === id ? undefined : h));
-      setSelected((s) => (s === id ? undefined : s));
+      setPick((p) => (p.id === id ? { view: "" } : p));
     },
     [hide],
   );
@@ -467,11 +497,12 @@ export function OverviewScreen() {
   );
   const openPath = (p: { path: string; folder: boolean }) => {
     const folder = p.folder ? p.path : p.path.includes("/") ? p.path.slice(0, p.path.lastIndexOf("/")) : "";
-    if (!(direct && !cluster && prefix === folder)) {
-      setTrail((t) => [...t, here]);
-      showView({ prefix: folder, level: "file", direct: true, cluster: undefined });
+    const to: View = { prefix: folder, level: "file", direct: true, cluster: undefined };
+    if (keyOf(to) !== viewKey) {
+      setTrail([...trail, here]);
+      showView(to);
     }
-    setSelected(p.folder ? undefined : p.path);
+    setPick({ view: keyOf(to), id: p.folder ? undefined : p.path });
   };
   const side = useFilesSide(ws, { onPath: openPath });
   const noun = level === "folder" ? "folders" : level === "cluster" ? "clusters" : "files";
@@ -503,7 +534,7 @@ export function OverviewScreen() {
                 key={cluster.id}
                 ws={ws}
                 id={cluster.id}
-                onRenamed={(name) => setCluster((c) => (c ? { ...c, name } : c))}
+                onRenamed={(name) => void set({ cluster: { ...cluster, name } })}
               />
             ) : (
               startHere && <StartHere ws={ws} folder={prefix} onFolder={goTo} />
@@ -591,15 +622,25 @@ export function OverviewScreen() {
             ["medium", "Medium or high"],
             ["high", "High only"],
           ]}
-          onChange={setMinConfidence}
+          onChange={(c) => void set({ confidence: c === "low" ? undefined : c })}
         />
         <span className="cx-overlay-choice">
           <span className="cx-faint" aria-hidden="true">
             Mark
           </span>
-          <Segmented<OverlayKind> label="Mark on the boxes" value={overlay} options={OVERLAYS} onChange={setOverlay} />
+          <Segmented<OverlayKind>
+            label="Mark on the boxes"
+            value={overlay}
+            options={OVERLAYS}
+            onChange={(kind) => void set({ mark: kind === "none" ? undefined : kind })}
+          />
         </span>
-        <ToggleButton ref={viewToggleRef} isSelected={asTable} onChange={setAsTable} className="cx-button">
+        <ToggleButton
+          ref={viewToggleRef}
+          isSelected={asTable}
+          onChange={(is) => void set({ table: is || undefined })}
+          className="cx-button"
+        >
           {asTable ? "Show as graph" : "Show as table"}
         </ToggleButton>
         <SavedViews
@@ -730,7 +771,7 @@ export function OverviewScreen() {
           ref={canvasRef}
           onKeyDown={(e) => {
             if (e.key === "Escape" && selected !== undefined) {
-              setSelected(undefined); // from a box too: the pinned lines go back to faint
+              setPick({ view: "" }); // from a box too: the pinned lines go back to faint
               e.preventDefault();
               return;
             }

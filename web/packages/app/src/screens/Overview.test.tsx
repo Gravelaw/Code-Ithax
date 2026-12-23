@@ -242,15 +242,13 @@ function setup(
     return new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
   }) as unknown as typeof globalThis.fetch;
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const history = createMemoryHistory({ initialEntries: [opts.at ?? "/overview"] });
   render(
     <QueryClientProvider client={client}>
-      <App
-        api={createApiClient({ baseUrl: "http://127.0.0.1:1", fetch })}
-        history={createMemoryHistory({ initialEntries: [opts.at ?? "/overview"] })}
-      />
+      <App api={createApiClient({ baseUrl: "http://127.0.0.1:1", fetch })} history={history} />
     </QueryClientProvider>,
   );
-  return Object.assign(requests, { patches, workspaces, client, letGo });
+  return Object.assign(requests, { patches, workspaces, client, letGo, history });
 }
 
 afterEach(() => {
@@ -386,6 +384,41 @@ describe("overview", () => {
       const last = requests.filter((u) => u.pathname.endsWith("/modules")).at(-1);
       expect([last?.searchParams.get("prefix"), last?.searchParams.get("level")]).toEqual(["", "folder"]);
     });
+  });
+
+  it("keeps the open folder and the choices in the address, and follows the browser's Back (NAV-04)", async () => {
+    const user = userEvent.setup();
+    const { history } = setup();
+    await user.click(await screen.findByRole("radio", { name: "High only" }));
+    await waitFor(() => expect(history.location.search).toBe("?confidence=high"));
+    await user.dblClick(await screen.findByRole("button", { name: "app/api 2 files · 9 symbols" }));
+    const file = await screen.findByRole("button", { name: "routes.py 2 files · 9 symbols" });
+    expect(history.location.search).toBe("?confidence=high&path=app%2Fapi");
+    await user.click(file);
+    expect(file.getAttribute("aria-pressed")).toBe("true");
+    await user.click(screen.getByRole("button", { name: "Zoom out" }));
+    // Back shows the folders again, at full size, with no step left to go back to and the choice kept.
+    act(() => history.back());
+    expect(await screen.findByRole("button", { name: "app/api 2 files · 9 symbols" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^← Back/ })).toBeNull();
+    expect(screen.getByLabelText("Zoom level").textContent).toBe("100%");
+    expect(screen.getByRole("radio", { name: "High only" }).getAttribute("aria-checked")).toBe("true");
+    act(() => history.forward());
+    expect(await screen.findByRole("button", { name: "routes.py 2 files · 9 symbols" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "← Back to folders" })).toBeTruthy();
+  });
+
+  it("opens as the address says, and ignores choices it does not know", async () => {
+    const requests = setup({ at: "/overview?path=app&level=folder&table=true&confidence=medium&mark=nonsense" });
+    expect(await screen.findByRole("button", { name: "Show as graph" })).toBeTruthy();
+    await waitFor(() => expect(requests.some((u) => u.pathname.endsWith("/modules"))).toBe(true));
+    const last = requests.filter((u) => u.pathname.endsWith("/modules")).at(-1)?.searchParams;
+    expect(["prefix", "level", "min_confidence", "overlay"].map((k) => last?.get(k) ?? null)).toEqual([
+      "app",
+      "folder",
+      "medium",
+      null,
+    ]);
   });
 
   it("hides a box and its lines, keeps it hidden here and below it, and shows it again", async () => {
@@ -642,6 +675,17 @@ describe("overview", () => {
     letGo();
     // w2 answers as w1 does: its own reading order shows once it has loaded.
     expect(await screen.findByRole("region", { name: "Start here" })).toBeTruthy();
+  });
+
+  it("offers no way back to a folder of the workspace that was open before", async () => {
+    const user = userEvent.setup();
+    const { workspaces, client, letGo } = setup({ at: "/overview?path=app&level=folder" });
+    await user.dblClick(await screen.findByRole("button", { name: "api 2 files · 9 symbols" }));
+    expect(await screen.findByRole("button", { name: /^← Back to/ })).toBeTruthy();
+    letGo();
+    workspaces.splice(0, 1, { id: "w2", name: "other", root: "/o", watch: "off" });
+    await client.invalidateQueries({ queryKey: ["workspaces"] });
+    await waitFor(() => expect(screen.queryByRole("button", { name: /^← Back to/ })).toBeNull());
   });
 
   it("redraws only the lines a hover changes, not every box (NFR-04)", async () => {

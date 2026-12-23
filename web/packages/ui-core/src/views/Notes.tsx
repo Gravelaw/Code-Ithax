@@ -1,19 +1,21 @@
 import { ApiError } from "@codeithax/api-client";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { getRouteApi, useNavigate } from "@tanstack/react-router";
-import { useState } from "react";
+import { getRouteApi } from "@tanstack/react-router";
+
 import { Button, Input, SearchField, ToggleButton, ToggleButtonGroup } from "react-aria-components";
 import { must, useApi } from "../api.tsx";
 import { useWorkspace } from "../workspace.ts";
 import { useClearPlace, useFilesSide, useFollow } from "./files/FilesPane.tsx";
 import { ANCHOR, type Note, type NoteFilters, NoteView, plainLine, symbolName, useNotes } from "./notes/NoteParts.tsx";
 import "./notes/notes.css";
+import { among, useAddress, useTyped } from "./address.ts";
 import { Panes } from "./Panes.tsx";
 import { When } from "./time.tsx";
 
 const route = getRouteApi("/notes");
 
-type Show = "open" | "review" | "resolved" | "all";
+const SHOWS = ["open", "review", "resolved", "all"] as const;
+type Show = (typeof SHOWS)[number];
 
 /** What each tab asks the server for. */
 const SHOW: Record<Show, NoteFilters> = {
@@ -137,17 +139,13 @@ function Sharing({ ws }: { ws: string }) {
 export function NotesScreen() {
   const { workspace } = useWorkspace();
   const ws = workspace?.id ?? "";
-  const navigate = useNavigate();
-  const selected = route.useSearch().note;
-  const [show, setShow] = useState<Show>("open");
-  const [search, setSearch] = useState("");
+  const [given, set] = useAddress(route.useSearch(), ws, ["in"]);
+  const selected = given.note;
+  const show = among(SHOWS, given.show, "open");
+  const typed = useTyped(given.find ?? "", ws, (text) => set({ find: text || undefined }));
+  const search = typed.value;
   // A folder or file picked in Files: the notes on symbols in it (the tabs count those too).
-  const [prefix, setPrefix] = useState("");
-  const [prefixOf, setPrefixOf] = useState(ws);
-  if (prefixOf !== ws) {
-    setPrefixOf(ws);
-    setPrefix("");
-  }
+  const prefix = given.in ?? "";
   const under = prefix ? { prefix } : {};
   const notes = useNotes(ws, { ...SHOW[show], ...under });
   // Each tab's count: `limit=0` asks only for the total.
@@ -179,7 +177,7 @@ export function NotesScreen() {
   const anchor = chosen?.anchor_symbol ?? undefined;
   useFollow(ws, anchor ? { symbol: anchor } : undefined);
   const clearPlace = useClearPlace();
-  const side = useFilesSide(ws, { selected: anchor, onPath: (p) => setPrefix(p.path) });
+  const side = useFilesSide(ws, { selected: anchor, onPath: (p) => void set({ in: p.path }) });
   return (
     <Panes
       picked={selected}
@@ -200,7 +198,7 @@ export function NotesScreen() {
                 ws={ws}
                 note={chosen}
                 showSymbol
-                onDeleted={() => navigate({ to: "/notes", resetScroll: false, search: {} })}
+                onDeleted={() => set({ note: undefined }, true)}
               />
             </>
           ) : selected && one.isError && !gone ? (
@@ -219,7 +217,10 @@ export function NotesScreen() {
           selectionMode="single"
           disallowEmptySelection
           selectedKeys={[show]}
-          onSelectionChange={(keys) => setShow([...keys][0] as Show)}
+          onSelectionChange={(keys) => {
+            const to = [...keys][0] as Show;
+            void set({ show: to === "open" ? undefined : to });
+          }}
         >
           {SHOW_WORDS.map(([id, label]) => (
             <ToggleButton key={id} id={id} className="cx-seg-item">
@@ -228,7 +229,7 @@ export function NotesScreen() {
             </ToggleButton>
           ))}
         </ToggleButtonGroup>
-        <SearchField aria-label="Search notes" className="cx-field cx-note-search" value={search} onChange={setSearch}>
+        <SearchField aria-label="Search notes" className="cx-field cx-note-search" {...typed}>
           <Input className="cx-input" placeholder="Search text, tags, authors, symbols and files" />
         </SearchField>
         {prefix && (
@@ -237,7 +238,7 @@ export function NotesScreen() {
             <Button
               className="cx-button"
               onPress={() => {
-                setPrefix("");
+                void set({ in: undefined });
                 clearPlace();
               }}
             >
@@ -261,7 +262,7 @@ export function NotesScreen() {
               type="button"
               className="cx-note-card"
               aria-current={n.id === selected ? "true" : undefined}
-              onClick={() => navigate({ to: "/notes", resetScroll: false, search: { note: n.id } })}
+              onClick={() => set({ note: n.id }, true)}
             >
               <NoteCard n={n} />
             </button>
