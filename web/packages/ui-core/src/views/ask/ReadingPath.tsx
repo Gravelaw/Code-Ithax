@@ -46,26 +46,29 @@ function StepCode({ ws, step }: { ws: string; step: Step }) {
       {source.data.stale && (
         <p className="cx-faint">This file changed since it was indexed, so the lines may be off.</p>
       )}
-      <pre className="cx-code cx-source">
-        {highlight(source.data.lines, langOf(step.path)).map((toks, i) => {
-          const n = (source.data?.start_line ?? step.start_line) + i;
-          return (
-            <span key={n} className={marked.has(n) ? "cx-source-line cx-source-hit" : "cx-source-line"}>
-              <span className="cx-source-n" aria-hidden="true">
-                {n}
-              </span>
-              {marked.has(n) ? (
-                <mark>
+      <figure className="cx-figure" aria-label={`Code of ${step.name}`}>
+        {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a box that scrolls takes focus, so keys scroll it (2.1.1) */}
+        <pre className="cx-code cx-source" tabIndex={0}>
+          {highlight(source.data.lines, langOf(step.path)).map((toks, i) => {
+            const n = (source.data?.start_line ?? step.start_line) + i;
+            return (
+              <span key={n} className={marked.has(n) ? "cx-source-line cx-source-hit" : "cx-source-line"}>
+                <span className="cx-source-n" aria-hidden="true">
+                  {n}
+                </span>
+                {marked.has(n) ? (
+                  <mark>
+                    <SyntaxText toks={toks} />
+                  </mark>
+                ) : (
                   <SyntaxText toks={toks} />
-                </mark>
-              ) : (
-                <SyntaxText toks={toks} />
-              )}
-              {"\n"}
-            </span>
-          );
-        })}
-      </pre>
+                )}
+                {"\n"}
+              </span>
+            );
+          })}
+        </pre>
+      </figure>
       {end < step.end_line && (
         <button type="button" className="cx-button" onClick={() => setAll(true)}>
           Show all {total} lines{later > 0 && ` (${later} more marked)`}

@@ -1137,6 +1137,7 @@ describe("explorer", () => {
     // The code view marks the first line of a symbol with notes.
     const inspector = screen.getByRole("complementary", { name: "Inspector" });
     const code = await within(inspector).findByRole("figure", { name: /app\/area\.py, lines 3 to 4/ });
+    expect(code.querySelector("pre")?.tabIndex).toBe(0); // the arrow keys scroll it
     expect(
       within(code)
         .getAllByRole("img")

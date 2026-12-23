@@ -294,8 +294,9 @@ def _spread(store: Store, hits: dict[str, _Hit], tests: bool) -> None:
             gain = hits[sid].score * 0.6 * sure / math.sqrt(fan[sid])
             to = gains.setdefault(e.other_id, {})
             to[sid] = max(to.get(sid, 0.0), gain)
-    used_by = store.used_by_counts(gains)
     new = {s.id: s for s in store.symbols_by_id([i for i in gains if i not in hits])}
+    run = {i for i in gains if (new[i].kind if i in new else hits[i].sym.kind if i in hits else "") in _RUNS}
+    used_by = store.used_by_counts(run, reads=True) | store.used_by_counts(gains.keys() - run)
     side = set() if tests else store.side_files({s.path for s in new.values()})
     for sid, by in gains.items():
         if sid not in hits:

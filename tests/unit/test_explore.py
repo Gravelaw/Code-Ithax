@@ -238,6 +238,16 @@ def test_what_everything_calls_comes_after_what_only_the_match_calls(tmp_path: P
     assert "zz_own" in ranked and "aa_shared" not in ranked[: ranked.index("zz_own")]
 
 
+def test_what_everything_hands_on_comes_after_what_only_the_match_calls(tmp_path: Path, services: Services) -> None:
+    text = "def ship():\n    run(aa_shared)\n    zz_own()\n\n\ndef run(work): ...\n\n\n"
+    text += "def aa_shared(): ...\n\n\ndef zz_own(): ...\n\n\n"
+    text += "".join(f"def other_{n}():\n    run(aa_shared)\n\n\n" for n in range(40))
+    wid = project(services, tmp_path / "p", {"a.py": text})
+    out = services.explore(wid, "ship", 300)
+    ranked = [s["name"] for s in out["steps"]] + [m["name"] for m in out["more"]]
+    assert "zz_own" in ranked and "aa_shared" not in ranked[: ranked.index("zz_own")]
+
+
 def test_one_name_many_times_leaves_room_for_another(tmp_path: Path, services: Services) -> None:
     files = {f"a{n:02}.py": "def ship_parcel(): ...\n" for n in range(20)}
     files["z.py"] = 'def label():\n    """Ship it."""\n'

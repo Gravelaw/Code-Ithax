@@ -149,6 +149,8 @@ describe("Ask", () => {
     expect(heads.map((h) => h.id)).toEqual(["cx-ask-step-1", "cx-ask-step-3"]);
     expect((await within(path).findByText("line_21")).closest("mark")).toBeTruthy();
     expect(within(path).getByText("line_20").closest("mark")).toBeNull();
+    const code = within(path).getByRole("figure", { name: "Code of send_parcel" });
+    expect(code.querySelector("pre")?.tabIndex).toBe(0); // the arrow keys scroll it
     // A screen reader is told what was found, not the code.
     expect(screen.getByText(/3 places to read/).closest("[role=status]")).toBeTruthy();
     expect(path.closest("[role=status], [aria-live]")).toBeNull();
