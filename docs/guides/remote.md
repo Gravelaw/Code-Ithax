@@ -38,12 +38,28 @@ VS Code's remote extension host, the same one SSH, WSL, containers and Codespace
 `code serve-web` (VS Code 1.150, December 2026): the extension started the server on the remote, showed
 CodeLens, opened the panel on the symbol at the cursor, and listed and ran the tests in the Testing view.
 VS Code asks to trust the folder before it runs tests, as it does for any test extension. Real SSH, WSL
-and Codespaces hosts have not been checked yet: use the checklist below.
+and Codespaces hosts have not been checked yet: use the check and the checklist below, and add a line here for each
+machine that passed both.
 
-## Checklist for checking a setup by hand
+## Check a machine
+
+`scripts/check_remote.py` checks the part that needs no editor. It is one file that needs only Python, so copy it
+to the machine that holds the code, and run it there after installing Code-Ithax:
+
+```bash
+python3 check_remote.py                              # in WSL, on the SSH host, in the container or codespace
+python3 check_remote.py --folder /mnt/c/Users/me     # also: a place whose saves may not be noticed
+```
+
+It starts a server on a small project of its own, and stops it again. It does not touch your settings, your
+projects or a server that runs already. It checks that the server starts, indexes, notices a saved file, and answers nobody
+without its token or under another host name. Every line should start with `[ok]`. The output names the kind of
+machine but holds no path or host name, so you can paste it into an issue.
+
+## Checklist for the editor
 
 The automated end-to-end tests (`scripts/check_e2e.sh`) run VS Code and JupyterLab on one machine. For a
-remote setup, check these on a small Python project with one test:
+remote setup, check these by hand on a small Python project with one test:
 
 1. Open a Python file. The status bar shows Code-Ithax connected, and `server.json` exists on the remote
    (`$XDG_RUNTIME_DIR/codeithax/` or `~/.codeithax/run/`), not on your laptop.

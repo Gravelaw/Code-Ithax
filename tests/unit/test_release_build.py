@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import importlib.util
 import io
+import json
 import tarfile
 import zipfile
 from pathlib import Path
 from types import ModuleType
+from typing import Any
 
 import pytest
 
@@ -121,3 +123,52 @@ def test_what_pypi_would_show_wrong(tmp_path: Path, metadata: str, problem: str)
 def test_a_wheel_without_metadata_fails(tmp_path: Path) -> None:
     found = check.problems(_dist(tmp_path, [n for n in GOOD if not n.endswith("METADATA")]), V)
     assert any(p.endswith(f"no codeithax-{V}.dist-info/METADATA") for p in found)
+
+
+def _jupyter(
+    tmp: Path, drop: str = "", extra: tuple[str, ...] = (), load: str | None = "static/remoteEntry.a1.js"
+) -> Path:
+    """A build of codeithax-jupyter without the files whose path holds ``drop``, and with ``extra`` ones."""
+    share = f"codeithax_jupyter-{V}.data/data/{check.LABEXTENSION}/"
+    info = f"codeithax_jupyter-{V}.dist-info/"
+    names = [r.format(version=V) for r in check.JUPYTER_REQUIRED]
+    names += [f"{share}static/remoteEntry.a1.js", f"{info}licenses/LICENSE", f"{info}METADATA", *extra]
+    built = {"jupyterlab": {"_build": {"load": load}} if load else {}}
+    dist = tmp / "dist"
+    dist.mkdir()
+    with zipfile.ZipFile(dist / f"codeithax_jupyter-{V}-py3-none-any.whl", "w") as z:
+        for name in names:
+            text = (
+                METADATA if name.endswith("/METADATA") else json.dumps(built) if name.endswith("package.json") else "x"
+            )
+            if not drop or drop not in name:
+                z.writestr(name.format(share=share), text)
+    with tarfile.open(dist / f"codeithax_jupyter-{V}.tar.gz", "w:gz") as t:
+        for name in ("static/panel.js", "labextension/package.json"):
+            if not drop or drop not in name:
+                t.addfile(tarfile.TarInfo(f"codeithax_jupyter-{V}/src/codeithax_jupyter/{name}"), io.BytesIO())
+    return dist
+
+
+def test_a_complete_build_of_the_jupyter_package_passes(tmp_path: Path) -> None:
+    dist = _jupyter(tmp_path)
+    assert check.problems(dist, V, jupyter=True) == []
+    assert any("expected one wheel codeithax-" in p for p in check.problems(dist, V))  # not a build of the server
+    assert check.project_version(Path(__file__).resolve().parents[2] / "jupyter")
+
+
+@pytest.mark.parametrize(
+    ("change", "problems"),
+    [
+        ({"drop": "panel.js"}, [".whl: missing codeithax_jupyter/static/panel.js", ".tar.gz: missing src/codeithax_"]),
+        ({"drop": "jupyter_server_config.d"}, ["etc/jupyter/jupyter_server_config.d/codeithax_jupyter.json"]),
+        ({"drop": "labextension"}, ["/package.json", ".tar.gz: missing src/codeithax_jupyter/labextension"]),
+        ({"drop": "remoteEntry"}, ["loads static/remoteEntry.a1.js, which is not there"]),
+        ({"load": None}, ["the JupyterLab extension is not built"]),
+        ({"extra": ("{share}static/remoteEntry.b2.js",)}, ["leftover of an earlier build: static/remoteEntry.b2.js"]),
+        ({"extra": ("codeithax_jupyter/.env",)}, ["ships codeithax_jupyter/.env"]),
+    ],
+)
+def test_what_a_build_of_the_jupyter_package_lacks(tmp_path: Path, change: dict[str, Any], problems: list[str]) -> None:
+    found = check.problems(_jupyter(tmp_path, **change), V, jupyter=True)
+    assert all(any(want in p for p in found) for want in problems), found

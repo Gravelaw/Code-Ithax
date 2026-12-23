@@ -1,7 +1,9 @@
 """Check a release build before it is published: one wheel and one sdist of the project's version, and a
 wheel that ships the built web app and the files the server runs (build plan, Phase 0: release pipeline).
 
-Usage: uv run python scripts/check_wheel.py DIST [--tag vX.Y.Z]
+Usage: uv run python scripts/check_wheel.py DIST [--tag vX.Y.Z] [--jupyter]
+
+``--jupyter`` checks a build of codeithax-jupyter (jupyter/, scripts/build_jupyter.sh) instead.
 
 A wheel built from the sdist has no web app (it is gitignored, so the sdist leaves it out), which is why
 scripts/build_release.sh builds both from the source tree. This check is what catches a wheel without it.
@@ -11,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 import importlib.util
+import json
 import sys
 import tarfile
 import tomllib
@@ -27,6 +30,17 @@ REQUIRED = (
     "codeithax/store/schema_index.sql",
     "codeithax/store/schema_state.sql",
 )
+# The same for codeithax-jupyter: the panel page, what turns the server extension on, and the JupyterLab extension
+# where JupyterLab looks for it. All but the second are built and ignored by git.
+JUPYTER_DATA = "codeithax_jupyter-{version}.data/data"
+LABEXTENSION = "share/jupyter/labextensions/@codeithax/jupyterlab-extension"
+JUPYTER_REQUIRED = (
+    "codeithax_jupyter/static/panel.js",
+    "codeithax_jupyter/static/panel.css",
+    f"{JUPYTER_DATA}/etc/jupyter/jupyter_server_config.d/codeithax_jupyter.json",
+    f"{JUPYTER_DATA}/{LABEXTENSION}/install.json",
+    f"{JUPYTER_DATA}/{LABEXTENSION}/package.json",
+)
 # Project-URL labels PyPI shows in the sidebar.
 URLS = ("Homepage", "Documentation", "Source", "Issues")
 # Never shipped: secrets, dependencies, sources of the web app, tests.
@@ -37,31 +51,54 @@ def project_version(root: Path = ROOT) -> str:
     return str(tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"])
 
 
-def problems(dist: Path, version: str, tag: str | None = None) -> list[str]:
+def problems(dist: Path, version: str, tag: str | None = None, jupyter: bool = False) -> list[str]:
     """What is wrong with the build in ``dist``; empty when it can be published."""
+    name = "codeithax_jupyter" if jupyter else "codeithax"
     out: list[str] = []
     if tag is not None and tag != f"v{version}":
         out.append(f"tag {tag} does not match the project version {version} (expected v{version})")
     wheels, sdists = sorted(dist.glob("*.whl")), sorted(dist.glob("*.tar.gz"))
-    if [w.name for w in wheels] != [f"codeithax-{version}-py3-none-any.whl"]:
-        out.append(f"expected one wheel codeithax-{version}-py3-none-any.whl, found {[w.name for w in wheels]}")
-    if [s.name for s in sdists] != [f"codeithax-{version}.tar.gz"]:
-        out.append(f"expected one sdist codeithax-{version}.tar.gz, found {[s.name for s in sdists]}")
+    if [w.name for w in wheels] != [f"{name}-{version}-py3-none-any.whl"]:
+        out.append(f"expected one wheel {name}-{version}-py3-none-any.whl, found {[w.name for w in wheels]}")
+    if [s.name for s in sdists] != [f"{name}-{version}.tar.gz"]:
+        out.append(f"expected one sdist {name}-{version}.tar.gz, found {[s.name for s in sdists]}")
     for wheel in wheels:
         with zipfile.ZipFile(wheel) as z:
             names = z.namelist()
-        out += [f"{wheel.name}: missing {need}" for need in REQUIRED if need not in names]
-        if not any(n.startswith("codeithax/webui/assets/") and n.endswith(".js") for n in names):
+            scripts = _labextension_problems(z, version) if jupyter else []
+        required = [r.format(version=version) for r in JUPYTER_REQUIRED] if jupyter else REQUIRED
+        out += [f"{wheel.name}: missing {need}" for need in required if need not in names]
+        out += [f"{wheel.name}: {p}" for p in scripts]
+        if not jupyter and not any(n.startswith("codeithax/webui/assets/") and n.endswith(".js") for n in names):
             out.append(f"{wheel.name}: no web app script under codeithax/webui/assets/")
-        if f"codeithax-{version}.dist-info/licenses/LICENSE" not in names:
+        if f"{name}-{version}.dist-info/licenses/LICENSE" not in names:
             out.append(f"{wheel.name}: no LICENSE in its dist-info")
         out += [f"{wheel.name}: ships {n}" for n in names if any(_forbidden(n, f) for f in FORBIDDEN)]
-        out += [f"{wheel.name}: {p}" for p in _metadata_problems(wheel, f"codeithax-{version}.dist-info/METADATA")]
+        out += [f"{wheel.name}: {p}" for p in _metadata_problems(wheel, f"{name}-{version}.dist-info/METADATA")]
     for sdist in sdists:
         with tarfile.open(sdist) as t:
             names = [m.name.split("/", 1)[-1] for m in t.getmembers()]
+        if jupyter:  # pip builds the wheel from it where no wheel fits, so it holds the built parts too
+            built = ("src/codeithax_jupyter/static/panel.js", "src/codeithax_jupyter/labextension/package.json")
+            out += [f"{sdist.name}: missing {need}" for need in built if need not in names]
         out += [f"{sdist.name}: ships {n}" for n in names if _forbidden(n, ".env") or "node_modules/" in n]
     return out
+
+
+def _labextension_problems(z: zipfile.ZipFile, version: str) -> list[str]:
+    """What keeps JupyterLab from loading the extension: its package.json names the script to load first."""
+    folder = f"{JUPYTER_DATA.format(version=version)}/{LABEXTENSION}/"
+    names = z.namelist()
+    if f"{folder}package.json" not in names:
+        return []  # said as missing
+    built = json.loads(z.read(f"{folder}package.json")).get("jupyterlab", {}).get("_build", {})
+    load = built.get("load")
+    entries = [n.removeprefix(folder) for n in names if n.startswith(f"{folder}static/remoteEntry.")]
+    if load is None:
+        return ["the JupyterLab extension is not built (no jupyterlab._build in its package.json)"]
+    if load not in entries:
+        return [f"the JupyterLab extension loads {load}, which is not there"]
+    return [f"leftover of an earlier build: {n}" for n in entries if n != load]
 
 
 def _metadata_problems(wheel: Path, member: str) -> list[str]:
@@ -103,12 +140,14 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("dist", type=Path)
     ap.add_argument("--tag")
+    ap.add_argument("--jupyter", action="store_true", help="check a build of codeithax-jupyter")
     args = ap.parse_args(argv)
-    found = problems(args.dist, project_version(), args.tag)
+    version = project_version(ROOT / "jupyter" if args.jupyter else ROOT)
+    found = problems(args.dist, version, args.tag, args.jupyter)
     for p in found:
         print(f"check_wheel: {p}", file=sys.stderr)
     if not found:
-        print(f"check_wheel: {args.dist} holds a publishable build of {project_version()}")
+        print(f"check_wheel: {args.dist} holds a publishable build of {version}")
     return 1 if found else 0
 
 

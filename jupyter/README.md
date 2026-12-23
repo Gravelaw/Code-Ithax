@@ -16,6 +16,7 @@ Jupyter's root folder is the workspace, indexed the first time one of these view
 notebook for new cells to be followed.
 
 ```bash
+uv tool install codeithax        # the server it starts, in an environment of its own
 pip install codeithax-jupyter    # once on PyPI; until then, from the repository root: pip install ./jupyter
 jupyter lab
 ```

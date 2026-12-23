@@ -731,7 +731,7 @@ A plain `[ ]` is not started. A pull request that finishes or advances a task up
 
 - [x] VS Code panels with ui-core (graph, call tree, test map, stats, and the graph and code view of ADPT-06, all in ui-core) that follow the cursor: the editor panel with the graph as Split beside the code of each use, Tests and the Test map, and Stats, fed by message through the extension host and following the cursor (ADR-60 addendum 5)
 
-- [ ] *In progress.* VS Code MCP server registration; remote setups (SSH, WSL, containers, Codespaces) (MCP: ADR-60 addendum 2; the extension runs on the workspace side, ADR-60). Open: remote setups checked end to end on real hosts (the checklist is `docs/guides/remote.md`)
+- [ ] *In progress.* VS Code MCP server registration; remote setups (SSH, WSL, containers, Codespaces) (MCP: ADR-60 addendum 2; the extension runs on the workspace side, ADR-60). Open: remote setups checked end to end on real hosts (`scripts/check_remote.py` checks what needs no editor, and the checklist for the editor is in `docs/guides/remote.md`)
 
 - [x] NotebookAdapter: cells as symbols, magic handling, cross-cell resolution, cell-ID note anchors, cell history (ADR-61)
 
@@ -743,7 +743,7 @@ A plain `[ ]` is not started. A pull request that finishes or advances a task up
 
 - [ ] *In progress.* Performance pass against all NFR targets on benchmark repos (NFR-01 to NFR-03 at 100,000 lines and NFR-05 at a million lines measured by `scripts/bench_index.py`; CI checks the first). A saved file at a million lines re-indexes in 0.02 s (#300). NFR-04 measured in the browser by `scripts/overview_fps.mjs` (#327): 23 frames per second while pointing at the 2,000-box Overview, 42 to 48 once its boxes and lines were memoised. On real projects (2026-12-22, 4 cores, `--real`): Django 6.1.4 (555,000 lines) indexes in 21 s, a save of its most called file takes 0.8 s (1.9 s before each open name was looked up once per pass) and a 2-hop graph 62 ms; SymPy 1.14 (758,000 lines) 38 s, 1.1 to 1.3 s and about 0.2 s around a function with 2,035 calls (0.4 s before the walk read edges by integer ID). A save in a project with very many test links (SymPy 1.13 has 102,000, worked out again on every pass) went on 2026-12-23 from 1.4 to 1.8 s to 0.8 to 1.1 s for its most called file, and from 1.0 to 1.5 s to 0.7 to 0.9 s for another widely used one
 
-- [ ] *In progress.* Accessibility audit (WCAG 2.1 AA) and the list-based graph alternative (table views beside the Overview and Focus graphs). Automated audit and keyboard pass done (#328, `docs/reviews/accessibility-2026-12.md`). 400% zoom and reflow done (`scripts/reflow_check.mjs`). Open: screen reader runs by a person
+- [ ] *In progress.* Accessibility audit (WCAG 2.1 AA) and the list-based graph alternative (table views beside the Overview and Focus graphs). Automated audit and keyboard pass done (#328, `docs/reviews/accessibility-2026-12.md`). 400% zoom and reflow done (`scripts/reflow_check.mjs`). Open: screen reader runs by a person (the script is `docs/guides/screen-reader.md`)
 
 - [x] Design and frontend review of the application, and its fixes. Done: #351, #357, #364, #368, #372, #375, #376, #378; report in `docs/reviews/design-frontend-2026-12.md`
 
@@ -753,7 +753,7 @@ A plain `[ ]` is not started. A pull request that finishes or advances a task up
 
 - [x] Export: JSON, GraphML, DOT, Mermaid. Done: the focus and module graphs over REST and MCP (ADR-67), and the web app's Export (Download, Copy) on the Overview and the Focus graph
 
-- [ ] *In progress.* Beta with 5–10 outside users on real repos; fix list; 1.0 release (the owner's own runs so far: first run #254, #257, #258; NumPy and learner journeys #305 to #319; six career-level journeys, 2026-12-22; beta run from a clone #321; its leftovers and the tutorial run #324). Open: outside users, the 1.0 release
+- [ ] *In progress.* Beta with 5–10 outside users on real repos; fix list; 1.0 release (the owner's own runs so far: first run #254, #257, #258; NumPy and learner journeys #305 to #319; six career-level journeys, 2026-12-22; beta run from a clone #321; its leftovers and the tutorial run #324). What to send them, what to ask and how answers become a fix list: `docs/guides/beta.md`. Open: outside users, the 1.0 release
 
 ### Backlog: after 1.0
 

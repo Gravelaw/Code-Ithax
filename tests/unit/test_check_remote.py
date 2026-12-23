@@ -1,0 +1,66 @@
+"""The check of a remote machine (scripts/check_remote.py, VSC-10), run against this installation."""
+
+from __future__ import annotations
+
+import importlib.util
+import os
+import shutil
+import sys
+from pathlib import Path
+from types import ModuleType
+
+import pytest
+
+
+def _load() -> ModuleType:
+    path = Path(__file__).resolve().parents[2] / "scripts" / "check_remote.py"
+    spec = importlib.util.spec_from_file_location("scripts_check_remote", path)
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+check = _load()
+
+
+@pytest.mark.parametrize(
+    ("env", "in_container", "kind"),
+    [
+        ({"CODESPACES": "true", "SSH_CONNECTION": "x"}, True, "GitHub Codespaces"),
+        ({"WSL_DISTRO_NAME": "Ubuntu"}, False, "WSL"),
+        ({"SSH_CONNECTION": "x"}, True, "container"),
+        ({"SSH_CONNECTION": "x"}, False, "SSH host"),
+        ({}, False, "no remote seen"),
+    ],
+)
+def test_the_kind_of_machine(env: dict[str, str], in_container: bool, kind: str) -> None:
+    assert check.kind_of_machine(env, in_container) == kind
+
+
+def test_an_installation_that_works_passes_and_leaves_nothing(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    command = shutil.which("codeithax", path=str(Path(sys.executable).parent))
+    assert command
+    mine = tmp_path / "mine"  # the person's own home for Code-Ithax
+    monkeypatch.setenv("CODEITHAX_HOME", str(mine))
+    monkeypatch.setenv("HTTP_PROXY", "http://127.0.0.1:9")  # asks the server itself, never a proxy
+    code = check.main(["--command", command, "--folder", str(tmp_path)])
+    out = capsys.readouterr().out
+    assert code == 0, out
+    lines = out.splitlines()[1:]
+    assert len(lines) == (7 if os.name == "posix" else 6) and all(line.startswith("[ok] ") for line in lines)
+    assert str(tmp_path) not in out  # it can be pasted into an issue
+    assert not mine.exists() and list(tmp_path.iterdir()) == []
+
+
+def test_a_server_that_does_not_start_or_is_missing_fails(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(check, "wait_for", lambda ask, seconds=0.5: ask() or None)
+    assert check.main(["--command", sys.executable, "--folder", str(tmp_path)]) == 1  # not Code-Ithax
+    out = capsys.readouterr().out
+    assert "[FAIL] codeithax doctor finds nothing wrong" in out and "[FAIL] the server starts" in out
+    assert check.main(["--command", "no-such-program"]) == 1
+    assert "Install it on this machine first" in capsys.readouterr().err

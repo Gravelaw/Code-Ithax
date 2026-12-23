@@ -72,5 +72,5 @@ first two were in the web app too, which shares these views.
 ## Not covered
 
 - Screen reader runs (NVDA, VoiceOver) by a person. The rules above check names and roles, not how the
-  screens read aloud.
+  screens read aloud. The script for such a run is [Checking with a screen reader](../guides/screen-reader.md).
 - VS Code's and JupyterLab's own interface around the panels, which is theirs.

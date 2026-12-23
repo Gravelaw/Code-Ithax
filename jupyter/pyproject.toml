@@ -7,13 +7,26 @@ license = "MIT"
 license-files = ["LICENSE"]
 requires-python = ">=3.12"
 authors = [{ name = "Akshay Jain" }]
+keywords = ["jupyterlab", "jupyter", "code graph", "code intelligence"]
 classifiers = [
   "Development Status :: 2 - Pre-Alpha",
+  "Framework :: Jupyter",
   "Framework :: Jupyter :: JupyterLab :: 4",
+  "Framework :: Jupyter :: JupyterLab :: Extensions",
+  "Framework :: Jupyter :: JupyterLab :: Extensions :: Prebuilt",
+  "Intended Audience :: Developers",
+  "Operating System :: OS Independent",
   "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
 ]
 # No dependency on codeithax itself: the server it talks to may be installed elsewhere (pipx, another env).
 dependencies = ["jupyter_server>=2.14,<3", "tornado>=6.4"]
+
+[project.urls]
+Homepage = "https://github.com/Gravelaw/Code-Ithax"
+Documentation = "https://gravelaw.github.io/Code-Ithax/"
+Source = "https://github.com/Gravelaw/Code-Ithax/tree/main/jupyter"
+Issues = "https://github.com/Gravelaw/Code-Ithax/issues"
 
 [build-system]
 requires = ["hatchling>=1.27"]
