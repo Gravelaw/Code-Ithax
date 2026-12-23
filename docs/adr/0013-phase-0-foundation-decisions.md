@@ -3673,14 +3673,16 @@ helper in `benchmarks/` with any other name. Ruled out: reading `asv.conf.json` 
      `save_explanation`, `ask` by default, and the approval prompt shows every part of what would be saved.
   3. An agent's hypotheses are suggestions like a model's (route `agent`, author the client). What a model's
      answer would lose without a word is an error here, before the user is asked: none or more than eight, one
-     without words, or blame on a symbol that is not one of the suspects shown.
+     without words, text over its length, an unknown field, blame on a symbol that is not one of the suspects
+     shown, or a case that cannot run.
   4. Errors and Summaries give the words to paste into an agent, for the error or folder on screen.
   5. `codeithax llm setup` asks which model to use, reads the key without showing it, lists the models the key may
      use (`GET /v1/models` of the provider), which also checks it, and saves the one picked. Nothing is saved
      before the provider accepts the key.
   6. With no keychain, setup offers `~/.codeithax/keys.json`, mode 0600; no is the default. `llm key --file` does
      the same. A key in that file is read before the keychain, one stored in the keychain later removes it, and
-     `--delete` clears both.
+     `--delete` clears both, and says so when the keychain could not be cleared. A `.gitignore` written beside the
+     file first keeps it out of git when the home folder is itself a repository.
 - Consequences: a Claude plan covers summaries and explanations today, with a paste instead of a button. A key in
   the file is plain text to any program that runs as the user; the keychain stays the default. Suggested call
   targets (ADR-78) still need a model of their own.

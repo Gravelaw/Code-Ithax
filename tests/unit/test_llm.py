@@ -6,6 +6,7 @@ from __future__ import annotations
 import io
 import json
 import os
+import subprocess
 import threading
 import time
 from collections.abc import Iterator
@@ -17,7 +18,7 @@ import httpx
 import keyring
 import pytest
 from keyring.backend import KeyringBackend
-from keyring.errors import NoKeyringError
+from keyring.errors import KeyringLocked, NoKeyringError
 
 from codeithax.api.app import create_app
 from codeithax.cli import main
@@ -478,6 +479,40 @@ def test_without_a_keychain_the_key_goes_to_a_private_file_only_when_asked(
     assert llm_config.get_key("anthropic") == "sk-ring" and not file.exists()
 
 
+def test_deleting_a_key_says_so_when_a_locked_keychain_may_still_hold_one(
+    isolated_home: Path, ring: MemoryKeyring, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    llm_config.set_key("openai", "in-the-ring")
+    llm_config.set_key_in_file("openai", "in-the-file")
+
+    def locked(*a: str) -> None:
+        raise KeyringLocked("locked")
+
+    monkeypatch.setattr(ring, "delete_password", locked)
+    with pytest.raises(CodeIthaxError, match="may be left in the keychain"):
+        llm_config.set_key("openai", None)
+    assert not (isolated_home / "keys.json").exists()
+
+
+def test_git_never_takes_the_key_file_even_from_a_home_folder_kept_in_git(isolated_home: Path) -> None:
+    isolated_home.mkdir(parents=True, exist_ok=True)
+    ignore = isolated_home / ".gitignore"
+    ignore.write_text("logs/", "utf-8")  # the user's own line, with no newline after it
+    llm_config.set_key_in_file("openai", "k1")
+    llm_config.set_key_in_file("anthropic", "k2")
+    assert ignore.read_text("utf-8").splitlines() == ["logs/", "keys.json", "keys.tmp"]
+    (isolated_home / "keys.tmp").write_text("left by a crash", "utf-8")
+
+    def git(*args: str) -> str:
+        done = subprocess.run(["git", *args], cwd=isolated_home, capture_output=True, text=True, check=True)
+        return done.stdout
+
+    git("init", "-q")
+    git("add", "-A")
+    staged = git("ls-files").split()
+    assert ".gitignore" in staged and not [f for f in staged if f.startswith("keys")]
+
+
 def test_the_models_a_key_may_use_are_listed_and_a_refusal_never_shows_the_key() -> None:
     seen: list[httpx.Request] = []
 
@@ -486,7 +521,8 @@ def test_the_models_a_key_may_use_are_listed_and_a_refusal_never_shows_the_key()
         return httpx.Response(200, json={"data": [{"id": "m-1"}, {"id": "m-2"}]})
 
     assert llm_client.models("anthropic", "k1", httpx.MockTransport(answer)) == ["m-1", "m-2"]
-    assert str(seen[0].url) == "https://api.anthropic.com/v1/models" and seen[0].headers["x-api-key"] == "k1"
+    # Without a limit, Anthropic gives the first 20 and setup would hide the rest.
+    assert str(seen[0].url) == "https://api.anthropic.com/v1/models?limit=1000" and seen[0].headers["x-api-key"] == "k1"
     assert llm_client.models("openai", "k2", httpx.MockTransport(answer)) == ["m-1", "m-2"]
     assert str(seen[1].url) == "https://api.openai.com/v1/models" and seen[1].headers["authorization"] == "Bearer k2"
     said = httpx.Response(401, json={"error": {"message": "bad key sk-long-secret-key"}})

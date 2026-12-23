@@ -19,7 +19,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from codeithax.core.errors import CodeIthaxError
-from codeithax.core.paths import home
+from codeithax.core.paths import home, keep_out_of_git
 
 ROUTES = ("api_key", "local")
 #: Hosted providers and the endpoint each one is called at; the user picks one, never a URL.
@@ -131,6 +131,7 @@ def _save_file_keys(keys: dict[str, str]) -> None:
         return
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp")
+    keep_out_of_git(path.parent, path.name, tmp.name)  # before the key is written
     tmp.unlink(missing_ok=True)
     # Made new and closed to others, so the key is never in a file someone else can read.
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
@@ -166,7 +167,7 @@ def set_key(provider: str, key: str | None) -> None:
     """Store the provider's API key in the keychain, or with None delete it there and from the file. A key
     stored here replaces one in the file. For the CLI only."""
     import keyring
-    from keyring.errors import KeyringError, PasswordDeleteError
+    from keyring.errors import KeyringError, NoKeyringError, PasswordDeleteError
 
     if provider not in PROVIDERS:
         raise CodeIthaxError("bad_request", f"provider must be one of {', '.join(PROVIDERS)}")
@@ -181,9 +182,12 @@ def set_key(provider: str, key: str | None) -> None:
             keyring.set_password(KEYRING_SERVICE, provider, key)
             _drop_file_key(provider)
     except KeyringError as e:
-        if in_file:  # it was only in the file: there is no keychain to clear
+        if in_file and isinstance(e, NoKeyringError):  # it was only in the file: there is no keychain to clear
             return
-        raise CodeIthaxError("unsupported", f"the OS keychain cannot be reached: {type(e).__name__}") from e
+        why = f"the OS keychain cannot be reached: {type(e).__name__}"
+        if in_file:
+            why = f"the key in the file is deleted, but one may be left in the keychain: {why}"
+        raise CodeIthaxError("unsupported", why) from e
 
 
 def _drop_file_key(provider: str) -> bool:

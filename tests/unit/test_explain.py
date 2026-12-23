@@ -519,7 +519,10 @@ async def test_an_agent_explains_an_error_under_the_folder_policy(tmp_path: Path
             {"why": "Or the caller is wrong."},
         ]  # fmt: skip
         for bad in ([], [{}], [{"title": " "}], [{"title": "x"}] * 9, ["x"], [{"title": "x", "symbol_id": "py:no:f"}],
-                    [{"title": "x", "symbol_id": [sid]}]):  # fmt: skip
+                    [{"title": "x", "symbol_id": [sid]}], [{"title": "x" * 201}], [{"why": "x" * 2001}],
+                    [{"title": "x", "check": "x" * 2001}], [{"title": "x", "check": 1}], [{"title": "x", "note": "y"}],
+                    [{"title": "x", "case": {"args": []}}], [{"title": "x", "symbol_id": sid, "case": [1]}],
+                    [{"title": "x", "symbol_id": sid, "case": {"arg": [1]}}]):  # fmt: skip
             refused("bad_request", bad)
         refused("not_found", given, error="missing")
         assert services.list_approvals(wid)["items"] == []  # the user is never asked about what cannot be saved

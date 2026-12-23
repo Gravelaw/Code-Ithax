@@ -61,6 +61,22 @@ export function WriteSummary({ ws, onWritten }: { ws: string; onWritten: (id: st
   const setup = setupCommand(llm.data);
   return (
     <section className="cx-write-summary" aria-label="Write a summary">
+      <div className="cx-note-fields">
+        <label className="cx-field-label">
+          Folder
+          <input
+            className="cx-input cx-mono"
+            value={folder}
+            placeholder="empty for the whole project"
+            onChange={(e) => setFolder(e.target.value)}
+          />
+        </label>
+        {!setup && (
+          <Button className="cx-button" isDisabled={write.running} onPress={write.run}>
+            {write.running ? `Writing with ${llm.data.model}` : `Write with ${llm.data.model}`}
+          </Button>
+        )}
+      </div>
       {setup ? (
         <p className="cx-faint">
           {llm.data.route
@@ -69,30 +85,14 @@ export function WriteSummary({ ws, onWritten }: { ws: string; onWritten: (id: st
           Run <code className="cx-mono">{setup}</code> in a terminal on this computer, then reload.
         </p>
       ) : (
-        <>
-          <div className="cx-note-fields">
-            <label className="cx-field-label">
-              Folder
-              <input
-                className="cx-input cx-mono"
-                value={folder}
-                placeholder="empty for the whole project"
-                onChange={(e) => setFolder(e.target.value)}
-              />
-            </label>
-            <Button className="cx-button" isDisabled={write.running} onPress={write.run}>
-              {write.running ? `Writing with ${llm.data.model}` : `Write with ${llm.data.model}`}
-            </Button>
-          </div>
-          <p className="cx-faint">
-            Sends what the index knows of the folder (its outline with signatures and docstrings, links, tests and
-            stats) and its current README to {whereTo(llm.data)}. The answer is saved as a draft for you to review.
-          </p>
-        </>
+        <p className="cx-faint">
+          Sends what the index knows of the folder (its outline with signatures and docstrings, links, tests and stats)
+          and its current README to {whereTo(llm.data)}. The answer is saved as a draft for you to review.
+        </p>
       )}
       <AskAgent
         ask={(root) => {
-          const what = !setup && folder.trim() ? `the folder ${folder.trim()} of ${root}` : `the project ${root}`;
+          const what = folder.trim() ? `the folder ${folder.trim()} of ${root}` : `the project ${root}`;
           return `Use code-ithax to write a README for ${what}: read get_summary_context, then save it with save_summary.`;
         }}
         saves="You are asked here before it saves its draft, which you then review below."

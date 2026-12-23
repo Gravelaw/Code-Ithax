@@ -32,6 +32,7 @@ MAX_MESSAGE = 2000
 MAX_HYPOTHESES = 8
 MAX_TEXT = 2000  # characters of one hypothesis's text or check
 MAX_TITLE = 200
+_TEXTS = {"title": MAX_TITLE, "why": MAX_TEXT, "check": MAX_TEXT}
 
 SYSTEM = (
     "You help a developer find the cause of an error in their project. You get the error, the path it "
@@ -188,20 +189,38 @@ def parse(answer: str, known: set[str]) -> list[dict[str, Any]]:
     return out
 
 
+def _check_case(ws: Workspace, case: Any, symbol_id: str | None) -> None:
+    if not isinstance(case, dict) or symbol_id is None:
+        raise CodeIthaxError("bad_request", "a case is an object of inputs for the symbol_id it blames")
+    try:
+        blocks.check(ws, symbol_id, blocks.inputs(case))
+    except CodeIthaxError as e:
+        raise CodeIthaxError("bad_request", f"the case cannot run, so correct it or leave it out: {e}") from e
+
+
 def given(ws: Workspace, error_id: str, hypotheses: Any, edited: dict[str, str]) -> list[dict[str, Any]]:
     """An agent's hypotheses, read as a model's answer is. An agent can put a mistake right, so what a
     model's answer would lose without a word is ``bad_request`` here: no hypothesis, too many, one without
-    words, or blame on a symbol that is not one of the suspects shown (ADR-96)."""
+    words, text over its length, a field that is not kept, blame on a symbol that is not one of the suspects
+    shown, or a case that cannot run (ADR-96)."""
     if not isinstance(hypotheses, list) or not 1 <= len(hypotheses) <= MAX_HYPOTHESES:
         raise CodeIthaxError("bad_request", f"give 1 to {MAX_HYPOTHESES} hypotheses")
     known = {s["symbol_id"] for s in suspects.suspects(ws, error_id, edited, TOP_SUSPECTS)["items"]}
     for h in hypotheses:
         if not isinstance(h, dict) or not (_clip(h.get("title"), 1) or _clip(h.get("why"), 1)):
             raise CodeIthaxError("bad_request", "each hypothesis needs a title or a why")
+        if extra := set(h) - {*_TEXTS, "symbol_id", "case"}:
+            raise CodeIthaxError("bad_request", f"unknown fields {sorted(extra)} in a hypothesis")
+        for field, cap in _TEXTS.items():
+            text = h.get(field)
+            if text is not None and not (isinstance(text, str) and len(text.strip()) <= cap):
+                raise CodeIthaxError("bad_request", f"{field} must be text of at most {cap} characters")
         if h.get("symbol_id") is not None and not (isinstance(h["symbol_id"], str) and h["symbol_id"] in known):
             raise CodeIthaxError(
                 "bad_request", "symbol_id must be one of the suspects get_error_context gives, or null"
             )
+        if h.get("case") is not None:
+            _check_case(ws, h["case"], h.get("symbol_id"))
     return parse(json.dumps({"hypotheses": hypotheses}), known)
 
 

@@ -56,12 +56,14 @@ def request(cfg: LlmConfig, key: str | None, system: str, user: str) -> tuple[di
 def models(provider: str, key: str, transport: httpx.BaseTransport | None = None) -> list[str]:
     """The models a hosted provider's key may use, as the provider orders them: which also shows it works."""
     headers = {"authorization": f"Bearer {key}"}
+    params = {}
     if provider == "anthropic":
         headers = {"x-api-key": key, "anthropic-version": ANTHROPIC_VERSION}
+        params = {"limit": "1000"}  # the most a page holds; 20 unless asked
     url = PROVIDERS[provider].split("/v1/")[0] + "/v1/models"
     try:
         with httpx.Client(timeout=30.0, transport=transport) as client:
-            r = client.get(url, headers=headers)
+            r = client.get(url, headers=headers, params=params)
         if not r.is_success:
             raise LlmError(_why(r, key))
         return [str(m["id"]) for m in r.json()["data"]]

@@ -307,6 +307,15 @@ describe("Summaries screen (DOC-03, DOC-05)", () => {
     expect(within(write).getByText(/^Use code-ithax to write a README for the folder app\/io of /)).toBeTruthy();
   });
 
+  it("names the folder typed in those words with no model set up too (ADR-96)", async () => {
+    const user = userEvent.setup();
+    setup([], "/summaries", { llm: { route: null, cli: "codeithax llm setup" } });
+    const write = await screen.findByRole("region", { name: "Write a summary" });
+    await user.type(within(write).getByLabelText("Folder"), "app/io");
+    expect(within(write).getByText(/^Use code-ithax to write a README for the folder app\/io of /)).toBeTruthy();
+    expect(within(write).queryByRole("button", { name: /^Write with/ })).toBeNull();
+  });
+
   it("writes a folder's summary with the model, says where it goes, and opens the draft (DOC-01, DOC-04)", async () => {
     const user = userEvent.setup();
     const { posts, history } = setup([], "/summaries", { llm: LLM, write: "draft" });
