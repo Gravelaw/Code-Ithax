@@ -1,10 +1,12 @@
 import type { components } from "@codeithax/api-client";
 import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { ToggleButton } from "react-aria-components";
 import { must, useApi } from "../../api.tsx";
+import { motionMs } from "../../motion.ts";
 import { type Bookmark, BookmarkMark, bookmarkWords, useBookmarkMarks } from "../bookmarks/BookmarkParts.tsx";
 import { GraphExport } from "../GraphExport.tsx";
+import { type Spot, useGlide } from "../glide.ts";
 import { type Mark, markWords, NoteMark, useNoteMarks } from "../notes/marks.tsx";
 import { ScrollCanvas } from "../ScrollCanvas.tsx";
 import { Segmented } from "../Segmented.tsx";
@@ -21,6 +23,12 @@ const PAD = 24;
 /** A path that fits the box header (about 27 mono characters at 12px), keeping its end in view. */
 export function fitPath(path: string, room = 27): string {
   return path.length <= room ? path : `…${path.slice(path.length - room + 1)}`;
+}
+/** Where to scroll so that a part at `at`, `size` long, is in view: as it is when it already is, else with the
+ * part in the middle. */
+export function scrollFor(scroll: number, room: number, at: number, size: number): number {
+  if (at >= scroll && at + size <= scroll + room) return scroll;
+  return Math.max(0, at + size / 2 - room / 2);
 }
 /** The focus graph after the Symbols, Language and Tests filters, which the client applies: the server walks
  * every kind of symbol. The symbol in focus always stays. `hidden` counts every symbol the filters
@@ -119,24 +127,14 @@ export function FocusGraph({
   const bookmarks = useBookmarkMarks(ws);
   const [hops, setHops] = useState<Hops>("1"); // Screens.md: the focus graph opens at 1 step
   const [asTable, setAsTable] = useState(false);
-  // Folded file boxes (VIEW-04, ADR-31), kept for the symbol in focus and dropped when another is, so
-  // coming back to an earlier symbol starts with every box open too.
-  const [fold, setFold] = useState<{ id: string; keys: Set<string> }>({ id, keys: new Set() });
-  if (fold.id !== id) setFold({ id, keys: new Set() });
-  const folded = fold.id === id ? fold.keys : new Set<string>();
-  const toggle = (key: string) => {
-    const keys = new Set(folded);
-    if (keys.has(key)) keys.delete(key);
-    else keys.add(key);
-    setFold({ id, keys });
-  };
   const disputedIn = useHiddenCalls(ws, id, filters, "in");
   const disputedOut = useHiddenCalls(ws, id, filters, "out");
   const kinds = kindsParam(filters.kinds);
   const focus = useQuery({
     queryKey: ["focus", ws, id, hops, kinds, filters.minConfidence, disputedParam(filters)],
-    // Keep the old picture only while the hop count changes, not when another symbol is focused.
-    placeholderData: (previous, query) => (query?.queryKey[2] === id ? previous : undefined),
+    // The old picture stays until the new one is here, also when another symbol is focused, so that the symbols
+    // both show can glide to their new places. It is drawn around its own symbol (`f.root`), not `id`.
+    placeholderData: (previous, query) => (query?.queryKey[1] === ws ? previous : undefined),
     queryFn: async (): Promise<Focus> =>
       must(
         (
@@ -156,6 +154,18 @@ export function FocusGraph({
       ),
   });
   const f = focus.data;
+  const root = f?.root ?? id;
+  // Folded file boxes (VIEW-04, ADR-31), kept for the symbol in focus and dropped when another is, so
+  // coming back to an earlier symbol starts with every box open too.
+  const [fold, setFold] = useState<{ id: string; keys: Set<string> }>({ id: root, keys: new Set() });
+  if (fold.id !== root) setFold({ id: root, keys: new Set() });
+  const folded = fold.id === root ? fold.keys : new Set<string>();
+  const toggle = (key: string) => {
+    const keys = new Set(folded);
+    if (keys.has(key)) keys.delete(key);
+    else keys.add(key);
+    setFold({ id: root, keys });
+  };
   const shown = f ? filterFocus(f, filters) : undefined;
   const drawn = shown?.drawn;
   const edges = shown?.edges ?? [];
@@ -163,10 +173,44 @@ export function FocusGraph({
   const at = new Map((drawn?.placed ?? []).map((p) => [p.id, p]));
   const names = new Map((f?.nodes ?? []).map((n) => [n.id, n.name]));
   const drawnEdges = edges.filter((e) => e.kind !== "contains" && at.has(e.src) && at.has(e.dst));
-  const view = drawn && f ? collapse(f.root, drawn, folded) : undefined;
+  const still = drawn && f ? collapse(f.root, drawn, folded) : undefined;
+  const spots = new Map<string, Spot>();
+  for (const b of still?.boxes ?? []) spots.set(`box ${boxKey(b)}`, { x: b.x, y: b.y, w: SIZE.colW, h: b.h });
+  for (const k of still?.classes ?? []) spots.set(`class ${classKey(k)}`, { x: k.x, y: k.y, w: SIZE.colW, h: k.h });
+  for (const [n, a] of still?.anchors ?? []) spots.set(`symbol ${n}`, { x: a.x, y: a.y, w: a.w, h: SIZE.row });
+  const glide = useGlide(spots, ws);
+  const to = <T extends object>(part: T, key: string): T => ({ ...part, ...glide.spots.get(key) });
+  // The view as it is drawn now: each part on its way to its place.
+  const view = still && {
+    ...still,
+    boxes: still.boxes.map((b) => to(b, `box ${boxKey(b)}`)),
+    classes: still.classes.map((k) => to(k, `class ${classKey(k)}`)),
+    placed: still.placed.map((n) => to(n, `symbol ${n.id}`)),
+    anchors: new Map([...still.anchors].map(([n, a]) => [n, to(a, `symbol ${n}`)])),
+  };
+  const come = (...keys: string[]) => {
+    const opacity = glide.opacity(...keys);
+    return opacity < 1 ? { opacity } : undefined;
+  };
+  // The symbol in focus is in view: a drawing scrolled for the last one can leave the next one outside.
+  const section = useRef<HTMLElement>(null);
+  const middle = still?.placed.find((n) => n.id === f?.root);
+  const [mx, my] = [middle?.x, middle?.y];
+  const shownRoot = useRef<string>(undefined);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only when another symbol is in focus, not on a fold
+  useLayoutEffect(() => {
+    const box = section.current?.querySelector("figure");
+    if (!box || mx === undefined || my === undefined || !f) return;
+    const first = shownRoot.current === undefined;
+    shownRoot.current = f.root;
+    const left = scrollFor(box.scrollLeft, box.clientWidth, mx + PAD, SIZE.colW);
+    const top = scrollFor(box.scrollTop, box.clientHeight, my + PAD, SIZE.row);
+    if (left === box.scrollLeft && top === box.scrollTop) return;
+    box.scrollTo?.({ left, top, behavior: first || motionMs("duration-graph") <= 0 ? "auto" : "smooth" });
+  }, [f?.root, asTable, mx === undefined]);
   const lines = view ? foldLines(drawnEdges, view.anchors) : [];
   return (
-    <section className="cx-focus" aria-labelledby="cx-focus-title">
+    <section ref={section} className="cx-focus" aria-labelledby="cx-focus-title" aria-busy={root !== id}>
       <h2 id="cx-focus-title" className="cx-focus-title">
         Focus
       </h2>
@@ -195,6 +239,7 @@ export function FocusGraph({
             ...disputedParam(filters),
           }}
         />
+        {root !== id && <span className="cx-faint cx-wait">Loading.</span>}
       </div>
       {focus.isError && <p className="cx-empty">Could not load the focus graph. {focus.error.message}</p>}
       {f?.truncated && (
@@ -279,7 +324,7 @@ export function FocusGraph({
             </defs>
             <g transform={`translate(${PAD} ${PAD})`}>
               {(view?.boxes ?? []).map((b) => (
-                <g key={boxKey(b)}>
+                <g key={boxKey(b)} style={come(`box ${boxKey(b)}`)}>
                   <rect x={b.x} y={b.y} width={SIZE.colW} height={b.h} rx={8} className="cx-filebox" />
                   <text x={b.x + SIZE.pad} y={b.y + 18} className="cx-filebox-path">
                     <title>{b.path}</title>
@@ -305,7 +350,7 @@ export function FocusGraph({
                 .map((k) => {
                   const n = `${plural(k.nodes.length, "symbol")}`;
                   return (
-                    <g key={classKey(k)}>
+                    <g key={classKey(k)} style={come(`class ${classKey(k)}`)}>
                       <rect
                         x={k.x}
                         y={k.y}
@@ -340,7 +385,10 @@ export function FocusGraph({
                 const hot = e.src === f?.root || e.dst === f?.root;
                 const mark = CONFIDENCE_MARK[e.confidence];
                 return (
-                  <g key={`${a.box ?? e.src}>${b.box ?? e.dst}:${e.kind}`}>
+                  <g
+                    key={`${a.box ?? e.src}>${b.box ?? e.dst}:${e.kind}`}
+                    style={come(`symbol ${e.src}`, `symbol ${e.dst}`)}
+                  >
                     <path
                       d={d}
                       className={`cx-fedge cx-fedge-${kind}${hot ? " cx-fedge-sel" : ""}${e.confidence === "low" ? " cx-fedge-low" : ""}${disputed === count ? " cx-fedge-disputed" : ""}`}
@@ -364,10 +412,18 @@ export function FocusGraph({
                 );
               })}
               {(view?.placed ?? []).map((n) => (
-                <foreignObject key={n.id} x={n.x} y={n.y} width={n.w} height={SIZE.row - 4}>
+                <foreignObject
+                  key={n.id}
+                  x={n.x}
+                  y={n.y}
+                  width={n.w}
+                  height={SIZE.row - 4}
+                  style={come(`symbol ${n.id}`)}
+                >
                   <button
                     type="button"
-                    className={n.id === f?.root ? "cx-fnode cx-fnode-root" : "cx-fnode"}
+                    // The one just picked is marked at once, while its own picture loads.
+                    className={n.id === f?.root || n.id === id ? "cx-fnode cx-fnode-root" : "cx-fnode"}
                     // What it shows, in that order, its icons in words, then the file (2.5.3, label in name).
                     aria-label={`${[
                       n.kind,
@@ -381,7 +437,8 @@ export function FocusGraph({
                     aria-current={n.id === f?.root ? "true" : undefined}
                     title={styles.get(n.id)?.tooltip || n.id}
                     style={accent(styles.get(n.id))}
-                    onClick={() => n.id !== f?.root && onSelect(n.id)}
+                    // Also the last symbol, while the one picked by mistake loads.
+                    onClick={() => n.id !== id && onSelect(n.id)}
                   >
                     <span className="cx-kind-tag">{n.kind}</span>{" "}
                     <span className="cx-mono cx-fnode-name">{n.name}</span> <StyleLabel style={styles.get(n.id)} />{" "}

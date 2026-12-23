@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type CSSProperties, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ToggleButton } from "react-aria-components";
 import { must, useApi } from "../api.tsx";
 import { useWorkspace } from "../workspace.ts";
@@ -9,6 +9,7 @@ import { type BookmarkCount, BookmarkCountMark, countBookmarks, useBookmarks } f
 import { filtersLabel } from "./explorer/ExplorerToolbar.tsx";
 import { useFilesSide, useFollow } from "./files/FilesPane.tsx";
 import { GraphExport } from "./GraphExport.tsx";
+import { useGlide, useGlideNumber } from "./glide.ts";
 import { NoCode } from "./NoCode.tsx";
 import { type Mark, NoteMark, pathOf, useNoteMarks } from "./notes/marks.tsx";
 import { ClusterPanel } from "./overview/ClusterPanel.tsx";
@@ -19,6 +20,7 @@ import { fitLabel } from "./overview/label.ts";
 import { ASIDE, BOX, layout, type Placed } from "./overview/layout.ts";
 import { LinkHead, linkPath } from "./overview/links.tsx";
 import { markStep, markText, OVERLAYS, type OverlayKind, OverlayPanel, overlaySummary } from "./overview/Overlay.tsx";
+import { arrive, endPassage, leave } from "./overview/passage.ts";
 import { StartHere, useStartHere } from "./overview/StartHere.tsx";
 import { fitZoom, MAX_ZOOM, MIN_ZOOM, stepZoom } from "./overview/zoom.ts";
 import { Panes } from "./Panes.tsx";
@@ -67,6 +69,8 @@ const DIRECT_LIMIT = 2000;
 const BUSY = 40;
 /** Ctrl+wheel distance for one zoom step: one mouse-wheel notch (about 100), or a few pinch events. */
 const WHEEL_STEP = 50;
+/** In a larger drawing a zoom, and a line's look, change at once: each frame would take too long (NFR-04). */
+const LIVELY = 300;
 
 const route = getRouteApi("/overview");
 
@@ -98,7 +102,11 @@ const EdgeLine = memo(function EdgeLine(props: {
   faint: boolean;
   /** Part of an import cycle, while those are marked (VIEW-07). */
   cycle: boolean;
-  title: string;
+  /** The names of its two boxes, for its tooltip. */
+  from: string;
+  to: string;
+  /** Under 1 while a line to a new box comes in. */
+  opacity: number;
 }) {
   const { l, a, b, hot, faint, cycle } = props;
   overviewDraws.lines++;
@@ -108,8 +116,9 @@ const EdgeLine = memo(function EdgeLine(props: {
       className={`cx-mod-edge${cycle ? " cx-mod-edge-cycle" : ""}${hot ? " cx-mod-edge-sel" : ""}${faint ? " cx-mod-edge-faint" : ""}`}
       strokeWidth={edgeWidth(l.count)}
       markerEnd="url(#cx-arrow)"
+      style={props.opacity < 1 ? ({ "--arrived": props.opacity } as CSSProperties) : undefined}
     >
-      <title>{props.title}</title>
+      <title>{`${props.from} uses ${props.to}: ${num(l.count)} (${l.kinds.join(", ")})${cycle ? ", part of an import cycle" : ""}`}</title>
     </path>
   );
 });
@@ -131,16 +140,25 @@ const ModBox = memo(function ModBox(props: {
   onOpen: (n: Placed) => void;
   onHover: (id: string | undefined, leaving?: boolean) => void;
   onHide: (id: string) => void;
+  /** Under 1 while a new box comes in. */
+  opacity: number;
 }) {
   const { n, onHover } = props;
   overviewDraws.boxes++;
   return (
-    <foreignObject x={n.x} y={n.y} width={BOX.w} height={BOX.h}>
+    <foreignObject
+      x={n.x}
+      y={n.y}
+      width={BOX.w}
+      height={BOX.h}
+      style={props.opacity < 1 ? { opacity: props.opacity } : undefined}
+    >
       {/* The pointer and focus are followed on the box and its Hide button together, so moving from one
           to the other keeps the box's lines lit. */}
       {/* biome-ignore lint/a11y/noStaticElementInteractions: it only follows the hover of the buttons inside */}
       <div
         className="cx-mod-wrap"
+        data-box={n.id}
         onPointerEnter={() => onHover(n.id)}
         onPointerLeave={() => onHover(n.id, true)}
         onFocus={() => onHover(n.id)}
@@ -337,16 +355,34 @@ export function OverviewScreen() {
   // In full, for lists that stand apart from the folder shown.
   const full = (id: string) => names.get(id) ?? (id === "." ? ROOT : id);
   const label = (id: string) => names.get(id) ?? (id === "." ? ROOT : relative(id, prefix));
-  const at = useMemo(() => new Map((drawn?.placed ?? []).map((p) => [p.id, p])), [drawn]);
+  // In one view boxes glide to new places (one hidden or shown, another filter); another view is another drawing.
+  const places = useMemo(
+    () => new Map((drawn?.placed ?? []).map((p) => [p.id, { x: p.x, y: p.y, w: BOX.w, h: BOX.h }])),
+    [drawn],
+  );
+  const glide = useGlide(places, viewKey);
+  const boxes = useMemo(
+    () =>
+      (drawn?.placed ?? []).map((p) => {
+        const s = glide.spots.get(p.id);
+        return !s || (s.x === p.x && s.y === p.y) ? p : { ...p, x: s.x, y: s.y };
+      }),
+    [drawn, glide.spots],
+  );
+  const at = useMemo(() => new Map(boxes.map((p) => [p.id, p])), [boxes]);
   const focus = hovered !== undefined && at.has(hovered) ? hovered : selected;
   const touches = (l: { src: string; dst: string }) => focus !== undefined && (l.src === focus || l.dst === focus);
   const open = (n: Placed) => {
     if (level !== "file") setTrail([...trail, here]);
     if (level === "cluster") {
       const opened = { id: n.id.replace(/^cluster:/, ""), name: names.get(n.id) ?? n.id, from: prefix };
-      showView({ prefix: "", level: "file", direct: false, cluster: opened });
+      showView({ prefix: "", level: "file", direct: false, cluster: opened }, {}, { from: n.id });
     } else if (level === "folder")
-      showView({ prefix: n.id === "." ? "" : n.id, level: "file", direct: true, cluster: undefined });
+      showView(
+        { prefix: n.id === "." ? "" : n.id, level: "file", direct: true, cluster: undefined },
+        {},
+        { from: n.id },
+      );
     else setPick({ view: viewKey, id: n.id }); // a file: the double click's two clicks leave it as it was, so pick it
   };
 
@@ -362,7 +398,8 @@ export function OverviewScreen() {
     (id: string | undefined, leaving = false) => setHovered((h) => (leaving ? (h === id ? undefined : h) : id)),
     [],
   );
-  const showView = (v: View, choices: OverviewSearch = {}) => {
+  const showView = (v: View, choices: OverviewSearch = {}, way: { from?: string; into?: string } = {}) => {
+    if (keyOf(v) !== viewKey) leave(canvasRef.current?.querySelector("figure"), way);
     void set({ ...searchOf(v), ...choices }, true);
     setPick({ view: "" });
     setZoom(1);
@@ -400,7 +437,8 @@ export function OverviewScreen() {
   const canGoBack = last !== undefined || direct || cluster !== undefined;
   const back = () => {
     if (last) {
-      showView(last);
+      // Into the box this folder or cluster was opened from.
+      showView(last, {}, { into: cluster ? `cluster:${cluster.id}` : prefix || "." });
       setTrail(trail.slice(0, -1));
     } else if (cluster) backToClusters();
     else goTo("");
@@ -412,13 +450,44 @@ export function OverviewScreen() {
       : "Back to all folders";
   // Zoom: the buttons, Ctrl or ⌘ with the mouse wheel over the drawing, or + − 0 once it has focus.
   const canvasRef = useRef<HTMLDivElement>(null);
+  // This view's zoom: on the pass that finds another view in the address, `zoom` is still the last one's.
+  const zoomNow = useGlideNumber(zoomOf === viewKey ? zoom : 1, viewKey, (drawn?.placed.length ?? 0) > LIVELY);
+  // The point that stays where it is while the drawing grows or shrinks: under the pointer for the wheel, else
+  // the middle of what is in view.
+  const pointAt = useRef<{ x: number; y: number }>(undefined);
+  const drawnAt = useRef({ view: viewKey, zoom: zoomNow });
+  useLayoutEffect(() => {
+    const was = drawnAt.current;
+    drawnAt.current = { view: viewKey, zoom: zoomNow };
+    const box = canvasRef.current?.querySelector("figure");
+    if (!box || was.view !== viewKey || was.zoom === zoomNow) return;
+    const { x, y } = pointAt.current ?? { x: box.clientWidth / 2, y: box.clientHeight / 2 };
+    const by = zoomNow / was.zoom;
+    box.scrollLeft = (box.scrollLeft + x) * by - x;
+    box.scrollTop = (box.scrollTop + y) * by - y;
+  }, [zoomNow, viewKey]);
+  const zoomTo = (to: number | ((z: number) => number)) => {
+    pointAt.current = undefined;
+    setZoom(to);
+  };
   const size = drawn ? { w: drawn.width + PAD * 2, h: drawn.height + PAD * 2 } : undefined;
   const fit = () => {
     const box = canvasRef.current?.querySelector("figure");
     if (!size || !box) return;
-    setZoom(fitZoom(size.w, size.h, box.clientWidth, window.innerHeight * 0.7));
+    zoomTo(fitZoom(size.w, size.h, box.clientWidth, window.innerHeight * 0.7));
   };
   const hasCanvas = Boolean(drawn && drawn.placed.length > 0 && !asTable);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: each view's drawing arrives once
+  useLayoutEffect(() => {
+    if (hasCanvas) arrive(canvasRef.current?.querySelector("figure"));
+  }, [viewKey, hasCanvas]);
+  // Nothing to draw here (every box hidden, a table, a failure): the picture of the last drawing goes at once.
+  const bare = !hasCanvas && (asTable || graph.isError || drawn !== undefined);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once for each view
+  useLayoutEffect(() => {
+    if (bare) endPassage();
+  }, [viewKey, bare]);
+  useEffect(() => endPassage, []);
   useEffect(() => {
     const el = canvasRef.current;
     if (!el || !hasCanvas) return;
@@ -431,6 +500,8 @@ export function OverviewScreen() {
       if (Math.abs(pending) < WHEEL_STEP) return;
       const dir = pending < 0 ? 1 : -1;
       pending = 0;
+      const box = el.querySelector("figure")?.getBoundingClientRect();
+      pointAt.current = box && { x: e.clientX - box.left, y: e.clientY - box.top };
       setZoom((z) => stepZoom(z, dir));
     };
     el.addEventListener("wheel", wheel, { passive: false });
@@ -648,7 +719,7 @@ export function OverviewScreen() {
               aria-label="Zoom out"
               title="Zoom out (Ctrl and the mouse wheel zoom too)"
               disabled={zoom <= MIN_ZOOM}
-              onClick={() => setZoom((z) => stepZoom(z, -1))}
+              onClick={() => zoomTo((z) => stepZoom(z, -1))}
             >
               −
             </button>
@@ -658,7 +729,7 @@ export function OverviewScreen() {
               aria-label={`${percent}: back to 100%`}
               title="Back to 100%"
               disabled={zoom === 1}
-              onClick={() => setZoom(1)}
+              onClick={() => zoomTo(1)}
             >
               {percent}
             </button>
@@ -671,7 +742,7 @@ export function OverviewScreen() {
               aria-label="Zoom in"
               title="Zoom in (Ctrl and the mouse wheel zoom too)"
               disabled={zoom >= MAX_ZOOM}
-              onClick={() => setZoom((z) => stepZoom(z, 1))}
+              onClick={() => zoomTo((z) => stepZoom(z, 1))}
             >
               +
             </button>
@@ -785,14 +856,19 @@ export function OverviewScreen() {
             }
             if (!(e.target instanceof HTMLElement) || e.target.tagName !== "FIGURE") return; // not on a box
             const step = e.key === "+" || e.key === "=" ? 1 : e.key === "-" ? -1 : 0;
-            if (step) setZoom((z) => stepZoom(z, step));
-            else if (e.key === "0") setZoom(1);
+            if (step) zoomTo((z) => stepZoom(z, step));
+            else if (e.key === "0") zoomTo(1);
             else return;
             e.preventDefault();
           }}
         >
-          <ScrollCanvas label={`Dependencies between ${noun}`} margin={PAD * zoom}>
-            <svg width={size.w * zoom} height={size.h * zoom} viewBox={`0 0 ${size.w} ${size.h}`}>
+          <ScrollCanvas label={`Dependencies between ${noun}`} margin={PAD * zoomNow}>
+            <svg
+              className={drawn.links.length <= LIVELY ? "cx-lively" : undefined}
+              width={size.w * zoomNow}
+              height={size.h * zoomNow}
+              viewBox={`0 0 ${size.w} ${size.h}`}
+            >
               <title>{`${plural(drawn.placed.length, noun.slice(0, -1))} and ${plural(drawn.links.length, "dependency", "dependencies")}; the table view lists them`}</title>
               <defs>
                 <LinkHead id="cx-arrow" />
@@ -803,8 +879,7 @@ export function OverviewScreen() {
                     {ASIDE}
                   </text>
                 )}
-                {[...drawn.links]
-                  .sort((x, y) => Number(touches(x)) - Number(touches(y))) // highlighted ones drawn on top
+                {[...drawn.links.filter((l) => !touches(l)), ...drawn.links.filter(touches)] // highlighted ones on top
                   .map((l) => {
                     const a = at.get(l.src);
                     const b = at.get(l.dst);
@@ -820,11 +895,13 @@ export function OverviewScreen() {
                         hot={hot}
                         faint={!cycle && (focus !== undefined ? !hot : drawn.links.length > BUSY)}
                         cycle={cycle}
-                        title={`${label(l.src)} uses ${label(l.dst)}: ${num(l.count)} (${l.kinds.join(", ")})${cycle ? ", part of an import cycle" : ""}`}
+                        from={label(l.src)}
+                        to={label(l.dst)}
+                        opacity={glide.opacity(l.src, l.dst)}
                       />
                     );
                   })}
-                {drawn.placed.map((n) => (
+                {boxes.map((n) => (
                   <ModBox
                     key={n.id}
                     n={n}
@@ -842,6 +919,7 @@ export function OverviewScreen() {
                     onOpen={onOpen}
                     onHover={onHover}
                     onHide={onHide}
+                    opacity={glide.opacity(n.id)}
                   />
                 ))}
               </g>

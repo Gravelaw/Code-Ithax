@@ -75,3 +75,12 @@ export function glidePanes(change: () => void): void {
   }
   sliding = started.filter((a) => a !== undefined);
 }
+
+/** `glidePanes` for a change found in an effect, where React does not let the page be drawn again at once. */
+export function glidePanesNext(change: () => void): void {
+  if (motionMs("duration-move") > 0) queueMicrotask(() => glidePanes(change));
+  else change();
+}
+
+/** A cubic slow start and end, near `ease-move`, for what is drawn frame by frame. */
+export const eased = (t: number) => (t < 0.5 ? 4 * t ** 3 : 1 - (2 - 2 * t) ** 3 / 2);

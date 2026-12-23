@@ -1,5 +1,5 @@
 import { type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
-import { glidePanes } from "../motion.ts";
+import { glidePanes, glidePanesNext } from "../motion.ts";
 
 const WIDTH_KEY = "codeithax.inspectorWidth";
 /** The inspector's default width (the `inspector-width` token) and the widest it is let go, as a share of
@@ -239,7 +239,8 @@ export function Panes({
     const newTab = askedTab !== undefined && askedTab !== before.askedTab;
     // Another view starts folded, unless the same step asked for a tab too.
     if (foldInspector !== before.foldInspector) setFolded(newTab);
-    if (foldInspector ? newTab : inspectorFor !== undefined && inspectorFor !== before.inspectorFor) setOpen(true);
+    if (foldInspector ? newTab : inspectorFor !== undefined && inspectorFor !== before.inspectorFor)
+      glidePanesNext(() => setOpen(true));
   }, [inspectorFor, askedTab, foldInspector, setOpen]);
   const pane = useRef<HTMLElement>(null);
   const shownPick = useRef(picked); // a deep link opens at the top of the page

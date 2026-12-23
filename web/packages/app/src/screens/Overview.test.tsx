@@ -4,15 +4,23 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory } from "@tanstack/react-router";
 import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, onTestFinished } from "vitest";
 import { App } from "../App.tsx";
 import { aloud } from "../aloud.ts";
+import { withMotion } from "../frames.ts";
+
+/** Gives an element a place on the page, which jsdom does not lay out. */
+const placed = (el: Element | null | undefined, left: number, top: number, width: number, height: number) => {
+  if (el) el.getBoundingClientRect = () => new DOMRect(left, top, width, height);
+};
 
 function setup(
   opts: {
     clustersFail?: boolean;
     marks?: boolean;
-    busy?: boolean;
+    busy?: boolean | number; // how many folders use hub: 45, or this many
+    files?: Promise<void>; // the files of a folder wait for this
+    history?: ReturnType<typeof createMemoryHistory>;
     at?: string;
     noDocs?: "readme" | "none";
     noCode?: boolean;
@@ -42,6 +50,7 @@ function setup(
     if (req.url.includes("/ws/w2/start-here")) await held;
     const url = new URL(req.url.replace("/ws/w2/", "/ws/w1/"));
     requests.push(url);
+    if (url.pathname.endsWith("/graph/modules") && url.searchParams.get("level") === "file") await opts.files;
     if (url.pathname === "/api/v1/ws/w1/clusters/c1" && req.method === "PATCH") {
       const p = (await req.json()) as { name?: string; pinned?: boolean };
       patches.push(p);
@@ -170,12 +179,13 @@ function setup(
         return opts.clustersFail ? "500" : { path_prefix: "", clusters: [c1] };
       if (url.pathname === "/api/v1/ws/w1/graph/modules" && url.searchParams.get("cluster") === "gone") return "404";
       // A busy project: 46 folders, 45 dependencies, all into hub.
-      if (url.pathname === "/api/v1/ws/w1/graph/modules" && opts.busy && url.searchParams.get("level") === "folder")
+      const users = opts.busy === true ? 45 : opts.busy || 0;
+      if (url.pathname === "/api/v1/ws/w1/graph/modules" && users && url.searchParams.get("level") === "folder")
         return {
           path_prefix: "",
           level: "folder",
-          nodes: [n("hub"), ...Array.from({ length: 45 }, (_, i) => ({ ...n(`f${i}`), aside: i === 44 }))],
-          edges: Array.from({ length: 45 }, (_, i) => ({ src: `f${i}`, dst: "hub", kind: "calls", count: 64 })),
+          nodes: [n("hub"), ...Array.from({ length: users }, (_, i) => ({ ...n(`f${i}`), aside: i === 44 }))],
+          edges: Array.from({ length: users }, (_, i) => ({ src: `f${i}`, dst: "hub", kind: "calls", count: 64 })),
           truncated: false,
         };
       if (url.pathname === "/api/v1/ws/w1/graph/modules" && url.searchParams.get("cluster"))
@@ -253,7 +263,7 @@ function setup(
     return new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
   }) as unknown as typeof globalThis.fetch;
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const history = createMemoryHistory({ initialEntries: [opts.at ?? "/overview"] });
+  const history = opts.history ?? createMemoryHistory({ initialEntries: [opts.at ?? "/overview"] });
   render(
     <QueryClientProvider client={client}>
       <App api={createApiClient({ baseUrl: "http://127.0.0.1:1", fetch })} history={history} />
@@ -400,6 +410,155 @@ describe("overview", () => {
     await waitFor(() => expect(lastModules()).toEqual(["app", "folder"]));
     expect(await screen.findByRole("button", { name: "api 2 files · 9 symbols" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: /^← Back/ })).toBeNull();
+  });
+
+  it("grows an opened folder out of its box, and going back shrinks it into that box again (ADR-98)", async () => {
+    const user = userEvent.setup();
+    const { slides } = withMotion();
+    // Every drawing is 1000 wide at (300, 200), and app/api's box a quarter of that at (500, 260).
+    const rect = Element.prototype.getBoundingClientRect;
+    Element.prototype.getBoundingClientRect = function (this: Element) {
+      if (this.matches("figure, figure > svg, .cx-ghost")) return new DOMRect(300, 200, 1000, 600);
+      if (this.matches('[data-box="app/api"]')) return new DOMRect(500, 260, 250, 50);
+      return rect.call(this);
+    };
+    onTestFinished(() => {
+      Element.prototype.getBoundingClientRect = rect;
+    });
+    const IN_BOX = "translate(200px, 60px) scale(0.25)";
+    setup({ at: "/overview?path=app&level=folder" });
+    await user.dblClick(await screen.findByRole("button", { name: "api 2 files · 9 symbols" }));
+    await screen.findByRole("button", { name: "routes.py 2 files · 9 symbols" });
+    const grown = slides.filter((s) => s.el.matches("figure > svg")).at(-1);
+    expect([grown?.frames[0]?.transform, grown?.frames.at(-1)?.transform, grown?.ms]).toEqual([IN_BOX, "none", 350]);
+    // The folders stay as a picture that takes no clicks and is not read out, and fade away.
+    const ghost = document.querySelector<HTMLElement>(".cx-ghost");
+    expect([ghost?.inert, ghost?.getAttribute("aria-hidden")]).toEqual([true, "true"]);
+    act(() => slides.find((s) => s.el === ghost)?.done());
+    expect(document.querySelector(".cx-ghost")).toBeNull();
+
+    await user.click(screen.getByRole("button", { name: "← Back to folders" }));
+    await screen.findByRole("button", { name: "api 2 files · 9 symbols" });
+    const files = document.querySelector(".cx-ghost");
+    const shrunk = slides.find((s) => s.el === files);
+    expect([shrunk?.frames.at(-1)?.transform, shrunk?.ms]).toEqual([IN_BOX, 350]);
+    // Another screen leaves no picture behind, also in mid-move.
+    await user.click(screen.getByRole("link", { name: "Flows" }));
+    await waitFor(() => expect(document.querySelector(".cx-ghost")).toBeNull());
+  });
+
+  it("opens a folder at once, with no picture of the last drawing, when motion is off", async () => {
+    const user = userEvent.setup();
+    setup({ at: "/overview?path=app&level=folder" });
+    await user.dblClick(await screen.findByRole("button", { name: "api 2 files · 9 symbols" }));
+    expect(document.querySelector(".cx-ghost")).toBeNull();
+  });
+
+  it("drops the picture of the last drawing when the next takes too long, and never copies a very large one", async () => {
+    const user = userEvent.setup();
+    withMotion();
+    setup({ at: "/overview?path=app&level=folder", files: new Promise(() => {}) });
+    await user.dblClick(await screen.findByRole("button", { name: "api 2 files · 9 symbols" }));
+    expect(document.querySelector(".cx-ghost")).toBeTruthy();
+    await waitFor(() => expect(document.querySelector(".cx-ghost")).toBeNull(), { timeout: 2000 });
+    cleanup();
+    setup({ busy: 300, files: new Promise(() => {}) }); // with hub, one box more than is copied
+    await user.dblClick(await screen.findByRole("button", { name: "f0 2 files · 9 symbols" }));
+    expect(document.querySelector(".cx-ghost")).toBeNull();
+  });
+
+  it("drops the picture of the last drawing when the opened folder has nothing to draw", async () => {
+    const user = userEvent.setup();
+    withMotion();
+    let answer = () => {};
+    setup({
+      busy: true,
+      files: new Promise((r) => {
+        answer = r;
+      }),
+    });
+    await user.dblClick(await screen.findByRole("button", { name: "f0 2 files · 9 symbols" })); // it holds no files
+    expect(document.querySelector(".cx-ghost")).toBeTruthy();
+    answer();
+    await waitFor(() => expect(document.querySelector(".cx-ghost")).toBeNull(), { timeout: 500 });
+  });
+
+  it("glides a zoom, at once in a drawing of more than 300 boxes, and starts another view at 100%", async () => {
+    const user = userEvent.setup();
+    const { frame } = withMotion();
+    const width = () => Number(document.querySelector("figure > svg")?.getAttribute("width"));
+    const history = createMemoryHistory({ initialEntries: ["/overview"] });
+    setup({ history });
+    await user.dblClick(await screen.findByRole("button", { name: "app/api 2 files · 9 symbols" }));
+    await screen.findByRole("button", { name: "routes.py 2 files · 9 symbols" });
+    const files = width();
+    await user.click(screen.getByRole("button", { name: "Zoom in" }));
+    expect(width()).toBe(files);
+    frame(150);
+    expect(width()).toBeCloseTo(files * 1.25);
+    // The browser's Back: the folders are drawn at 100% from their first frame.
+    act(() => history.back());
+    await screen.findByRole("button", { name: "app/api 2 files · 9 symbols" });
+    const folders = width();
+    frame(150);
+    expect(width()).toBe(folders);
+    cleanup();
+    setup({ busy: 300 });
+    await screen.findByRole("button", { name: "f0 2 files · 9 symbols" });
+    const many = width();
+    await user.click(screen.getByRole("button", { name: "Zoom in" }));
+    expect(width()).toBeCloseTo(many * 1.25);
+  });
+
+  it("brings the lines of a box shown again in with it", async () => {
+    const user = userEvent.setup();
+    const { frame } = withMotion();
+    setup();
+    await user.click(await screen.findByRole("button", { name: "Hide app/api" }));
+    frame(350);
+    await user.click(screen.getByRole("button", { name: "Show app/api again" }));
+    const line = document.querySelector<SVGPathElement>("path.cx-mod-edge");
+    expect(line?.style.getPropertyValue("--arrived")).toBe("0");
+    frame(350);
+    expect(line?.style.getPropertyValue("--arrived")).toBe("");
+  });
+
+  it("glides the boxes that are left to their new places when one is hidden (ADR-98)", async () => {
+    const user = userEvent.setup();
+    const { frame } = withMotion();
+    setup();
+    const core = await screen.findByRole("button", { name: "app/core 2 files · 9 symbols" });
+    const spot = () => ["x", "y"].map((a) => Number(core.closest("foreignObject")?.getAttribute(a)));
+    const before = spot();
+    await user.click(screen.getByRole("button", { name: "Hide app/api" }));
+    expect(spot()).toEqual(before);
+    frame(175);
+    const half = spot();
+    frame(175);
+    const after = spot();
+    expect(after).not.toEqual(before);
+    expect(half).toEqual(before.map((b, i) => (b + (after[i] ?? 0)) / 2));
+  });
+
+  it("keeps the point under the pointer in place while the drawing zooms, and the middle for the buttons", async () => {
+    const user = userEvent.setup();
+    setup({ busy: true });
+    await screen.findByRole("button", { name: "hub 2 files · 9 symbols" });
+    const figure = screen.getByRole("figure", { name: "Dependencies between folders" });
+    placed(figure, 100, 50, 400, 300);
+    Object.defineProperty(figure, "clientWidth", { configurable: true, value: 400 });
+    Object.defineProperty(figure, "clientHeight", { configurable: true, value: 300 });
+    [figure.scrollLeft, figure.scrollTop] = [100, 60];
+    // Pointer at (60, 40) of the pane, so at (160, 100) of the drawing: 125% puts that at (200, 125).
+    act(() => {
+      figure.dispatchEvent(
+        new WheelEvent("wheel", { deltaY: -100, ctrlKey: true, bubbles: true, clientX: 160, clientY: 90 }),
+      );
+    });
+    expect([figure.scrollLeft, figure.scrollTop]).toEqual([140, 85]);
+    // Back to 100% by its button: the middle, (340, 235) of the drawing, goes to (272, 188).
+    await user.click(screen.getByRole("button", { name: /back to 100%$/ }));
+    expect([figure.scrollLeft, figure.scrollTop].map(Math.round)).toEqual([72, 38]);
   });
 
   it("goes back from a folder a link opened to all the project's folders", async () => {

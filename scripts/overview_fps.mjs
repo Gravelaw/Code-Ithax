@@ -5,6 +5,7 @@
 // others), indexes it in a scratch CODEITHAX_HOME, serves it and opens the Overview on that folder, which
 // draws its files at the 2,000-box cap. In Chromium it then counts animation frames while the pointer
 // sweeps over the boxes (each box entered redraws its dependencies on top) and while the drawing scrolls.
+// With 400 modules or fewer it also hides boxes, so that the others glide to new places.
 // Prints the frame rate and the slowest frames of each, and exits 1 when a rate is 30 or under.
 //
 // Needs Node with Playwright and its Chromium (not a project dependency):
@@ -31,13 +32,14 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function frames(page, act) {
   await page.evaluate(() => {
     const w = window;
-    w.__gaps = [];
-    w.__run = true;
+    const gaps = [];
+    const run = { on: true }; // of this count only: one loop going on from the count before would add its frames
+    w.__frames = { gaps, run };
     let last = performance.now();
     const tick = (t) => {
-      w.__gaps.push(t - last);
+      gaps.push(t - last);
       last = t;
-      if (w.__run) requestAnimationFrame(tick);
+      if (run.on) requestAnimationFrame(tick);
     };
     requestAnimationFrame(tick);
   });
@@ -45,8 +47,8 @@ async function frames(page, act) {
   await act();
   const seconds = (Date.now() - start) / 1000;
   const gaps = await page.evaluate(() => {
-    window.__run = false;
-    return window.__gaps;
+    window.__frames.run.on = false;
+    return window.__frames.gaps;
   });
   const sorted = [...gaps].sort((a, b) => a - b);
   return {
@@ -83,6 +85,11 @@ try {
   await page.waitForFunction((n) => document.querySelectorAll("button.cx-mod").length >= n, Math.min(modules, 2000), {
     timeout: 120_000,
   });
+  // The Files pane draws a row per file after the boxes: count frames once the page has settled.
+  await page.waitForFunction((n) => document.querySelectorAll('.cx-side [role="row"]').length > n, modules, {
+    timeout: 120_000,
+  });
+  await sleep(1500);
   const count = await boxes.count();
   const canvas = page.locator(".cx-overview-canvas");
   const box = await canvas.boundingBox();
@@ -104,12 +111,23 @@ try {
       await sleep(16);
     }
   });
+  // Up to 400 boxes glide to their new places when one is hidden (ADR-98): three moves of 350 ms.
+  const glide =
+    count <= 400
+      ? await frames(page, async () => {
+          for (let i = 0; i < 3; i++) {
+            await page.locator("button.cx-mod-hide").first().evaluate((b) => b.click());
+            await sleep(400);
+          }
+        })
+      : undefined;
   const line = (name, r) =>
     `${name}: ${r.fps.toFixed(1)} frames per second, 95th percentile frame ${r.p95.toFixed(1)} ms, slowest ${r.worst.toFixed(1)} ms`;
   console.log(`Overview of ${count} file boxes (${modules} modules)`);
   console.log(line("pointer over boxes", hover));
   console.log(line("scrolling", scroll));
-  process.exitCode = hover.fps > FLOOR && scroll.fps > FLOOR ? 0 : 1;
+  if (glide) console.log(line("boxes gliding", glide));
+  process.exitCode = [hover, scroll, glide].every((r) => !r || r.fps > FLOOR) ? 0 : 1;
 } finally {
   await browser?.close();
   server?.kill();
