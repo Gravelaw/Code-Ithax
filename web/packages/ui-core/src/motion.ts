@@ -12,8 +12,9 @@ export function motionMs(token: Duration): number {
   return text.endsWith("ms") ? n : n * 1000; // a build may write 240ms as .24s
 }
 
-/** Whether the person last used the keyboard or the pointer, on the page for base.css. */
-export function watchInput(root: HTMLElement = document.documentElement): () => void {
+/** Marks on the page, for base.css, whether the person last used the keyboard or the pointer. */
+function watchInput(): void {
+  const root = document.documentElement;
   const keys = (e: KeyboardEvent) => {
     if (!["Shift", "Control", "Alt", "Meta"].includes(e.key)) root.dataset.input = "keys";
   };
@@ -23,11 +24,6 @@ export function watchInput(root: HTMLElement = document.documentElement): () => 
   window.addEventListener("keydown", keys, true);
   window.addEventListener("pointerdown", pointer, true);
   window.addEventListener("pointermove", pointer, { capture: true, passive: true });
-  return () => {
-    window.removeEventListener("keydown", keys, true);
-    window.removeEventListener("pointerdown", pointer, true);
-    window.removeEventListener("pointermove", pointer, true);
-  };
 }
 if (typeof window !== "undefined") watchInput();
 
@@ -52,6 +48,8 @@ const PANES = ".cx-nav, .cx-side, .cx-main, .cx-inspector";
 export function glidePanes(change: () => void): void {
   const duration = motionMs("duration-move");
   if (duration <= 0) {
+    for (const s of sliding) s.cancel(); // motion went off, or a key was pressed, in mid-slide
+    sliding = [];
     change();
     return;
   }

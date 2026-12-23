@@ -1,5 +1,5 @@
-import { glidePanes, motionMs, watchInput } from "@codeithax/ui-core/motion.ts";
-import { applyMotion } from "@codeithax/ui-core/theme.ts";
+import { glidePanes, motionMs } from "@codeithax/ui-core/motion.ts";
+import { applyMotion, useMotion } from "@codeithax/ui-core/theme.ts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const root = document.documentElement;
@@ -109,15 +109,22 @@ describe("motion", () => {
     expect(glides).toEqual([]);
   });
 
+  it("ends a slide under way when the next fold is made without motion", () => {
+    place({ "cx-main": [240, 600] });
+    glidePanes(() => place({ "cx-main": [0, 840] }));
+    expect(glides.map((g) => g.cancelled)).toEqual([false]);
+    root.style.setProperty("--duration-move", "0ms");
+    glidePanes(() => place({ "cx-main": [240, 600] }));
+    expect(glides.map((g) => g.cancelled)).toEqual([true]);
+  });
+
   it("marks the page while the person works by keys, until the pointer is used", () => {
-    const stop = watchInput();
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "Control" }));
     expect(root.dataset.input).toBeUndefined(); // half of a Ctrl and click
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "k" }));
     expect(root.dataset.input).toBe("keys");
     window.dispatchEvent(new Event("pointermove"));
     expect(root.dataset.input).toBeUndefined();
-    stop();
   });
 
   it("marks the page for Reduce motion, and takes the mark off again", () => {
@@ -125,5 +132,14 @@ describe("motion", () => {
     expect(root.dataset.motion).toBe("off");
     applyMotion(false);
     expect(root.dataset.motion).toBeUndefined();
+  });
+
+  it("puts a saved Reduce motion back on the page on load", async () => {
+    localStorage.setItem("codeithax.motion", JSON.stringify({ state: { reduced: true }, version: 0 }));
+    await useMotion.persist.rehydrate();
+    expect(useMotion.getState().reduced).toBe(true);
+    expect(root.dataset.motion).toBe("off");
+    useMotion.getState().setReduced(false);
+    localStorage.clear();
   });
 });
