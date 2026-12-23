@@ -3482,11 +3482,30 @@ helper in `benchmarks/` with any other name. Ruled out: reading `asv.conf.json` 
   3. The outermost folder that uses a framework has its tests: its configuration says which tests the project
      has (workspaces, `projects`), and asking the folders inside it too would list each test twice.
   4. A folder whose runner is not installed is not run. The job's result names it (`not_installed`) and so does
-     the Tests screen. The workspace folder itself still fails with the reason, as before.
+     the Tests screen. Tests found there before stay in the list, and running one says what to install. The
+     workspace folder itself still fails with the reason, as before.
   5. A folder that cannot list its tests is a broken test at its `package.json`; when none can, the discovery
      fails and the earlier tests stay. A run goes through the folders one after the other, and one that cannot
-     run fails it once the others have run.
+     run fails it once the others have run. Measuring coverage does the same.
 - Consequences: a trusted workspace runs the test configuration of the projects in it, which its trust already
   covered. A runner measures only files of its own project, so a test in `packages/app` gives no coverage of the
-  code it runs in `packages/lib`; its static links stay. An inner project with its own configuration that an outer one does not include is not found. Python
-  and C++ projects below the workspace folder are still those pytest and CMake find from the workspace folder.
+  code it runs in `packages/lib`; its static links stay. An inner project with its own configuration that an
+  outer one does not include is not found. Python and C++ projects below the workspace
+  folder are still those pytest and CMake find from the workspace folder.
+
+## ADR-89 Start here falls back to the places the code gives
+
+- Status: accepted (2026-12-23). Extends ADR-80 (the README's reading order).
+- Problem: most READMEs link to a site and to badges, not to code. A beginner who opened such a project got the
+  map of folders and no way in, the thing "Start here" was made for. ADR-80 ruled out guessing an order from
+  file names.
+- Decision:
+  1. When the project's README gives no step, or there is none, `GET /start-here` answers from the index
+     (`source: "code"`): up to three files its programs start in, then up to three files most others import.
+     Both are facts, not guesses from names, and each step says which (`why`).
+  2. A start is a file with a main, a command or a route. Files that import most of the project come first, so
+     the application comes before a small script. Tests, generated files and sample projects under `fixtures`
+     count on neither side.
+  3. Only the project as a whole gets them. A folder without a reading order still shows no inspector.
+- Consequences: a project of one file that nothing imports, with no entry point, still shows nothing. A library
+  has no start, so it gets only what its files import. The first screen has an inspector on more projects.

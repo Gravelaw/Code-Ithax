@@ -59,7 +59,12 @@ class Runner:
 
     def run_with_coverage(self, project: SubProject, test: Case, opts: RunOptions) -> CoverageData | None:
         assert test.id == "a.test.ts::adds"
+        if self._says(project, "unmeasured"):
+            raise RuntimeError("no coverage tool")
         return {f"{project.root.name}.ts": [1]}
+
+    def batch_coverage(self, project: SubProject, tests: list[Case], opts: RunOptions) -> None:
+        return None
 
     def executable_lines(self, project: SubProject) -> CoverageData:
         return {f"{project.root.name}.ts": [1, 2]}
@@ -232,6 +237,29 @@ def test_a_runner_counts_as_installed_in_its_project_or_hoisted_to_a_folder_abov
     assert found() == (True, ["docs/", "web/"], [])
 
 
+def test_a_project_that_cannot_measure_is_asked_once(root: Path) -> None:
+    _package(root, "docs", "vitest unmeasured")
+    _package(root, "web2", "vitest")
+    _package(root, "web", "vitest absent")
+    js, project = _projects(root)
+    assert js.detect(project)
+    docs, other = _case("docs/a.test.ts::adds"), _case("web2/a.test.ts::adds")
+    assert js.run_with_coverage(project, docs, RunOptions()) is None
+    _package(root, "docs")  # it would work now: it is not asked again
+    assert js.run_with_coverage(project, docs, RunOptions()) is None
+    assert js.run_with_coverage(project, other, RunOptions()) == {"web2/web2.ts": [1]}
+    assert js.left_out("web/a.test.ts::adds") == "web" and js.left_out(other.id) is None
+    assert js.coverage_failure([docs, other]) == "docs: no coverage tool"
+
+
+def test_the_workspace_folder_that_cannot_measure_says_only_why(root: Path) -> None:
+    _package(root, ".", "vitest unmeasured")
+    js, project = _projects(root)
+    assert js.detect(project)
+    assert js.run_with_coverage(project, _case("a.test.ts::adds"), RunOptions()) is None
+    assert js.coverage_failure([]) == "no coverage tool"
+
+
 @pytest.mark.parametrize("has_python", [False, True])
 def test_the_services_find_and_run_the_tests_of_a_subfolder(
     root: Path, monkeypatch: pytest.MonkeyPatch, has_python: bool
@@ -253,12 +281,39 @@ def test_the_services_find_and_run_the_tests_of_a_subfolder(
             assert status["state"] == "done", status
             return cast(dict[str, object], status["result"])
 
+        def failure(job: str) -> str:
+            services.jobs.wait(job, timeout=60)
+            status = services.job_status(wid, job)
+            assert status["state"] == "failed", status
+            return str(status["result"]["error"])
+
         found = done(services.start_test_discovery(wid)["job_id"])
         assert found["frameworks"] == {"vitest": {"tests": 1, "broken": 0}}
         assert found["not_installed"] == [{"framework": "vitest", "folder": "site"}]
         assert [t["file"] for t in services.list_tests(wid)["items"]] == ["web/a.test.ts"]
         done(services.start_test_run(wid, ["vitest:web/a.test.ts::adds"])["job_id"])
         assert services.list_tests(wid, last="passed")["total"] == 1
+
+        chosen = "vitest:web/a.test.ts::adds"
+        _package(root, "docs", "vitest unmeasured")
+        done(services.start_test_discovery(wid)["job_id"])
+        assert failure(services.start_test_coverage(wid)["job_id"]) == "vitest: docs: no coverage tool"
+        assert services.test_coverage(wid, chosen)["measured"]  # the first project's failure stops only its own
+        _package(root, "docs", "vitest absent")
+        again = done(services.start_test_discovery(wid)["job_id"])  # counts what it found, and keeps the rest
+        assert again["tests"] == 1 and services.list_tests(wid)["total"] == 2
+        _package(root, "docs", "nothing")
+
+        _package(root, "web", "vitest absent")  # its packages are gone: its tests stay, and say what to do
+        gone = done(services.start_test_discovery(wid)["job_id"])
+        assert gone["tests"] == 0 and [t["id"] for t in services.list_tests(wid)["items"]] == [chosen]
+        done(services.start_test_run(wid, [chosen])["job_id"])
+        assert services.list_tests(wid)["items"][0]["last_message"] == (
+            "No result: the packages of web are not installed."
+        )
+        assert failure(services.start_test_coverage(wid, [chosen])["job_id"]) == (
+            "vitest: web: its packages are not installed"
+        )
 
         (root / "web" / "package.json").unlink()  # nothing to run: the job still says what it left out
         left = done(services.start_test_discovery(wid)["job_id"])

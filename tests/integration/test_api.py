@@ -916,9 +916,10 @@ def test_start_here_over_rest(client: TestClient, services: Services, tmp_path: 
         "path": "",
         "doc_path": "README.md",
         "found": True,
+        "source": "readme",
         "steps": [
-            {"label": "lesson one", "path": "lessons/one.py", "kind": "file", "symbol_id": module},
-            {"label": "all of them", "path": "lessons", "kind": "folder", "symbol_id": None},
+            {"label": "lesson one", "path": "lessons/one.py", "kind": "file", "symbol_id": module, "why": None},
+            {"label": "all of them", "path": "lessons", "kind": "folder", "symbol_id": None, "why": None},
         ],
         "truncated": False,
     }

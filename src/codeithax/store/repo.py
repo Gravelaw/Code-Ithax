@@ -2044,6 +2044,44 @@ class Store:
         )
         return row is not None
 
+    def places_to_start(self, limit: int = 3) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+        """Where the project's own code starts, and what most of it stands on (ADR-89). First the files with a
+        main, command or route, each with its first entry point and how many of that kind it has: those that
+        import most of the project's files first, so the application comes before a small script. Then the
+        files that most others import. Tests, generated files and sample projects (``fixtures``) count on
+        neither side."""
+        own = "{0}.is_test_file = 0 AND {0}.is_generated = 0 AND '/' || {1}.s NOT LIKE '%/fixtures/%'"
+        uses = f"""uses AS MATERIALIZED (
+            SELECT DISTINCT sf.id AS src, df.id AS dst FROM idx.edges e
+            JOIN idx.symbols ss ON ss.sid = e.src JOIN idx.files sf ON sf.id = ss.file_id
+            JOIN idx.strs sp ON sp.id = sf.path_sid
+            JOIN idx.symbols ds ON ds.sid = e.dst JOIN idx.files df ON df.id = ds.file_id
+            JOIN idx.strs dp ON dp.id = df.path_sid
+            WHERE e.kind = {int(EdgeKind.IMPORTS)} AND e.state = 0 AND sf.id <> df.id
+                  AND {own.format("sf", "sp")} AND {own.format("df", "dp")})"""
+        starts = self._read(
+            f"""WITH {uses}, starts AS MATERIALIZED (
+                    SELECT f.id AS file, fp.s AS path, e.entry_kind AS kind,
+                           COALESCE(NULLIF(e.detail, ''), n.s) AS name,
+                           COUNT(*) OVER (PARTITION BY f.id, e.entry_kind) AS many,
+                           ROW_NUMBER() OVER (PARTITION BY f.id
+                                              ORDER BY {self._ENTRY_ORDER}, e.decl_line, si.s) AS nth
+                    {self._ENTRY_FROM} WHERE e.entry_kind <> 'test' AND {own.format("f", "fp")})
+                SELECT path, kind, name, many FROM starts WHERE nth = 1
+                ORDER BY (SELECT COUNT(*) FROM uses WHERE src = file) DESC, many DESC, path LIMIT ?""",
+            (limit,),
+        )
+        used = self._read(
+            f"""WITH {uses} SELECT p.s, COUNT(*) AS many FROM uses JOIN idx.files f ON f.id = uses.dst
+                JOIN idx.strs p ON p.id = f.path_sid
+                GROUP BY f.id HAVING many > 1 ORDER BY many DESC, p.s LIMIT ?""",
+            (limit,),
+        )
+        return (
+            [{"path": path, "kind": kind, "name": name, "count": int(n)} for path, kind, name, n in starts],
+            [{"path": path, "count": int(n)} for path, n in used],
+        )
+
     def file_symbols(self, path: str) -> list[SymbolRow]:
         rows = self._read(
             self._SYMBOL_SELECT + " WHERE fp.s=? AND sy.parent_sid IS NULL ORDER BY sy.start_line", (path,)
@@ -3389,6 +3427,7 @@ class Store:
                       JOIN idx.strs si ON si.id = sy.sid JOIN idx.strs n ON n.id = sy.name_sid
                       JOIN idx.files f ON f.id = sy.file_id JOIN idx.strs fp ON fp.id = f.path_sid
                       JOIN idx.files df ON df.id = e.decl_file JOIN idx.strs dp ON dp.id = df.path_sid"""
+    _ENTRY_ORDER = "CASE e.entry_kind WHEN 'main' THEN 0 WHEN 'cli' THEN 1 WHEN 'route' THEN 2 ELSE 3 END"
     _ENTRY_COLUMNS = """SELECT si.s, n.s, fp.s, sy.kind, sy.start_line, e.entry_kind, e.framework, e.detail, dp.s,
                                e.decl_line"""
 
@@ -3425,7 +3464,7 @@ class Store:
         }
         rows = self._read(
             f"""{self._ENTRY_COLUMNS} {self._ENTRY_FROM} {where}
-                ORDER BY CASE e.entry_kind WHEN 'main' THEN 0 WHEN 'cli' THEN 1 WHEN 'route' THEN 2 ELSE 3 END,
+                ORDER BY {self._ENTRY_ORDER},
                          (fp.s LIKE 'fixtures/%' OR fp.s LIKE '%/fixtures/%'),
                          fp.s, sy.start_line, si.s, dp.s, e.decl_line LIMIT ? OFFSET ?""",
             (*params, limit, offset),
