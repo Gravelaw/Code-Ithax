@@ -82,8 +82,8 @@ def _py_methods(args: Node | None) -> str:
 
 
 def _assigned(scope: Node, name: str) -> bool:
-    found = _walk(scope, frozenset({"assignment"}))
-    return any(_text(n.child_by_field_name("left")) == name and _binder(n) == scope for n in found)
+    found = (n for n in _walk(scope, _BINDS) if _binder(n) == scope)
+    return any(name == bound for n in found for bound, _ in _rebound(n))
 
 
 def _owner(at: Node, name: str) -> Node:

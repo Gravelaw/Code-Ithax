@@ -323,6 +323,8 @@ def test_sections_of_one_title_and_names_with_an_acronym(
 def test_two_cpp_functions_of_one_name_in_two_files_are_two(services: Services, tmp_path: Path) -> None:
     for name in ("a.cpp", "b.cpp"):
         (tmp_path / name).write_text("static int help_me() { return 1; }\nint main() { return help_me(); }\n")
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests" / "mock.h").write_text("int help_me();\n")  # a test's header speaks for no other code
     (tmp_path / "s.h").write_text("int load_all();\n")
     (tmp_path / "s.cpp").write_text("int load_all() { return 1; }\n")
     (tmp_path / "a.md").write_text("`help_me`, `main()` and `load_all`\n")
@@ -331,7 +333,7 @@ def test_two_cpp_functions_of_one_name_in_two_files_are_two(services: Services, 
     found = {}
     for name in ("help_me", "main", "load_all"):
         ids = {i["id"] for i in services.search_symbols(wid, name)["items"] if i["name"] == name}
-        found[name] = [services.symbol_docs(wid, i)["total"] for i in ids]
+        found[name] = [services.symbol_docs(wid, i)["total"] for i in ids if "tests/" not in i]
     assert found == {"help_me": [0, 0], "main": [0, 0], "load_all": [1, 1]}
 
 
