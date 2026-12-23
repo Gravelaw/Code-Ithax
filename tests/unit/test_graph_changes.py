@@ -182,6 +182,15 @@ def test_uses_of_names_outside_the_project_are_counted_and_left_out(tmp_path: Pa
     assert {e["name"] for e in every["added"]} >= {"o.append", "os.sep"}
 
 
+def test_what_a_method_is_called_on_by_an_imported_name_is_not_listed_twice(tmp_path: Path, services: Services) -> None:
+    r = Repo(tmp_path)
+    r.commit("first", {"tools.py": "def run(): ...\n", "a.py": "from pkg import tools\ndef f(): ...\n"})
+    r.commit("second", {"a.py": "from pkg import tools\ndef f():\n    tools.run()\n"})
+    got = services.graph_changes(_index(services, tmp_path), include_outside=True)
+    # `tools` may be a module, which one file cannot tell: the call shows its use, and there is no read.
+    assert [(e["kind"], e["name"]) for e in got["added"]] == [("calls", "tools.run")]
+
+
 async def test_graph_changes_over_rest_and_mcp(tmp_path: Path, services: Services) -> None:
     import httpx
 

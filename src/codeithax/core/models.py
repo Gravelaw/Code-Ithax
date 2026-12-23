@@ -119,6 +119,9 @@ class Reference:
     # Python: an argument of a call (`call(services.list_tests)`), kept though a local name leads to it, so
     # the precise tier can say which function was handed on.
     passed: bool = False
+    # What a method is called on, by an imported name (`logger` in `logger.info()`): a read when the name turns
+    # out to be a variable of the project, and nothing when it is a module or a class, as the call shows its use.
+    receiver: bool = False
 
 
 @dataclass(slots=True)

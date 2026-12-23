@@ -18,7 +18,7 @@ def uses(src: str) -> set[tuple[str, str, str, str | None, str | None]]:
     return {
         (r.src_qualname, r.kind.name.lower(), r.name, r.qualifier, r.local_target)
         for r in facts.references
-        if r.kind in (EdgeKind.READS, EdgeKind.WRITES)
+        if r.kind in (EdgeKind.READS, EdgeKind.WRITES) and not r.receiver
     }
 
 
@@ -124,6 +124,9 @@ def test_a_constant_that_a_method_is_called_on_is_read() -> None:
         ("f", "reads", "TABLE", "conf", None),
         ("<module>", "reads", "P", None, "P"),
     }
+    # An imported name may be a variable: kept with a mark for the import tier. A module (`os`) is not.
+    references = PythonAdapter().extract("m.py", src.encode()).references
+    assert {(r.src_qualname, r.name) for r in references if r.receiver} == {("f", "helper"), ("f", "Shop")}
 
 
 def test_more_binding_forms() -> None:
@@ -275,6 +278,79 @@ def test_an_imported_constant_that_a_method_is_called_on_has_a_reads_edge(tmp_pa
             ("py:use.py:<module>", "imports", 1),
             ("py:use.py:clean", "reads", 3),
         }
+    finally:
+        services.close()
+
+
+def test_what_a_method_is_called_on_is_read_only_when_it_is_a_variable(tmp_path: Path) -> None:
+    root = tmp_path / "p"
+    files = {
+        "pkg/__init__.py": "",
+        "pkg/log.py": "import logging\nlogger = logging.getLogger('x')\n\n\nclass Sink:\n    def put(): ...\n",
+        "pkg/tools.py": "def run(): ...\n\n\ndef lib(): ...\n",
+        "pkg/again.py": "from pkg.log import logger as log\n",
+        "pkg/use.py": (
+            "from pkg import tools\n"
+            "from pkg.log import Sink, logger\n"
+            "from pkg.again import log\n"
+            "from somewhere import x as lib\n"
+            "def work():\n"
+            "    logger.info('x')\n"
+            "    log.info('x')\n"  # through a re-export
+            "    tools.run()\n"  # a module, a class and a library: the call shows their use
+            "    Sink.put()\n"
+            "    lib.go()\n"  # not the function of that name in tools.py
+        ),
+        "web/log.ts": "export const logger = make();\nexport default logger;\nexport class Api {}\n",
+        "web/use.ts": (
+            "import main, { logger, Api } from './log';\n"
+            "import * as all from './log';\n"
+            "export function work() {\n"
+            "  logger.info('x');\n"
+            "  Api.get();\n"
+            "  all.logger;\n"
+            "}\n"
+        ),
+    }
+    for rel, text in files.items():
+        (root / rel).parent.mkdir(parents=True, exist_ok=True)
+        (root / rel).write_text(text)
+    services = Services(workers=1)
+
+    def reads(symbol: str) -> set[tuple[str, int]]:
+        callees = services.get_symbol(wid, symbol)["callees"]
+        return {(e["other_id"], e["line"]) for e in callees if e["kind"] == "reads"}
+
+    try:
+        wid = str(services.open_workspace(root)["id"])
+        services.jobs.wait(services.start_index(wid)["job_id"], timeout=30)
+        assert reads("py:pkg/use.py:work") == {("py:pkg/log.py:logger", 6)}
+        assert {(e["other_id"], e["kind"]) for e in services.get_symbol(wid, "ts:web/use.ts:work")["callees"]} == {
+            ("ts:web/log.ts:logger", "reads")
+        }
+        store = services.workspaces.get(wid).store
+        assert "lib" in {f.name for f in store.unused_functions("")}  # `lib.go()` says nothing of tools.lib
+        assert not [r for r in store.refs_on_line("pkg/use.py", 8) if r.name == "tools"]
+        _, sites = store.precise_sites("pkg/use.py") or (b"", [])
+        assert [n for _, _, _, n, kind in sites if kind == EdgeKind.READS] == ["logger", "log"]
+        held = {"tools", "Sink", "lib", "Api"}  # no unknown names of the project
+        with store.tx() as c:
+            open_refs = c.execute(
+                """SELECT n.s FROM idx.refs r JOIN idx.strs n ON n.id=r.name_sid
+                   WHERE r.dst IS NULL AND r.kind<>?""",
+                (int(EdgeKind.IMPORTS),),
+            ).fetchall()
+            imports = c.execute(
+                "SELECT COUNT(*) FROM idx.refs WHERE dst IS NULL AND kind=?", (int(EdgeKind.IMPORTS),)
+            ).fetchone()[0]
+        names = [str(r[0]) for r in open_refs]
+        assert held <= set(names)
+        assert store.counts()["unresolved"] == imports + len([n for n in names if n not in held])
+        # The name becomes a class, then a variable again: only its own file is read again.
+        for text, found in (("class logger: ...\n", set()), (files["pkg/log.py"], {("py:pkg/log.py:logger", 6)})):
+            (root / "pkg/log.py").write_text(text)
+            services.jobs.wait(services.start_index(wid)["job_id"], timeout=30)
+            assert reads("py:pkg/use.py:work") == found
     finally:
         services.close()
 

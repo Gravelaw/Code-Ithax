@@ -784,6 +784,7 @@ class _Extractor:
 
     def _resolve_locals(self) -> None:
         aliases = {i.alias for i in self.facts.imports}
+        named = {i.alias for i in self.facts.imports if i.name}  # `from m import name`, not `import m`
         for r in self._arguments:  # `call(service.fetch)`: `service` is the module's own variable or class
             head = str(r.qualifier).split(".")[0]
             if (head in self._module_names or head in self._module_bound) and head not in aliases:
@@ -796,7 +797,7 @@ class _Extractor:
         def constant(r: Reference) -> bool:
             """Whether what a method is called on is a module's constant or variable: one of this file, or an
             imported name in capitals. Another imported name may as well be a module or a class, whose use
-            the call itself already shows."""
+            the call itself already shows: the import tier tells."""
             if r.qualifier is None and r.name in self._module_names and r.name not in aliases:
                 return self._module_names[r.name] in values
             return r.name.isupper()
@@ -808,7 +809,8 @@ class _Extractor:
                 _, cls, attr = str(r.local_target).split(":", 2)
                 return self._class_members.get(cls, {}).get(attr) in self._getters
             if id(r) in self._receivers and not constant(r):
-                return False
+                r.receiver = r.qualifier is None and r.name in named
+                return r.receiver
             if r.passed:  # a bare name is kept only when it names a function or class defined around it
                 found = None if r.qualifier else self._enclosing(r.src_qualname, r.name)
                 return bool(r.qualifier) or found not in (None, _HIDDEN, _IMPORTED)
@@ -824,6 +826,8 @@ class _Extractor:
                 if r.kind == EdgeKind.READS and r.local_target in self._setters:
                     r.local_target = None  # the getter is a base class's: the precise tier finds it
                 r.hidden = r.passed and r.local_target is None
+            elif r.receiver:
+                continue
             elif r.passed and r.qualifier:
                 r.hidden = True
             elif r.local_target is None and r.qualifier is None and r.kind != EdgeKind.IMPORTS:

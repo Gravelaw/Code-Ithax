@@ -1,6 +1,10 @@
 import type { components } from "@codeithax/api-client";
 import { useQuery } from "@tanstack/react-query";
+import { Button } from "react-aria-components";
 import { must, useApi } from "../api.tsx";
+import { useLiveJob } from "../live.ts";
+import { JobRetry } from "./JobRetry.tsx";
+import { useJobRun } from "./jobs.ts";
 import { num, pct, plural } from "./words.ts";
 
 type Snapshot = components["schemas"]["StatsSnapshotOut"];
@@ -59,6 +63,31 @@ export function sparkPath(values: (number | null)[]): string {
 
 const shortRev = (rev: string) => rev.slice(0, 7);
 
+/** Offers to add the commits from before the first index, which a read of the git history counts (ADR-42). */
+function Earlier({ ws }: { ws: string }) {
+  const api = useApi();
+  const walk = useJobRun(
+    ws,
+    async () => must((await api.POST("/api/v1/ws/{ws}/history/walk", { params: { path: { ws } } })).data),
+    "history read",
+    ["history", "hotspots", "stats-trend"],
+  );
+  const live = useLiveJob(ws, "history.walk");
+  const walking = walk.running || Boolean(live);
+  return (
+    <>
+      <p className="cx-faint">
+        Any commits from before the first index are not here yet: reading the git history adds them.
+      </p>
+      <Button className="cx-button" onPress={walk.run} isDisabled={walking}>
+        {walking ? "Reading the git history" : "Add earlier commits"}
+      </Button>
+      {walk.error && <p className="cx-empty">{walk.error}</p>}
+      <JobRetry run={walk} />
+    </>
+  );
+}
+
 /** How the project changed over its recent commits (STATS-08; Screens.md "Project stats"): one small line
  * per measure over the stats snapshots, oldest first (`GET /stats/trend`), with the first and latest
  * values in words and every snapshot in a table. */
@@ -101,9 +130,7 @@ export function StatsTrend({ ws, prefix = "" }: { ws: string; prefix?: string })
               {`${plural(past, "commit")} from before the first index ${past === 1 ? "was" : "were"} counted from the git history, which says nothing of tests.`}
             </p>
           )}
-          {trend.data?.walked === 0 && (
-            <p className="cx-faint">Reading the git history, under Hotspots, adds any earlier commits.</p>
-          )}
+          {trend.data?.uncounted && <Earlier ws={ws} />}
           <ul className="cx-trend" aria-label="Trend lines">
             {SERIES.map((series) => {
               const values = items.map(series.value);

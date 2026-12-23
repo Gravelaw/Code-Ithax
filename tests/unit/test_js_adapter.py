@@ -557,7 +557,11 @@ def test_a_constant_that_a_method_is_called_on_is_read() -> None:
         "function g(P) { P.test(1); }\n"  # a parameter hides the top-level name
         "P.test(2);\n"
     )
-    assert _uses(js(src)) == {
+    facts = js(src)
+    # An imported name may be a variable: kept with a mark for the import tier. A namespace (`conf`) is not.
+    assert {(r.src_qualname, r.name) for r in facts.references if r.receiver} == {("f", "helper")}
+    facts.references = [r for r in facts.references if not r.receiver]
+    assert _uses(facts) == {
         ("READS", "f", "P", None, "P"),
         ("READS", "f", "WORDS", None, None),
         ("READS", "f", "TABLE", "conf", None),
