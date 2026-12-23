@@ -11,7 +11,7 @@ type Marks = Record<string, [marked: number, total: number]>;
 const FOLDERS: Record<string, Marks> = {
   cycles: { ".": [0, 2], app: [2, 3], lib: [1, 6] },
   unused: { app: [1, 9], lib: [5, 6] },
-  untested: { app: [0, 9], lib: [3, 6] },
+  untested: { ".": [1, 2], app: [0, 9], lib: [3, 6] },
 };
 const FILES: Record<string, Marks> = {
   cycles: { "app/a.py": [1, 1], "app/b.py": [0, 1] },
@@ -146,6 +146,9 @@ describe("Overlays on the Overview (VIEW-07)", () => {
         title.test(l.querySelector("title")?.textContent ?? ""),
       );
     await user.click(await box(/^project root 0 of 2/));
+    expect(
+      within(screen.getByRole("region", { name: "Import cycles" })).getByText("None through project root."),
+    ).toBeTruthy();
     expect(line(/^app uses lib/)?.classList.contains("cx-mod-edge-faint")).toBe(false);
     expect(line(/^app uses lib/)?.classList.contains("cx-mod-edge-sel")).toBe(false);
     await user.click(await box(/^lib 1 of 6/));
@@ -204,7 +207,7 @@ describe("Overlays on the Overview (VIEW-07)", () => {
     const user = userEvent.setup();
     setup();
     await pick(user, "No test");
-    expect(await screen.findByText("3 of 15 functions here have no linked test.")).toBeTruthy();
+    expect(await screen.findByText("4 of 17 functions here have no linked test.")).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "Show as table" }));
     const table = screen.getByRole("table", { name: "Marked folders, most marked first" });
     expect(
@@ -212,7 +215,7 @@ describe("Overlays on the Overview (VIEW-07)", () => {
         .getAllByRole("row")
         .slice(1)
         .map((r) => r.textContent),
-    ).toEqual(["lib3 of 6 with no test"]);
+    ).toEqual(["lib3 of 6 with no test", "project root1 of 2 with no test"]);
     cleanup();
     setup(0);
     await pick(user, "No test");

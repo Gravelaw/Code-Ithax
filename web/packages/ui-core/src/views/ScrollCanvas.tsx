@@ -1,14 +1,12 @@
 import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
 
-/** The empty edge every drawing keeps around itself: with only that out of sight, nothing is. */
-const MARGIN = 24;
-
-/** Which sides of a scrolling box hold more than it shows, from its sizes and scroll position. */
-export function hiddenSides(el: { scrollLeft: number; clientWidth: number; scrollWidth: number }): {
-  left: boolean;
-  right: boolean;
-} {
-  return { left: el.scrollLeft > 1, right: el.scrollLeft + el.clientWidth < el.scrollWidth - MARGIN };
+/** Which sides of a scrolling box hold more than it shows, from its sizes and scroll position. ``margin`` is the
+ * empty edge the drawing keeps around itself, as drawn: with only that out of sight on the right, nothing is. */
+export function hiddenSides(
+  el: { scrollLeft: number; clientWidth: number; scrollWidth: number },
+  margin = 0,
+): { left: boolean; right: boolean } {
+  return { left: el.scrollLeft > 1, right: el.scrollLeft + el.clientWidth < el.scrollWidth - Math.max(margin, 1) };
 }
 
 /** What to say above a drawing wider than its pane, or nothing when it fits. */
@@ -23,7 +21,7 @@ export function moreText(more: { left: boolean; right: boolean }): string | unde
  * Beta run: a wide Overview scrolled sideways with no sign that it went on. Above a drawing wider than the
  * box, a line says so; the side that goes on is shaded; and the box takes keyboard focus, so arrow keys
  * scroll it. */
-export function ScrollCanvas({ label, children }: { label: string; children: ReactNode }) {
+export function ScrollCanvas({ label, margin, children }: { label: string; margin: number; children: ReactNode }) {
   const ref = useRef<HTMLElement>(null);
   const [more, setMore] = useState({ left: false, right: false });
   useLayoutEffect(() => {
@@ -31,7 +29,7 @@ export function ScrollCanvas({ label, children }: { label: string; children: Rea
     if (!el) return;
     const check = () =>
       setMore((was) => {
-        const now = hiddenSides(el);
+        const now = hiddenSides(el, margin);
         return now.left === was.left && now.right === was.right ? was : now;
       });
     check();

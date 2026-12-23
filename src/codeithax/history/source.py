@@ -435,17 +435,28 @@ class _GitProgram:
     def _read_blob(self, oid: str) -> bytes | None:
         with self._lock:
             for _ in range(2):  # git may have ended since the last read: once more, with a new one
+                proc = self._batch_program()
+                assert proc.stdin is not None and proc.stdout is not None
                 try:
-                    return self._ask_batch(oid)
+                    proc.stdin.write(oid.encode() + b"\n")
+                    proc.stdin.flush()
                 except OSError:  # a broken pipe (EINVAL on Windows)
                     self.close()
-            return None
+                    continue
+                line = proc.stdout.readline()
+                if not line:  # git stops at an object it may not fetch (a partial clone); the next read starts another
+                    self.close()
+                    return None
+                header = line.split()
+                if len(header) != 3 or header[1] != b"blob":
+                    return None  # "<oid> missing"
+                return _read(proc.stdout, int(header[2]) + 1)[:-1]  # the content and its newline
+            raise HistoryError("git ends before it reads what it is asked for")
 
-    def _ask_batch(self, oid: str) -> bytes | None:
-        """One object from the running ``git cat-file --batch``. Hold the lock."""
-        proc = self._batch
-        if proc is None or proc.poll() is not None:
-            proc = self._batch = subprocess.Popen(
+    def _batch_program(self) -> subprocess.Popen[bytes]:
+        """The running ``git cat-file --batch``, started when there is none. Hold the lock."""
+        if self._batch is None or self._batch.poll() is not None:
+            self._batch = subprocess.Popen(
                 self._cmd(["cat-file", "--batch"]),
                 cwd=self.root,
                 env=self._env(),
@@ -453,17 +464,7 @@ class _GitProgram:
                 stdout=subprocess.PIPE,
                 stderr=subprocess.DEVNULL,
             )
-        assert proc.stdin is not None and proc.stdout is not None
-        proc.stdin.write(oid.encode() + b"\n")
-        proc.stdin.flush()
-        line = proc.stdout.readline()
-        if not line:  # git stops at an object it may not fetch (a partial clone): the next read starts another
-            self.close()
-            return None
-        header = line.split()
-        if len(header) != 3 or header[1] != b"blob":
-            return None  # "<oid> missing"
-        return _read(proc.stdout, int(header[2]) + 1)[:-1]  # the content and its newline
+        return self._batch
 
     def close(self) -> None:
         if self._batch is not None:

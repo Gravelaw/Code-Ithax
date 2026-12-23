@@ -120,7 +120,10 @@ export function ErrorPath(props: { ws: string; id: string; suspects: number; onO
         </>
       )}
       {g && drawn && g.path.length > 0 && !asTable && (
-        <ScrollCanvas label="Error path: from the entry at the top to the raise, callers on the left, data and tests on the right">
+        <ScrollCanvas
+          label="Error path: from the entry at the top to the raise, callers on the left, data and tests on the right"
+          margin={PAD}
+        >
           <svg width={drawn.width + PAD * 2} height={drawn.height + PAD * 2}>
             <title>{`${plural(steps.length, "step")} and ${plural(edges.length, "link")}; the table view lists them`}</title>
             <defs>

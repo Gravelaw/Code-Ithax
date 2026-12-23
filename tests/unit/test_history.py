@@ -6,6 +6,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
@@ -702,9 +703,13 @@ def test_reading_goes_on_after_the_git_program_ended(tmp_path: Path, monkeypatch
         assert git.blob(oid) == ADD.encode()
         assert git._batch is not ended
         # Ended without an answer: the object is not there, and the next read has a program of its own.
-        monkeypatch.setattr(git, "_cmd", lambda args: ["git", "--version-of-nothing"])
+        monkeypatch.setattr(git, "_cmd", lambda args: [sys.executable, "-c", "input()"])
         git.close()
         assert git.blob(oid) is None
+        # Not started at all: an error, never "not there", which would leave the file out of the history.
+        monkeypatch.setattr(git, "_cmd", lambda args: [str(tmp_path / "no-such-program")])
+        with pytest.raises(OSError):
+            git.blob(oid)
         monkeypatch.undo()
         assert git.blob(oid) == ADD.encode()
     finally:

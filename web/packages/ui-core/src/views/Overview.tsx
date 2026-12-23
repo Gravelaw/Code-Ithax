@@ -534,7 +534,7 @@ export function OverviewScreen() {
                 data={over?.data}
                 level={level}
                 selected={selected}
-                selectedName={selected === undefined ? undefined : (names.get(selected) ?? selected)}
+                selectedName={selected === undefined ? undefined : full(selected)}
                 onFile={(path) => openPath({ path, folder: false })}
               />
             )}
@@ -791,7 +791,7 @@ export function OverviewScreen() {
             e.preventDefault();
           }}
         >
-          <ScrollCanvas label={`Dependencies between ${noun}`}>
+          <ScrollCanvas label={`Dependencies between ${noun}`} margin={PAD * zoom}>
             <svg width={size.w * zoom} height={size.h * zoom} viewBox={`0 0 ${size.w} ${size.h}`}>
               <title>{`${plural(drawn.placed.length, noun.slice(0, -1))} and ${plural(drawn.links.length, "dependency", "dependencies")}; the table view lists them`}</title>
               <defs>
@@ -864,7 +864,7 @@ export function OverviewScreen() {
               .sort((a, b) => b.marked - a.marked)
               .map((m) => (
                 <tr key={m.id}>
-                  <td className="cx-mono">{names.get(m.id) ?? m.id}</td>
+                  <td className="cx-mono">{full(m.id)}</td>
                   <td>{markText(overlay, m, level)}</td>
                 </tr>
               ))}
