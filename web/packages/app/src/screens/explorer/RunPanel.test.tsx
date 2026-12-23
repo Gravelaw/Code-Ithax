@@ -295,6 +295,24 @@ describe("block runs", () => {
     expect(texts()).toEqual(["1", "", "", "", ""]);
   });
 
+  it("shows the inputs as JSON when asked, starting from what was typed", async () => {
+    params = { params: [param("a"), param("b", { default: "1" })], init: [] };
+    const { seen } = app("py:app/area.py:area", "function", [RETURNED]);
+    const { user, panel } = await runTab();
+    await user.type(await within(panel).findByRole("textbox", { name: "a" }), "2");
+    await user.click(within(panel).getByRole("button", { name: "Write as JSON" }));
+    const list = within(panel).getByRole<HTMLInputElement>("textbox", { name: "Arguments" });
+    expect(list.value).toBe("[2]");
+    await user.type(list, "{Backspace}, 3, 4]");
+    await user.click(within(panel).getByRole("button", { name: "Run" }));
+    await within(panel).findByText("Returned int in 41 ms.");
+    expect(seen.find((x) => x.url.pathname.endsWith("/blocks/run"))?.body).toMatchObject({
+      inputs: { args: [2, 3, 4] },
+    });
+    await user.click(within(panel).getByRole("button", { name: "Use a field for each" }));
+    expect(within(panel).getByRole<HTMLInputElement>("textbox", { name: "a" }).value).toBe("2");
+  });
+
   it("asks for the whole list where the parameters are not known", async () => {
     params = { params: [], init: null };
     const { seen } = app("py:app/area.py:Child.go", "method", [RETURNED]);
@@ -334,6 +352,9 @@ describe("block runs", () => {
       null,
       "5",
     ]);
+    const texts = ["std::string const&", "std::string_view", "char const*", "None | str", "std::string&&"];
+    expect(texts.map((t) => read("5", t))).toEqual(texts.map(() => "5"));
+    expect(read("None", "None | str")).toBeNull();
     expect([read("five", "int"), read("a", "list[str]"), read("a", "string[]"), read("a", "Mode")]).toEqual([
       "?",
       "?",
@@ -387,6 +408,9 @@ describe("block runs", () => {
       kwargs: { c: 9, d: 8, e: 7 },
     });
     expect(fill(ps, { a: "0", b: "1", c: "2", more: "[3, 4]" }, true)).toEqual({ args: [0, 1, 2, 3, 4], kwargs: {} });
+    expect(fill(ps, { a: "0", d: "8", rest: '{"d": 5}' }, true)).toBe(
+      "d has a value in its own field: leave it out of rest.",
+    );
     expect(fill(ps, { a: "0", c: "9" }, false)).toBe("Fill in b too: c comes after it.");
     expect(fill(ps, { a: "0", more: "[3]" }, true)).toBe("Fill in b too: more comes after it.");
     expect(fill([param("b", { default: "1", kind: "positional_only" }), param("c")], { c: "9" }, true)).toEqual({

@@ -194,8 +194,9 @@ export function RunPanel({ ws, id, method, lang = "py" }: { ws: string; id: stri
     queryFn: async () =>
       must((await api.GET("/api/v1/ws/{ws}/blocks/params", { params: { path: { ws }, query: { id } } })).data),
   });
-  // The parts of the case last loaded that do not fit the parameters: those are shown as JSON.
-  const [misfit, setMisfit] = useState<{ name: string; init: boolean; call: boolean }>();
+  // The parts shown as JSON though the parameters are known: asked for, or the case last loaded (its name)
+  // does not fit them.
+  const [misfit, setMisfit] = useState<{ name?: string; init: boolean; call: boolean }>();
   const init = method ? (misfit?.init ? null : (takes.data?.init ?? null)) : [];
   const params = misfit?.call ? null : (takes.data?.params ?? null);
   const [timeout, setTimeLimit] = useState(10);
@@ -305,6 +306,12 @@ export function RunPanel({ ws, id, method, lang = "py" }: { ws: string; id: stri
     setForCall(called ?? {});
     setMisfit(made && called ? undefined : { name, init: !made, call: !called });
   };
+  /** Shows the inputs as JSON, starting from what the fields hold. */
+  const writeJson = () => {
+    const now = named();
+    if (typeof now !== "string") load("", now);
+    setMisfit({ init: true, call: true });
+  };
   const typed = () => {
     const parsed = named();
     setInvalid(typeof parsed === "string" ? parsed : undefined);
@@ -347,12 +354,9 @@ export function RunPanel({ ws, id, method, lang = "py" }: { ws: string; id: stri
           .filter(([key]) => !takes.isPending && !(key.startsWith("init") ? init : params))
           .map(([key, kind, label]) => field(key, label, kind === "array" ? "[] (JSON array)" : "{} (JSON object)"))}
         {params && <ParamFields legend="Arguments" params={params} typed={forCall} onChange={setForCall} />}
-        {misfit && (
+        {misfit?.name && (
           <p className="cx-faint">
-            {misfit.name} does not fit the parameters as they are now, so its inputs are shown as JSON.{" "}
-            <Button className="cx-button" onPress={() => setMisfit(undefined)}>
-              Use a field for each
-            </Button>
+            {misfit.name} does not fit the parameters as they are now, so its inputs are shown as JSON.
           </p>
         )}
         <div className="cx-note-fields">
@@ -387,6 +391,18 @@ export function RunPanel({ ws, id, method, lang = "py" }: { ws: string; id: stri
             <Button className="cx-button" onPress={() => stop.mutate(run.id ?? "")} isDisabled={stop.isPending}>
               Stop
             </Button>
+          )}
+          {/* The way out when a list was read wrong. */}
+          {misfit ? (
+            <Button className="cx-button" onPress={() => setMisfit(undefined)}>
+              Use a field for each
+            </Button>
+          ) : (
+            (params?.length || init?.length) && (
+              <Button className="cx-button" onPress={writeJson}>
+                Write as JSON
+              </Button>
+            )
           )}
         </div>
       </form>

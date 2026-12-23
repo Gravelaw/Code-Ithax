@@ -132,7 +132,8 @@ def _split(signature: str, name: str) -> list[str] | None:
 
 def _walk(text: str, start: int = 0) -> list[tuple[int, str, int]]:
     """Each character outside strings with how deep in brackets it is; stops at a bracket that closes one
-    opened before ``start``."""
+    opened before ``start``. Nothing when there is a comment: an indexed C++ signature is one line, so where
+    a ``//`` comment ended is not known."""
     out: list[tuple[int, str, int]] = []
     opened: list[str] = []
     quote = ""
@@ -146,6 +147,8 @@ def _walk(text: str, start: int = 0) -> list[tuple[int, str, int]]:
                 quote = ""
         elif c in "'\"`":
             quote = c
+        elif text.startswith(("//", "/*"), i):
+            return []
         elif c in "([{<":
             out.append((i, c, len(opened)))
             opened.append(c)
@@ -193,7 +196,7 @@ def _js_init(ws: Workspace, sym: SymbolRow) -> list[Param] | None:
     owner = ws.store.get_symbol(sym.parent_id) if sym.parent_id else None
     if owner is None:
         return None
-    modifiers = r"(?:(?:override|readonly|async)\s+)*\*?\s*"
+    modifiers = r"(?:(?:override|readonly|async|get|accessor)\s+)*\*?\s*"
     if re.search(rf"\bstatic\s+{modifiers}{re.escape(sym.name)}(?![\w$])", _text(ws, sym)):
         return []
     makers = [s for s in ws.store.children(owner.id) if s.name == "constructor"]

@@ -4,7 +4,7 @@ export type Param = components["schemas"]["BlockParamOut"];
 type Filled = { args: unknown[]; kwargs: Record<string, unknown> };
 
 const TEXT =
-  /^(str|string|(const )?(std::)?string(_view)? ?&?|const char ?\*|str \| None|Optional\[str\]|string \| (null|undefined))$/;
+  /^(str|string|(const )?(std::)?string(_view)?( const)? ?&{0,2}|const char ?\*|char const ?\*|str \| None|None \| str|Optional\[str\]|string \| (null|undefined))$/;
 const NOT_TEXT =
   /^(int|float|bool|number|boolean|double|long|unsigned|size_t|list|dict|tuple|set|Array|Record)\b|\[\]$/;
 const PYTHON: Record<string, unknown> = { True: true, False: false, None: null };
@@ -49,6 +49,8 @@ export function fill(params: Param[], typed: Record<string, string>, python: boo
     if (p.kind === "keywords") {
       if (typeof value !== "object" || value === null || Array.isArray(value))
         return `${p.name} takes a JSON object, like {"x": 1}.`;
+      const twice = Object.keys(value).find((k) => Object.hasOwn(out.kwargs, k));
+      if (twice !== undefined) return `${twice} has a value in its own field: leave it out of ${p.name}.`;
       Object.assign(out.kwargs, value);
     } else if (p.kind === "keyword") out.kwargs[p.name] = value;
     else if (p.kind === "rest" && !Array.isArray(value)) return `${p.name} takes a JSON array, like [1, 2].`;

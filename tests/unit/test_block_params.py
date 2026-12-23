@@ -143,10 +143,16 @@ export class F {
   constructor(a: string) {}
   private static make(id: number) {}
   @log() static async deco(id: number) {}
+  static get size() { return 1; }
   go() { return F.make(1); }
 }
 export class P { constructor(a: string) {} static mk(x: string) {} go() {} }
 export class G<T extends { x: number }> extends A { go() {} }
+export function noted(
+  a: number, // width, in px
+  b: string, u = "//",
+) {}
+export function url(u = "http://x", b = 1) {}
 export class S { static go() {} } export class R { constructor(a: string) {} go() {} }
 """
 
@@ -179,8 +185,10 @@ def test_typescript_parameters_come_from_the_signature(services: Services, tmp_p
     assert of("D.go") == ([], None)  # `extends` comes after the braces of its decorator
     assert of("E.go") == ([], [])  # and here it is only about the type parameter
     a = [("a*", "positional", "string", None)]
-    assert [of(f"F.{m}")[1] for m in ("make", "deco", "go")] == [[], [], a]
+    assert [of(f"F.{m}")[1] for m in ("make", "deco", "size", "go")] == [[], [], [], a]
     assert [of(f"P.{m}")[1] for m in ("mk", "go")] == [[], a]
+    assert of("noted")[0] is None  # a comma in a comment is no parameter
+    assert [p[0] for p in of("url")[0]] == ["u", "b"]
     assert of("G.go") == ([], None)
     assert [of(f"{c}.go")[1] for c in "SR"] == [[], a]  # two on one line
 
@@ -199,6 +207,9 @@ namespace geo {
 int add(int a, const std::string& name = "a,b", std::map<int, int> m = {}) { return a; }
 int bare(int, unsigned long) { return 0; }
 int nothing(void) { return 0; }
+int noted(int a, // width, in px
+          int b) { return a; }
+int also(int a /* one, two */, int b) { return a; }
 Box::Box(double w, double h) {}
 double Box::area(int n, int scale) const { return n; }
 int Box::count(int n) { return n; }
@@ -244,6 +255,8 @@ def test_cpp_parameters_come_from_the_signature(services: Services, tmp_path: Pa
         ("argument 2*", "positional", "unsigned long", None),
     ]
     assert of("nothing")[0] == []
+    assert of("noted")[0] is None
+    assert of("also")[0] is None
     n = [("n*", "positional", "int", None)]
     # The declaration's defaults and its `static` count, though the definition does not repeat them.
     box = [("w*", "positional", "double", None), ("h", "positional", "double", "1")]
