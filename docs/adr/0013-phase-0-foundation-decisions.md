@@ -3588,7 +3588,7 @@ helper in `benchmarks/` with any other name. Ruled out: reading `asv.conf.json` 
      symbol of the project. The method's name is never matched by name alone.
   4. A route on a FastAPI `APIRouter(prefix=...)` or Flask `Blueprint(url_prefix=...)` of the same file has the
      prefix in its path, in Flows too. A prefix that the code works out shows as `…` and gets no request
-     (index version 52).
+     (index version 52), and it belongs to the router of its own function (53).
 - Consequences: on this repository 177 of 184 requests are linked. Three of the others go to the Jupyter
   extension, whose routes are not read, three to the page that takes every path, and one works out its last
   segment. Matching takes about 30 ms a pass here.
@@ -3611,9 +3611,9 @@ helper in `benchmarks/` with any other name. Ruled out: reading `asv.conf.json` 
      links to, outside fenced examples. Prose is not searched: `index` is a word before it is a function. A bare
      name counts only when it looks like code: with an underscore, capitals inside, or a call's brackets.
   3. A name counts for a symbol only when it ends that symbol's own path or dotted name and no other symbol's.
-     Tests, generated files and sample projects are no rivals of the project's own code. In C++ `::` joins a name
+     Tests, generated files, type stubs and sample projects are no rivals of the project's own code. In C++ `::` joins a name
      as `.` does; overloads, a declaration and its definition share their passages, and a class's name is not its
-     constructor's.
+     constructor's. Two source files that each define the name are two owners.
   4. Documents are read on request and kept in memory while they are unchanged on disk; the folders are walked
      again after five seconds at the soonest. Files git ignores, links and files over 2 MB are not read, and at most
      3,000 documents are, of one no more than its first 50,000 names. Nothing is stored, so there is no schema change, and the text never enters the code graph.

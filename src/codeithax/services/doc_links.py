@@ -34,6 +34,7 @@ MAX_DOCS = 3000
 MAX_BYTES = 2_000_000
 KEEP_SECONDS = 5.0  # how long the list of documents stands before the folders are walked again
 EXCERPT = 400
+WORD = 40  # an excerpt is cut at a space if there is one this near: Chinese and Japanese write none
 MAX_HEADING = 300
 MAX_NAMES = 50_000  # of one document
 
@@ -44,6 +45,8 @@ _LINK = re.compile(r"\]\(\s*<?([^)\s>#?]+)")
 _HEADING = re.compile(r"^\s{0,3}#{1,6}\s")
 _ROW = re.compile(r"\s*\|")
 _UNDERLINE = re.compile(r"^([=\-~^\"'`#*+.])\1{2,}\s*$")
+_HEADERS = (".h", ".hh", ".hpp", ".hxx", ".inl", ".ipp", ".tpp")
+_STUBS = (".pyi", ".d.ts", ".d.mts", ".d.cts")
 _ITEM = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s")
 # A path, a dotted name (in C++ joined by `::`), or both joined by `:` or `::`, and maybe a call's brackets.
 _NAME = re.compile(r"((?:[\w@.-]+/)*[\w@.-]+)(?:(::?)([A-Za-z_$][\w$.]*(?:::[A-Za-z_][\w.]*)*))?(\(.*\))?")
@@ -236,9 +239,13 @@ def _passage(lines: list[str], kinds: list[int], at: int, column: int) -> str:
     if len(before) + len(rest) <= EXCERPT:
         return before + rest
     if len(before) > EXCERPT // 3:
-        before = "… " + before[-EXCERPT // 3 :].partition(" ")[2]
+        before = before[-EXCERPT // 3 :]
+        before = "… " + before[before.find(" ", 0, WORD) + 1 :]
     text = before + rest
-    return text if len(text) <= EXCERPT else text[:EXCERPT].rpartition(" ")[0] + " …"
+    if len(text) <= EXCERPT:
+        return text
+    space = text.rfind(" ", EXCERPT - WORD, EXCERPT)
+    return text[: space if space > 0 else EXCERPT] + " …"
 
 
 def _dotted(s: SymbolRow) -> str:
@@ -278,7 +285,10 @@ def _capitals_inside(name: str) -> bool:
 def _same_cpp(symbol: SymbolRow, other: SymbolRow) -> bool:
     """Whether a C++ name means both: overloads, a declaration and its definition, a class and its constructor."""
     same = (symbol.qualname, f"{symbol.qualname}::{symbol.name}")
-    return symbol.lang == other.lang == "cpp" and other.qualname in same
+    if symbol.lang != "cpp" or other.lang != "cpp" or other.qualname not in same:
+        return False
+    # Two source files may each have a function of their own by that name; a header is shared.
+    return symbol.path == other.path or any(s.path.lower().endswith(_HEADERS) for s in (symbol, other))
 
 
 def docs_for(ws: Workspace, index: DocIndex, symbol: SymbolRow, limit: int) -> dict[str, Any]:
@@ -291,8 +301,9 @@ def docs_for(ws: Workspace, index: DocIndex, symbol: SymbolRow, limit: int) -> d
     hits = [m for key in keys for m in by_name.get(key, []) if _fits(m, symbol)]
     if hits:
         # What another symbol may be called too is left out. A name means the project's own code before a test,
-        # a sample or a generated file of that name.
+        # a sample, a generated file or a type stub of that name.
         aside = ws.store.aside_files()
+        aside |= {s.path for s in ws.store.symbols_called(symbol.name) if s.path.endswith(_STUBS)}
         named = [
             s
             for name in {symbol.name, own, "__init__"}  # a package is called by its folder's name

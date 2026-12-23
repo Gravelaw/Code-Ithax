@@ -285,8 +285,7 @@ def test_a_prefix_that_is_not_read_gives_no_link(tmp_path: Path, services: Servi
         "from fastapi import APIRouter\nV = '/v1'\n"
         "admin = APIRouter(prefix=f'{V}/admin')\n@admin.get('/users')\ndef admins(): ...\n"
         "def make():\n    r = APIRouter(prefix='/made')\n    @r.get('/users')\n    def made(): ...\n"
-        "def one():\n    two = APIRouter(prefix='/a')\n    @two.get('/two')\n    def a(): ...\n"
-        "def other():\n    two = APIRouter()\n    @two.get('/two')\n    def b(): ...\n"
+        "two = APIRouter(prefix='/a')\ntwo = APIRouter()\n@two.get('/two')\ndef b(): ...\n"
         "plain = APIRouter(prefix=None)\n@plain.get('/plain')\ndef plainly(): ...\n"
     )
     client = (
@@ -297,6 +296,20 @@ def test_a_prefix_that_is_not_read_gives_no_link(tmp_path: Path, services: Servi
     assert _links(services, wid, "js:web/a.js:f") == {(3, "make.made"), (6, "plainly")}
     routes = {e.detail for e in PythonAdapter().extract("api.py", api.encode()).entries}
     assert routes == {"GET …/users", "GET /made/users", "GET …/two", "GET /plain"}
+
+
+def test_a_prefix_belongs_to_the_router_of_its_function() -> None:
+    src = (
+        "from fastapi import APIRouter\n"
+        "def register(router):\n    @router.get('/users')\n    def users(): ...\n"
+        "def make():\n    router = APIRouter(prefix='/admin')\n    @router.get('/roles')\n    def roles(): ...\n"
+        "outer = APIRouter(prefix='/outer')\n"
+        "def more():\n    @outer.get('/one')\n    def one(): ...\n"
+        "class App:\n    def __init__(self):\n        self.r = APIRouter(prefix='/app')\n"
+        "    def add(self):\n        @self.r.get('/two')\n        def two(): ...\n"
+    )
+    routes = [e.detail for e in PythonAdapter().extract("api.py", src.encode()).entries]
+    assert routes == ["GET /users", "GET /admin/roles", "GET /outer/one", "GET /app/two"]
 
 
 def test_a_query_added_to_the_path_is_not_part_of_its_last_word(tmp_path: Path, services: Services) -> None:

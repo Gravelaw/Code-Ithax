@@ -81,11 +81,11 @@ def _py_methods(args: Node | None) -> str:
     return "|".join(names) or "GET"
 
 
-def _py_prefixes(root: Node) -> dict[str, str]:
-    """Router name -> the path before its routes: `users = APIRouter(prefix="/users")` (FastAPI) and
+def _py_prefixes(root: Node) -> dict[tuple[int, str], str]:
+    """(function or file, router name) -> the path before its routes: `users = APIRouter(prefix="/users")` (FastAPI) and
     `users = Blueprint("users", __name__, url_prefix="/users")` (Flask). ``UNREAD`` for one that is there but
     worked out, or when two routers of one name differ."""
-    out: dict[str, str] = {}
+    out: dict[tuple[int, str], str] = {}
     for n in _walk(root, frozenset({"assignment"})):
         call = n.child_by_field_name("right")
         if call is None or call.type != "call":
@@ -97,12 +97,23 @@ def _py_prefixes(root: Node) -> dict[str, str]:
         value = _keyword(call.child_by_field_name("arguments"), name)
         text = "" if value is None or value.type == "none" else _string(value)
         prefix = UNREAD if text is None else text.rstrip("/")
-        router = _text(n.child_by_field_name("left"))
+        name = _text(n.child_by_field_name("left"))
+        router = (root if "." in name else _binder(n)).id, name  # `self.router` is seen from every method
         out[router] = prefix if out.get(router, prefix) == prefix else UNREAD
     return out
 
 
-def _py_decorator(dec: Node, found: set[str], prefixes: dict[str, str]) -> tuple[str, str, str] | None:
+def _py_prefix(at: Node, name: str, prefixes: dict[tuple[int, str], str]) -> str:
+    """The prefix of the router ``name`` as seen from ``at``. One that a function is given has none that is known."""
+    for scope in _scopes(at):
+        if (scope.id, name) in prefixes:
+            return prefixes[scope.id, name]
+        if name in _parameters(scope):
+            break
+    return ""
+
+
+def _py_decorator(dec: Node, found: set[str], prefixes: dict[tuple[int, str], str]) -> tuple[str, str, str] | None:
     """(kind, framework, detail) for a route or CLI decorator, else None."""
     expr = dec.named_children[0] if dec.named_children else None
     args = None
@@ -114,7 +125,7 @@ def _py_decorator(dec: Node, found: set[str], prefixes: dict[str, str]) -> tuple
     first = _positional(args)
     path = _string(first[0]) if first else None
     web = [f for f in ("fastapi", "flask") if f in found]
-    prefix = prefixes.get(_text(expr.child_by_field_name("object")), "")
+    prefix = _py_prefix(dec, _text(expr.child_by_field_name("object")), prefixes)
     if attr in _PY_ROUTE and web and path is not None and (path.startswith("/") or (prefix and not path)):
         method = {"route": _py_methods(args), "api_route": _py_methods(args), "websocket": "WS"}.get(attr, attr.upper())
         path = prefix + path
