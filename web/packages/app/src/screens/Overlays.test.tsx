@@ -97,7 +97,9 @@ function setup(tests = 4) {
 
 const box = (name: RegExp) => screen.findByRole("button", { name });
 const pick = async (user: ReturnType<typeof userEvent.setup>, name: string) => {
-  const marks = await screen.findByRole("radiogroup", { name: "Mark on the boxes" });
+  const filters = await screen.findByRole("button", { name: /^Filters/ });
+  if (filters.getAttribute("aria-pressed") === "false") await user.click(filters);
+  const marks = screen.getByRole("radiogroup", { name: "Mark on the boxes" });
   await user.click(within(marks).getByRole("radio", { name }));
 };
 

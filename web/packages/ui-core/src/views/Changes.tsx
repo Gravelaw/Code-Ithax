@@ -9,7 +9,8 @@ import "./changes.css";
 import { parentLabel } from "./explorer/focus/layout.ts";
 import { GraphChanges } from "./GraphChanges.tsx";
 import "./notes/notes.css";
-import { useAddress, useDraft } from "./address.ts";
+import { useAddress } from "./address.ts";
+import { FolderChip } from "./FolderChip.tsx";
 import { useFilesSide, useFollow } from "./files/FilesPane.tsx";
 import { Panes } from "./Panes.tsx";
 import { SyntaxText } from "./Syntax.tsx";
@@ -229,7 +230,6 @@ export function ChangesScreen() {
   // The folder asked about belongs to the workspace it was typed in.
   const [given, set] = useAddress(route.useSearch(), ws, ["in"]);
   const { symbol: selected, in: prefix = "" } = given;
-  const [draft, setDraft] = useDraft(prefix, ws);
   // The ID in HEAD of each renamed or moved symbol the list has shown, so narrowing the folder keeps it.
   const [oldOf, setOldOf] = useState<Record<string, string>>({});
   const [oldIn, setOldIn] = useState(ws);
@@ -260,7 +260,7 @@ export function ChangesScreen() {
   const oldId = chosen ? chosenOld : selected ? oldOf[selected] : undefined;
   // Files opens to the changed symbol picked while Sync is on.
   useFollow(ws, selected ? { symbol: selected } : undefined);
-  const side = useFilesSide(ws, { selected });
+  const side = useFilesSide(ws, { selected, within: prefix, onPath: (p) => void set({ in: p.path }) });
   return (
     <Panes
       picked={selected}
@@ -284,25 +284,8 @@ export function ChangesScreen() {
         ) : undefined
       }
     >
-      <form
-        className="cx-note-fields"
-        onSubmit={(e) => {
-          e.preventDefault();
-          void set({ in: draft.trim() || undefined });
-        }}
-      >
-        <label className="cx-field-label">
-          Folder or file
-          <input
-            className="cx-input cx-mono"
-            value={draft}
-            placeholder="All of the workspace"
-            onChange={(e) => setDraft(e.target.value)}
-          />
-        </label>
-        <Button type="submit" className="cx-button" isDisabled={!ws}>
-          Show
-        </Button>
+      <div className="cx-note-fields">
+        <FolderChip value={prefix} onClear={() => void set({ in: undefined })} />
         <Button
           className="cx-button"
           isDisabled={!ws || changes.isFetching}
@@ -314,7 +297,7 @@ export function ChangesScreen() {
         >
           Refresh
         </Button>
-      </form>
+      </div>
       {changes.isError && <p className="cx-empty">Could not read the changes. {changes.error.message}</p>}
       {c && c.head === null && (
         <p className="cx-empty">No commit to compare with: this folder has no git history yet.</p>

@@ -6,17 +6,18 @@ const TYPED_MS = 250;
 
 /** Changes some of the screen's own search parameters and keeps the others, so that Back and a reload show the
  * screen as it was left (NAV-04). `undefined` takes a parameter away. A filter replaces the history entry, so
- * one Back leaves the screen; `push` adds one, for a step the person can go back from. */
+ * one Back leaves the screen; `push` adds one, for a step the person can go back from. A change that comes late
+ * (an answer from the server) is given the parameters as they are by then. */
 export function useSetSearch<Search extends object>() {
   const navigate = useNavigate();
   return useCallback(
-    (change: Partial<Search>, push = false) =>
+    (change: Partial<Search> | ((now: Search) => Partial<Search>), push = false) =>
       navigate({
         to: ".",
         replace: !push,
         resetScroll: false,
         // The caller names the screen's own parameters; "." cannot tell the router which screen that is.
-        search: ((now: Search) => ({ ...now, ...change })) as never,
+        search: ((now: Search) => ({ ...now, ...(typeof change === "function" ? change(now) : change) })) as never,
       }),
     [navigate],
   );
@@ -54,37 +55,32 @@ export function among<V extends string>(values: readonly V[], value: string | un
   return values.find((v) => v === value) ?? usual;
 }
 
-/** What is typed in a field before it is applied. The applied value replaces it when that changes (Back, a
- * folder picked in Files), and another workspace starts it again. */
-export function useDraft(value: string, ws: string): [string, (text: string) => void] {
-  const [text, setText] = useState(value);
-  const [from, setFrom] = useState({ value, ws });
-  if (from.value !== value || from.ws !== ws) {
-    setFrom({ value, ws });
-    setText(value);
-  }
-  return [text, setText];
-}
-
 /** A field that filters as it is typed in: shown at once, written to the address when the typing rests or the
- * field is left, so that what is picked or opened next comes after it in the history. */
+ * field is left, so that what is picked or opened next comes after it in the history. The applied value
+ * replaces the text when something else changed it (Back), and another workspace starts it again. */
 export function useTyped(value: string, ws: string, write: (text: string) => void) {
-  const [text, setText] = useDraft(value, ws);
-  const latest = useRef(write);
-  latest.current = write;
-  const waiting = useRef<{ text: string; timer: ReturnType<typeof setTimeout> }>(undefined);
+  // `sent`: what this field last wrote. It comes back as the value a moment later, maybe with more typed since.
+  const [field, setField] = useState({ text: value, value, ws, sent: value });
+  if (field.value !== value || field.ws !== ws) {
+    const echo = field.ws === ws && value === field.sent;
+    setField({ ...field, value, ws, ...(echo ? {} : { text: value, sent: value }) });
+  }
+  const now = useRef({ write, text: field.text });
+  now.current = { write, text: field.text };
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const settle = () => {
-    const last = waiting.current;
-    if (!last) return;
-    clearTimeout(last.timer);
-    waiting.current = undefined;
-    latest.current(last.text);
+    clearTimeout(timer.current);
+    if (timer.current === undefined) return;
+    timer.current = undefined;
+    const { text } = now.current; // not what was typed, if Back replaced it since
+    setField((f) => ({ ...f, sent: text }));
+    now.current.write(text);
   };
-  useEffect(() => () => clearTimeout(waiting.current?.timer), []);
-  const onChange = (next: string) => {
-    setText(next);
-    clearTimeout(waiting.current?.timer);
-    waiting.current = { text: next, timer: setTimeout(settle, TYPED_MS) };
+  useEffect(() => () => clearTimeout(timer.current), []);
+  const onChange = (text: string) => {
+    setField((f) => ({ ...f, text }));
+    clearTimeout(timer.current);
+    timer.current = setTimeout(settle, TYPED_MS);
   };
-  return { value: text, onChange, onBlur: settle };
+  return { value: field.text, onChange, onBlur: settle };
 }

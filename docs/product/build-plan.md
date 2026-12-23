@@ -453,17 +453,19 @@ Phase 6 accessibility item, not here.
    and Unreached lines on one control and the result filters on another. On this repository a filter
    keystroke takes about 45 ms (was 123) and picking a test 79 ms (was 220), within the 100 ms of NFR-15
    (TEST-05, TEST-06, TEST-07).
-5. Done (this PR): filters, tabs and the open folder are in the address, so Back and a reload keep them (D5)
+5. Done (#372): filters, tabs and the open folder are in the address, so Back and a reload keep them (D5)
    (NAV-04): Tests, Notes, Bookmarks, Flows, Changes, Impact, Summaries and the Overview. Project stats' choices
-   come with its new layout (task 8).
+   came with its new layout (task 8).
 6. Shared frontend code: query-key module with a coverage test (C2), one copy of `Segmented`, `plural`,
    language and kind names (C3, D19, D20), helpers out of screen files (C5).
 7. Done (#368): each screen's code is loaded when it is first opened (C1: the first script went from 998
    to 630 kB, React and the shared libraries); Not found and error pages inside the app's own frame, and a
    Forward button that is off when there is no step forward (D23) (NAV-04).
-8. Overview toolbar on one row (D7), folder filters from the Files pane where there is one (D9),
-   Project stats layout with one folder field (D8),
-   the Project level's table and labels (rest of D14) (VIEW-01, STATS-03).
+8. Done (this PR): the Overview's toolbar on one row with its filters folded, so on a 900 px window the
+   drawing starts at 250 px, not 464 (D7, D24); a folder is picked in Files on every screen that lists by
+   folder, in place of ten path fields (D9); Project stats takes one folder for the whole page, gives wide
+   tables the full width and lists its blocks (D8); the Project level has a table and clear counts (rest of
+   D14) (VIEW-01, VIEW-02, STATS-01 to STATS-08).
 9. Done (#368): names in place of internal IDs on Impact and for a file's bookmark, and note lines without
    Markdown marks (D21); wrapped code keeps its indentation, and nothing is called not covered before a
    linked test was measured (D22); Settings' Save and Discard on one row (D24; the Overview's small buttons go

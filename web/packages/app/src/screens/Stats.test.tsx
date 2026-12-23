@@ -11,6 +11,7 @@ import { cleanup, render, screen, waitFor, within } from "@testing-library/react
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
 import { App } from "../App.tsx";
+import { inFolder } from "./inFolder.ts";
 
 const lang = (l: string, code: number, share: number) => ({
   lang: l,
@@ -20,8 +21,12 @@ const lang = (l: string, code: number, share: number) => ({
   code_share: share,
 });
 
-// A summary for the folder "slow" waits until the test lets it go.
-let release: () => void = () => {};
+// What is asked for the folder "slow" waits until the test lets it go.
+let waiting: (() => void)[] = [];
+const release = () => {
+  for (const go of waiting) go();
+  waiting = [];
+};
 
 const tally = (discovered: number, failed: number) => ({
   passed: discovered - failed,
@@ -50,13 +55,13 @@ const TREND = {
   items: [snap("a".repeat(40), 1000, 8, 2, null), snap("b".repeat(40), 1200, 10, 0, 0.8)],
 };
 
-function setup(trend: unknown = TREND, trusted?: boolean) {
+function setup(trend: unknown = TREND, trusted?: boolean, at = "/stats") {
   const requests: URL[] = [];
-  const history = createMemoryHistory({ initialEntries: ["/stats"] });
+  const history = createMemoryHistory({ initialEntries: [at] });
   const fetch = (async (req: Request) => {
     const url = new URL(req.url);
     requests.push(url);
-    if (url.searchParams.get("prefix") === "slow") await new Promise<void>((go) => (release = go));
+    if (url.searchParams.get("prefix") === "slow") await new Promise<void>((go) => waiting.push(go));
     const body = (() => {
       if (url.pathname === "/api/v1/hello") return { version: "0.1.0" };
       if (url.pathname === "/api/v1/ws") return [{ id: "w1", name: "shapes", root: "/s", watch: "off", trusted }];
@@ -270,14 +275,47 @@ function setup(trend: unknown = TREND, trusted?: boolean) {
 afterEach(cleanup);
 
 describe("project stats", () => {
-  it("says tests need trust where none were found in an untrusted workspace (beta run)", async () => {
+  it("narrows every block to one folder kept in the address, and says the trend is the whole project's (D8)", async () => {
     const user = userEvent.setup();
-    setup(TREND, false);
+    const { requests, history } = setup(TREND, undefined, "/stats?in=docs&by=language&testsby=folder&commits=2000");
+    await screen.findByText("Of the whole project: snapshots are not kept per folder.");
+    const last = (end: string) => requests.filter((u) => u.pathname.endsWith(end)).at(-1)?.searchParams;
+    await waitFor(() => expect(last("/history/hotspots")).toBeTruthy());
+    for (const end of ["/ws/w1/stats", "/stats/health", "/tests/summary", "/history/hotspots"])
+      expect([end, last(end)?.get("prefix")]).toEqual([end, "docs"]);
+    expect(last("/ws/w1/stats")?.get("group_by")).toBe("language");
+    expect(last("/tests/summary")?.get("group_by")).toBe("folder");
+    expect(last("/history/hotspots")?.get("commits")).toBe("2000");
+    await user.click(screen.getByRole("button", { name: "All folders" }));
+    await waitFor(() => expect(last("/history/hotspots")?.get("prefix")).toBe(""));
+    expect(screen.queryByText(/^Of the whole project/)).toBeNull();
+    expect(history.location.search).toBe("?by=language&testsby=folder&commits=2000");
+  });
+
+  it("jumps to a block by its name", async () => {
+    const user = userEvent.setup();
+    const seen: string[] = [];
+    Element.prototype.scrollIntoView = function (this: Element) {
+      seen.push(this.id);
+    };
+    setup();
+    const list = await screen.findByRole("navigation", { name: "On this page" });
+    for (const b of within(list).getAllByRole("button")) {
+      await user.click(b);
+      expect(document.activeElement?.textContent).toBe(document.getElementById(seen.at(-1) ?? "")?.textContent);
+    }
+    expect(seen).toHaveLength(9); // every name leads to a heading that is there
+    await user.click(within(list).getByRole("button", { name: "Hotspots" }));
+    expect(document.activeElement?.textContent).toBe("Hotspots");
+  });
+
+  it("says tests need trust where none were found in an untrusted workspace (beta run)", async () => {
+    const { history } = setup(TREND, false);
     const block = await screen.findByRole("region", { name: "Tests" });
     // Some were found: the numbers stand.
     expect(await within(block).findByText("30 of 40 in the project")).toBeTruthy();
     expect(within(block).queryByRole("note", { name: "Trust this workspace" })).toBeNull();
-    await user.type(within(block).getByRole("searchbox", { name: "Folder or file" }), "docs{Enter}");
+    inFolder(history, "docs");
     const note = await within(block).findByRole("note", { name: "Trust this workspace" });
     expect(
       within(note).getByText(/No tests have been found yet\. Finding tests runs the project's own code/),
@@ -287,8 +325,7 @@ describe("project stats", () => {
   });
 
   it("shows test stats under a folder: functions with a test, lines reached and tests by last result", async () => {
-    const user = userEvent.setup();
-    const { requests } = setup();
+    const { requests, history } = setup();
     const block = await screen.findByRole("region", { name: "Tests" });
     expect(await within(block).findByText("30 of 40 in the project")).toBeTruthy();
     expect(within(block).getByText("150 of 200 in 3 measured files")).toBeTruthy();
@@ -299,9 +336,8 @@ describe("project stats", () => {
     expect(states?.textContent).toBe("Found10Runnable9Broken1");
     expect(within(block).getByText(/1 of these is broken/)).toBeTruthy();
     expect(within(block).getByText(/2 of these are flaky \(passed and failed on the\s+same code\)/)).toBeTruthy();
-    // A folder narrows the stats once applied with Enter.
-    const field = within(block).getByRole("searchbox", { name: "Folder or file" });
-    await user.type(field, "docs{Enter}");
+    // A folder narrows the stats.
+    inFolder(history, "docs");
     expect(await within(block).findByText("no functions under docs")).toBeTruthy();
     expect(within(block).getByText("not measured")).toBeTruthy();
     expect(within(block).getByText("Measure coverage from a test on the Tests screen")).toBeTruthy();
@@ -313,8 +349,7 @@ describe("project stats", () => {
         ?.searchParams.get("prefix"),
     ).toBe("docs");
     // While another folder loads, the numbers on screen keep the folder they are for.
-    await user.clear(field);
-    await user.type(field, "slow{Enter}");
+    inFolder(history, "slow");
     await waitFor(() =>
       expect(
         requests
@@ -327,14 +362,13 @@ describe("project stats", () => {
     expect(within(block).queryByText(/under slow/)).toBeNull();
     release();
     expect(await within(block).findByText("no functions under slow")).toBeTruthy();
-    await user.clear(field);
-    await user.type(field, "broken{Enter}");
+    inFolder(history, "broken");
     expect(await within(block).findByText(/Could not load the test stats\./)).toBeTruthy();
   });
 
   it("counts tests per framework, language or folder (STATS-04)", async () => {
     const user = userEvent.setup();
-    const { requests } = setup();
+    const { requests, history } = setup();
     const block = await screen.findByRole("region", { name: "Tests" });
     const rows = async (name: string) =>
       within(await within(block).findByRole("table", { name }))
@@ -350,21 +384,18 @@ describe("project stats", () => {
     expect((await rows("Tests by language")).slice(1).map((r) => r.split("|")[0])).toEqual(["Python", "TypeScript"]);
     await user.selectOptions(group, "folder");
     expect((await rows("Tests by folder")).slice(1).map((r) => r.split("|")[0])).toEqual(["(top level)", "tests"]);
-    const field = within(block).getByRole("searchbox", { name: "Folder or file" });
-    await user.type(field, "tests{Enter}");
+    inFolder(history, "tests");
     await waitFor(async () =>
       expect((await rows("Tests by folder")).slice(1).map((r) => r.split("|")[0])).toEqual([
         "(right here)",
         "tests/unit",
       ]),
     );
-    await user.clear(field);
-    await user.type(field, "tests/test_a.py{Enter}");
+    inFolder(history, "tests/test_a.py");
     await waitFor(async () =>
       expect((await rows("Tests by folder")).slice(1).map((r) => r.split("|")[0])).toEqual(["(this file)"]),
     );
-    await user.clear(field);
-    await user.type(field, "test_x.py{Enter}");
+    inFolder(history, "test_x.py");
     await waitFor(async () =>
       expect((await rows("Tests by folder")).slice(1).map((r) => r.split("|")[0])).toEqual(["(this file)"]),
     );
@@ -459,15 +490,12 @@ describe("project stats", () => {
   });
 
   it("says when a folder is healthy and when the health counts fail to load", async () => {
-    const user = userEvent.setup();
-    setup();
+    const { history } = setup();
     const block = await screen.findByRole("region", { name: "Health" });
-    const field = within(block).getByRole("searchbox", { name: "Folder or file" });
-    await user.type(field, "clean{Enter}");
+    inFolder(history, "clean");
     expect(await within(block).findAllByText("none under clean")).toHaveLength(2);
     expect(within(block).queryByRole("list")).toBeNull();
-    await user.clear(field);
-    await user.type(field, "broken{Enter}");
+    inFolder(history, "broken");
     expect(await within(block).findByText(/Could not load the health counts\./)).toBeTruthy();
   });
 
@@ -481,9 +509,9 @@ describe("project stats", () => {
         .getAllByRole("row")
         .map((r) => [...r.querySelectorAll("th, td")].map((c) => c.textContent)),
     ).toEqual([
-      ["Symbol", "File", "Changes", "Lines", "Churn", "Last changed", "Score"],
-      ["parse", "app/a.py:4", "6", "40", "18", "2026-12-10", "240"],
-      ["Shape.area", "app/a.py:4", "2", "10", "6", "2026-12-10", "20"],
+      ["Symbol and file", "Changes", "Lines", "Churn", "Last changed", "Score"],
+      ["parseapp/a.py:4", "6", "40", "18", "2026-12-10", "240"],
+      ["Shape.areaapp/a.py:4", "2", "10", "6", "2026-12-10", "20"],
     ]);
     // The window is cut to the commits read so far.
     expect(within(block).getByText(/^Score: changes in the latest 80 commits read times lines now/)).toBeTruthy();
@@ -500,13 +528,11 @@ describe("project stats", () => {
 
   it("offers to read the git history before any hotspot, and says when a folder has none", async () => {
     const user = userEvent.setup();
-    const { requests } = setup();
+    const { requests, history } = setup();
     const block = await screen.findByRole("region", { name: "Hotspots" });
-    const field = within(block).getByRole("searchbox", { name: "Folder or file" });
-    await user.type(field, "docs{Enter}");
+    inFolder(history, "docs");
     expect(await within(block).findByText("No symbol under docs changed in the latest 80 commits read.")).toBeTruthy();
-    await user.clear(field);
-    await user.type(field, "unread{Enter}");
+    inFolder(history, "unread");
     expect(await within(block).findByText(/The git history has not been read yet/)).toBeTruthy();
     // Once the read ends, the hotspots are asked for again.
     const before = requests.filter((u) => u.searchParams.get("prefix") === "unread").length;
@@ -515,8 +541,7 @@ describe("project stats", () => {
     await waitFor(() =>
       expect(requests.filter((u) => u.searchParams.get("prefix") === "unread").length).toBeGreaterThan(before),
     );
-    await user.clear(field);
-    await user.type(field, "broken{Enter}");
+    inFolder(history, "broken");
     expect(await within(block).findByText(/Could not load the hotspots\./)).toBeTruthy();
   });
 
@@ -545,16 +570,11 @@ describe("project stats", () => {
     expect(within(legend).getByRole("cell", { name: "TypeScript" })).toBeTruthy();
     expect(within(legend).queryByRole("cell", { name: "py" })).toBeNull();
     expect(screen.getByText("Python · 210 code lines")).toBeTruthy();
-    // A two-column dashboard: languages and tests in one column, health and hotspots in the other.
-    const cols = [...document.querySelectorAll(".cx-stats-dash > .cx-stats-col")];
-    expect(cols).toHaveLength(2);
-    expect(cols[0]?.contains(legend)).toBe(true);
-    expect(cols[1]?.contains(legend)).toBe(false);
-    const inCol = (i: number, id: string) => Boolean(cols[i]?.querySelector(`#${id}`));
-    expect([inCol(0, "cx-health-title"), inCol(1, "cx-health-title")]).toEqual([false, true]);
-    expect([inCol(0, "cx-hotspots-title"), inCol(1, "cx-hotspots-title")]).toEqual([false, true]);
-    expect([inCol(0, "cx-tests-title"), inCol(1, "cx-tests-title")]).toEqual([true, false]);
-    expect([inCol(0, "cx-trend-title"), inCol(1, "cx-trend-title")]).toEqual([true, false]);
+    // The blocks with wide tables stand outside the two columns.
+    const dash = document.querySelector(".cx-stats-dash");
+    const inDash = (id: string) => Boolean(dash?.querySelector(`#${id}`));
+    expect([inDash("cx-lang-title"), inDash("cx-health-title")]).toEqual([true, true]);
+    expect([inDash("cx-tests-title"), inDash("cx-hotspots-title")]).toEqual([false, false]);
     expect(screen.getByRole("cell", { name: "app/api" })).toBeTruthy();
     expect(screen.getByRole("cell", { name: "(project root)" })).toBeTruthy(); // the server's empty key
     expect(screen.getByText("in app and tests")).toBeTruthy();
@@ -612,8 +632,7 @@ describe("shareSeries", () => {
     expect(series.map((s) => s.label)).toEqual(["Python", "TypeScript", "C++"]);
   });
 
-  it("starts another workspace's test stats afresh: no folder, none of the last one's numbers", async () => {
-    const user = userEvent.setup();
+  it("starts another workspace's test stats afresh: none of the last one's numbers", async () => {
     let releaseW2: () => void = () => {};
     const fetch = (async (req: Request) => {
       const url = new URL(req.url);
@@ -636,27 +655,23 @@ describe("shareSeries", () => {
     }) as unknown as typeof globalThis.fetch;
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const api = createApiClient({ baseUrl: "http://127.0.0.1:1", fetch });
-    const view = (ws: string) => (
+    const view = (ws: string, prefix = "") => (
       <QueryClientProvider client={client}>
         <ApiContext.Provider value={api}>
-          <TestStats ws={ws} />
+          <TestStats ws={ws} prefix={prefix} />
         </ApiContext.Provider>
       </QueryClientProvider>
     );
-    const { rerender } = render(view("w1"));
-    const field = screen.getByRole("searchbox", { name: "Folder or file" });
-    await user.type(field, "app{Enter}");
+    const { rerender } = render(view("w1", "app"));
     expect(await screen.findByText("30 of 40 under app")).toBeTruthy();
     rerender(view("w2"));
-    // While w2 loads, w1's numbers are gone and the folder is cleared.
+    // While w2 loads, w1's numbers are gone.
     expect(screen.queryByText("30 of 40 under app")).toBeNull();
-    expect((screen.getByRole("searchbox", { name: "Folder or file" }) as HTMLInputElement).value).toBe("");
     releaseW2();
     expect(await screen.findByText("1 of 4 in the project")).toBeTruthy();
   });
 
-  it("starts another workspace's health afresh: no folder, none of the last one's counts", async () => {
-    const user = userEvent.setup();
+  it("starts another workspace's health afresh: none of the last one's counts", async () => {
     let releaseW2: () => void = () => {};
     const fetch = (async (req: Request) => {
       const url = new URL(req.url);
@@ -673,21 +688,18 @@ describe("shareSeries", () => {
     }) as unknown as typeof globalThis.fetch;
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const api = createApiClient({ baseUrl: "http://127.0.0.1:1", fetch });
-    const view = (ws: string) => (
+    const view = (ws: string, prefix = "") => (
       <QueryClientProvider client={client}>
         <ApiContext.Provider value={api}>
-          <HealthStats ws={ws} />
+          <HealthStats ws={ws} prefix={prefix} />
         </ApiContext.Provider>
       </QueryClientProvider>
     );
-    const { rerender } = render(view("w1"));
-    const field = screen.getByRole("searchbox", { name: "Folder or file" });
-    await user.type(field, "app{Enter}");
+    const { rerender } = render(view("w1", "app"));
     expect(await screen.findByText("12 files under app")).toBeTruthy();
     rerender(view("w2"));
-    // While w2 loads, w1's counts are gone and the folder is cleared.
+    // While w2 loads, w1's counts are gone.
     expect(screen.queryByText("12 files under app")).toBeNull();
-    expect((screen.getByRole("searchbox", { name: "Folder or file" }) as HTMLInputElement).value).toBe("");
     releaseW2();
     expect((await screen.findAllByText("none in the project")).length).toBeGreaterThan(0);
   });

@@ -1,21 +1,48 @@
 import type { components } from "@codeithax/api-client";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
+import { getRouteApi, Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { ToggleButton, ToggleButtonGroup } from "react-aria-components";
 import { must, useApi } from "../api.tsx";
 import { useWorkspace } from "../workspace.ts";
+import { among, useAddress } from "./address.ts";
+import { FolderChip } from "./FolderChip.tsx";
+import { useFilesSide } from "./files/FilesPane.tsx";
 import { HealthStats } from "./HealthStats.tsx";
-import { HotspotStats } from "./HotspotStats.tsx";
+import { HotspotStats, WINDOWS } from "./HotspotStats.tsx";
 import { Panes } from "./Panes.tsx";
 import { StatsTrend } from "./StatsTrend.tsx";
-import { TestStats } from "./TestStats.tsx";
+import { TEST_GROUPS, TestStats } from "./TestStats.tsx";
 import { langName } from "./Workspaces.tsx";
 import "./stats.css";
 
 type Stats = components["schemas"]["ProjectStatsOut"];
 type Language = components["schemas"]["LanguageShareOut"];
 type GroupBy = Stats["group_by"];
+const GROUPS = ["folder", "language", "subproject", "file"] as const satisfies readonly GroupBy[];
+
+const route = getRouteApi("/stats");
+
+/** The page's blocks in order, for the list that jumps to one. */
+const BLOCKS = [
+  ["cx-lang-title", "Languages"],
+  ["cx-kinds-title", "Symbols by kind"],
+  ["cx-trend-title", "Trend"],
+  ["cx-health-title", "Health"],
+  ["cx-tests-title", "Tests"],
+  ["cx-hotspots-title", "Hotspots"],
+  ["cx-groups-title", "Breakdown"],
+  ["cx-largest-title", "Largest functions"],
+  ["cx-files-title", "Largest files"],
+] as const;
+
+function jump(id: string) {
+  const title = document.getElementById(id);
+  if (!title) return;
+  title.tabIndex = -1; // reading and Tab go on from here
+  title.focus({ preventScroll: true });
+  title.scrollIntoView({ block: "start" });
+}
 
 const fmt = new Intl.NumberFormat("en");
 const pct = (share: number) => `${Math.round(share * 100)}%`;
@@ -113,11 +140,15 @@ export function StatsScreen() {
   const api = useApi();
   const { workspace } = useWorkspace();
   const ws = workspace?.id ?? "";
-  const [groupBy, setGroupBy] = useState<GroupBy>("folder");
-  const [includeTests, setIncludeTests] = useState(true);
-  const [includeGenerated, setIncludeGenerated] = useState(false);
+  const [given, set] = useAddress(route.useSearch(), ws, ["in"]);
+  const { in: prefix = "", generated: includeGenerated = false } = given;
+  const includeTests = !given.notests;
+  const groupBy = among(GROUPS, given.by, "folder");
+  const testsBy = among(TEST_GROUPS, given.testsby, "framework");
+  const commits = WINDOWS.find((n) => n === given.commits) ?? 500;
+  const side = useFilesSide(ws, { within: prefix, onPath: (p) => void set({ in: p.path }) });
   const stats = useQuery({
-    queryKey: ["stats", ws, groupBy, includeTests, includeGenerated],
+    queryKey: ["stats", ws, prefix, groupBy, includeTests, includeGenerated],
     enabled: Boolean(ws),
     placeholderData: keepPreviousData,
     queryFn: async () =>
@@ -126,7 +157,7 @@ export function StatsScreen() {
           await api.GET("/api/v1/ws/{ws}/stats", {
             params: {
               path: { ws },
-              query: { group_by: groupBy, include_tests: includeTests, include_generated: includeGenerated },
+              query: { prefix, group_by: groupBy, include_tests: includeTests, include_generated: includeGenerated },
             },
           })
         ).data,
@@ -135,17 +166,30 @@ export function StatsScreen() {
   const s = stats.data;
   const symbols = s ? Object.values(s.symbol_kinds).reduce((a, b) => a + b, 0) : 0;
   return (
-    <Panes title="Project stats" meta={s ? `${fmt.format(s.app.files + s.tests.files)} files counted` : undefined}>
+    <Panes
+      side={side}
+      title="Project stats"
+      meta={s ? `${fmt.format(s.app.files + s.tests.files)} files counted` : undefined}
+    >
       <div className="cx-stats-options">
         <label className="cx-check">
-          <input type="checkbox" checked={includeTests} onChange={(e) => setIncludeTests(e.target.checked)} />
+          <input
+            type="checkbox"
+            checked={includeTests}
+            onChange={(e) => void set({ notests: e.target.checked ? undefined : true })}
+          />
           Include tests
         </label>
         <label className="cx-check">
-          <input type="checkbox" checked={includeGenerated} onChange={(e) => setIncludeGenerated(e.target.checked)} />
+          <input
+            type="checkbox"
+            checked={includeGenerated}
+            onChange={(e) => void set({ generated: e.target.checked || undefined })}
+          />
           Include generated code
         </label>
         <span className="cx-faint">Lines are counted by reading the code.</span>
+        <FolderChip value={prefix} onClear={() => void set({ in: undefined })} />
       </div>
       {stats.isError && <p className="cx-empty">Could not load the stats. {stats.error.message}</p>}
       {s && (
@@ -163,26 +207,62 @@ export function StatsScreen() {
               />
             )}
           </div>
-          {/* Two columns on a wide window (the mockup's dashboard): code and tests on the left, health and
-              change on the right; one column when narrow. */}
+          <nav className="cx-stats-jump" aria-label="On this page">
+            {BLOCKS.filter(([id]) => id !== "cx-lang-title" || s.languages.length > 0).map(([id, name]) => (
+              <button key={id} type="button" className="cx-link" onClick={() => jump(id)}>
+                {name}
+              </button>
+            ))}
+          </nav>
+          {/* Side by side where the pane is wide enough; the blocks with wide tables get the full width. */}
           <div className="cx-stats-dash">
-            <div className="cx-stats-col">
+            <div>
               {s.languages.length > 0 && <LanguageShare langs={s.languages} />}
-              <TestStats ws={ws} />
-              <StatsTrend ws={ws} />
+              <section className="cx-stats-block" aria-labelledby="cx-kinds-title">
+                <h2 id="cx-kinds-title" className="cx-block-title">
+                  Symbols by kind
+                </h2>
+                <dl className="cx-kinds">
+                  {Object.entries(s.symbol_kinds)
+                    .sort((a, b) => b[1] - a[1])
+                    .map(([kind, n]) => (
+                      <div key={kind}>
+                        <dt>{kind}</dt>
+                        <dd className="cx-num">{fmt.format(n)}</dd>
+                      </div>
+                    ))}
+                </dl>
+              </section>
+              <StatsTrend ws={ws} prefix={prefix} />
             </div>
-            <div className="cx-stats-col">
-              <HealthStats ws={ws} />
-              <HotspotStats ws={ws} />
-            </div>
+            <HealthStats ws={ws} prefix={prefix} />
           </div>
+          <TestStats
+            ws={ws}
+            prefix={prefix}
+            groupBy={testsBy}
+            onGroupBy={(by) => void set({ testsby: by === "framework" ? undefined : by })}
+          />
+          <HotspotStats
+            ws={ws}
+            prefix={prefix}
+            commits={commits}
+            onCommits={(n) => void set({ commits: n === 500 ? undefined : n })}
+          />
           <section className="cx-stats-block" aria-labelledby="cx-groups-title">
             <h2 id="cx-groups-title" className="cx-block-title">
               Breakdown
             </h2>
             <label className="cx-field-label">
               Group by{" "}
-              <select className="cx-input" value={groupBy} onChange={(e) => setGroupBy(e.target.value as GroupBy)}>
+              <select
+                className="cx-input"
+                value={groupBy}
+                onChange={(e) => {
+                  const by = among(GROUPS, e.target.value, "folder");
+                  void set({ by: by === "folder" ? undefined : by });
+                }}
+              >
                 <option value="language">Language</option>
                 <option value="subproject">Sub-project</option>
                 <option value="folder">Folder</option>
@@ -218,21 +298,6 @@ export function StatsScreen() {
             {s.truncated && <p className="cx-empty">Only the largest groups are listed.</p>}
           </section>
           <div className="cx-stats-columns">
-            <section className="cx-stats-block" aria-labelledby="cx-kinds-title">
-              <h2 id="cx-kinds-title" className="cx-block-title">
-                Symbols by kind
-              </h2>
-              <dl className="cx-kinds">
-                {Object.entries(s.symbol_kinds)
-                  .sort((a, b) => b[1] - a[1])
-                  .map(([kind, n]) => (
-                    <div key={kind}>
-                      <dt>{kind}</dt>
-                      <dd className="cx-num">{fmt.format(n)}</dd>
-                    </div>
-                  ))}
-              </dl>
-            </section>
             <section className="cx-stats-block" aria-labelledby="cx-largest-title">
               <h2 id="cx-largest-title" className="cx-block-title">
                 Largest functions
@@ -249,7 +314,11 @@ export function StatsScreen() {
                   </li>
                 ))}
               </ul>
-              <h2 className="cx-block-title">Largest files</h2>
+            </section>
+            <section className="cx-stats-block" aria-labelledby="cx-files-title">
+              <h2 id="cx-files-title" className="cx-block-title">
+                Largest files
+              </h2>
               <ul className="cx-rel-list">
                 {s.largest_files.map((f) => (
                   <li key={f.path} className="cx-largest">

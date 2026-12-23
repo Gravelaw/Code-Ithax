@@ -74,11 +74,6 @@ const setPlace = (screen: string, place: Place | undefined) =>
   set({ places: { ...state.places, [screen]: place }, symbol: undefined });
 /** The route the screen was drawn for. Not the location: that is the next screen's while this one closes. */
 const useScreen = (): string => String(useMatch({ strict: false }).fullPath);
-/** Unpicks this screen's folder or file row, for a screen whose filter was cleared or typed over. */
-export function useClearPlace() {
-  const screen = useScreen();
-  return () => setPlace(screen, undefined);
-}
 
 /** The rows to open so a folder, file or symbol shows: its folders, and the file of a symbol. */
 export function rowsToOpen(t: Target): string[] {
@@ -216,6 +211,8 @@ export function useFilesSide(
     onSymbol?: (id: string) => void;
     filters?: Filters;
     selected?: string;
+    /** The folder or file the screen's own filter names ("" for none): its row is the picked one. */
+    within?: string;
     keepPlace?: boolean;
   } = {},
 ): { label: string; content: ReactNode; tools: ReactNode } | undefined {
@@ -247,11 +244,17 @@ export function useFilesSide(
         onSelectSymbol={(id) =>
           opts.onSymbol ? opts.onSymbol(id) : navigate({ to: "/explorer", search: { symbol: id } })
         }
-        selectedPath={s.places[screen]}
+        selectedPath={
+          opts.within === undefined
+            ? s.places[screen]
+            : opts.within
+              ? { path: opts.within, folder: !files.data.some((f) => f.path === opts.within) }
+              : undefined
+        }
         onSelectPath={
           onPath || keepPlace
             ? (path, folder) => {
-                setPlace(screen, { path, folder });
+                if (opts.within === undefined) setPlace(screen, { path, folder });
                 onPath?.({ path, folder });
               }
             : undefined

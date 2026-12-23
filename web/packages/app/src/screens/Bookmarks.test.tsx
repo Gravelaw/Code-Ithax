@@ -6,6 +6,7 @@ import { cleanup, render, screen, waitFor, within } from "@testing-library/react
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "../App.tsx";
+import { inFolder } from "./inFolder.ts";
 
 const mark = (id: string, over: Partial<Bookmark> = {}): Bookmark => ({
   id,
@@ -109,7 +110,7 @@ describe("bookmarks", () => {
   it("lists what the address says (NAV-04)", async () => {
     const { seen } = app([mark("b1", { category: "Docs" })], "/bookmarks?category=Docs&review=true&in=lib");
     expect(await screen.findByText(/^No bookmarks match/)).toBeTruthy();
-    expect((screen.getByRole("textbox", { name: "Folder or file" }) as HTMLInputElement).value).toBe("lib");
+    expect(screen.getByText("In lib")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Needs review only" }).getAttribute("aria-pressed")).toBe("true");
     const asked = seen.filter((s) => s.url.pathname.endsWith("/bookmarks")).map((s) => s.url.search);
     expect(asked).toContain("?category=Docs&state=needs_review&prefix=lib");
@@ -141,7 +142,7 @@ describe("bookmarks", () => {
     await waitFor(() => expect(within(list).getAllByRole("listitem")).toHaveLength(1));
     expect(seen.at(-1)?.url.searchParams.get("state")).toBe("needs_review");
     await user.click(screen.getByRole("button", { name: "Needs review only" }));
-    await user.type(screen.getByRole("textbox", { name: "Folder or file" }), "lib{Enter}");
+    inFolder(history, "lib");
     await waitFor(() => expect(within(list).getAllByRole("listitem")).toHaveLength(2));
     expect(
       seen
@@ -149,8 +150,7 @@ describe("bookmarks", () => {
         .at(-1)
         ?.url.searchParams.get("prefix"),
     ).toBe("lib");
-    await user.clear(screen.getByRole("textbox", { name: "Folder or file" }));
-    await user.click(screen.getByRole("button", { name: "Filter" }));
+    await user.click(screen.getByRole("button", { name: "All folders" }));
     await waitFor(() => expect(within(list).getAllByRole("listitem")).toHaveLength(3));
     // Select one: the inspector edits its category and comment.
     await user.click(within(list).getByRole("button", { name: /Shape\.area/ }));

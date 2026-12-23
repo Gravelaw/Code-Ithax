@@ -1,14 +1,14 @@
 import type { components } from "@codeithax/api-client";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { useState } from "react";
-import { Input, Label, SearchField } from "react-aria-components";
 import { must, useApi } from "../api.tsx";
 import { useWorkspace } from "../workspace.ts";
-import { useFolderHint } from "./folderHint.ts";
 import { TrustNotice, trustCommandFor } from "./TrustNotice.tsx";
 
 type Counts = components["schemas"]["TestCountsOut"];
-type GroupBy = "framework" | "language" | "folder";
+/** What the tests can be grouped by, the usual one first. */
+export const TEST_GROUPS = ["framework", "language", "folder"] as const;
+type GroupBy = (typeof TEST_GROUPS)[number];
+type Props = { ws: string; prefix?: string; groupBy?: GroupBy; onGroupBy?: (by: GroupBy) => void };
 
 const LANGUAGES: Record<string, string> = {
   python: "Python",
@@ -47,18 +47,14 @@ const RESULTS: [keyof Counts, string][] = [
  * by last result, also per framework, language or folder, the
  * share of functions a test is linked to, and the share of measured lines some test reaches
  * (`GET /tests/summary`). */
-export function TestStats({ ws }: { ws: string }) {
-  // Keyed on the workspace, so another workspace starts with no folder and none of the last one's numbers.
-  return <WorkspaceTestStats key={ws} ws={ws} />;
+export function TestStats(props: Props) {
+  // Keyed on the workspace, so another workspace starts with none of the last one's numbers.
+  return <WorkspaceTestStats key={props.ws} {...props} />;
 }
 
-function WorkspaceTestStats({ ws }: { ws: string }) {
-  const hint = useFolderHint(ws, " (Enter to apply)");
+function WorkspaceTestStats({ ws, prefix = "", groupBy = "framework", onGroupBy }: Props) {
   const api = useApi();
   const workspace = useWorkspace().data?.find((w) => w.id === ws);
-  const [draft, setDraft] = useState("");
-  const [prefix, setPrefix] = useState("");
-  const [groupBy, setGroupBy] = useState<GroupBy>("framework");
   const summary = useQuery({
     queryKey: ["test-summary", ws, prefix, groupBy],
     placeholderData: keepPreviousData,
@@ -85,16 +81,6 @@ function WorkspaceTestStats({ ws }: { ws: string }) {
       <h2 id="cx-tests-title" className="cx-block-title">
         Tests
       </h2>
-      <SearchField
-        className="cx-field"
-        value={draft}
-        onChange={setDraft}
-        onSubmit={() => setPrefix(draft.trim())}
-        onClear={() => setPrefix("")}
-      >
-        <Label className="cx-field-label">Folder or file</Label>
-        <Input className="cx-input" placeholder={hint} />
-      </SearchField>
       {summary.isError && <p className="cx-empty">Could not load the test stats. {summary.error.message}</p>}
       {s && (
         <>
@@ -170,7 +156,7 @@ function WorkspaceTestStats({ ws }: { ws: string }) {
             <>
               <label className="cx-field-label">
                 Group tests by{" "}
-                <select className="cx-input" value={groupBy} onChange={(e) => setGroupBy(e.target.value as GroupBy)}>
+                <select className="cx-input" value={groupBy} onChange={(e) => onGroupBy?.(e.target.value as GroupBy)}>
                   <option value="framework">Framework</option>
                   <option value="language">Language</option>
                   <option value="folder">Folder</option>

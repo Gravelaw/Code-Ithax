@@ -1,5 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
+import { useState } from "react";
+import { ToggleButton } from "react-aria-components";
 import { must, useApi } from "../../api.tsx";
+import { DependencyTable } from "../overview/DependencyTable.tsx";
 import { folderFilesKey } from "../overview/key.ts";
 import { fitLabel } from "../overview/label.ts";
 import { BOX, layout } from "../overview/layout.ts";
@@ -21,6 +24,7 @@ export const folderOf = (path: string) => (path.includes("/") ? path.slice(0, pa
 export function ProjectLevel({ ws, path, onOpen }: { ws: string; path: string; onOpen: (file: string) => void }) {
   const api = useApi();
   const prefix = folderOf(path);
+  const [asTable, setAsTable] = useState(false);
   // The same query, under the same key, as the Overview's view of one folder's own files.
   const graph = useQuery({
     queryKey: folderFilesKey(ws, prefix),
@@ -46,9 +50,16 @@ export function ProjectLevel({ ws, path, onOpen }: { ws: string; path: string; o
         Files in {prefix || "the project root"} · numbers are uses between two files. Click {name(path)} or press + to
         go back in.
       </p>
+      <ToggleButton isSelected={asTable} onChange={setAsTable} className="cx-button cx-level-table">
+        {asTable ? "Show as graph" : "Show as table"}
+      </ToggleButton>
       {graph.isError && <p className="cx-empty">Could not load the files around this one. {graph.error.message}</p>}
-      {drawn && (
-        <ScrollCanvas label={`Files in ${prefix || "the project root"}`} hasTable={false}>
+      {drawn && asTable && drawn.links.length === 0 && <p className="cx-empty">No dependencies between these files.</p>}
+      {drawn && asTable && drawn.links.length > 0 && (
+        <DependencyTable links={drawn.links} name={name} onOpen={onOpen} />
+      )}
+      {drawn && !asTable && (
+        <ScrollCanvas label={`Files in ${prefix || "the project root"}`}>
           <svg width={drawn.width + PAD * 2} height={drawn.height + PAD * 2}>
             <title>{`${drawn.placed.length} files and ${drawn.links.length} dependencies`}</title>
             <defs>
@@ -74,19 +85,27 @@ export function ProjectLevel({ ws, path, onOpen }: { ws: string; path: string; o
                 const bend = l.back ? BOX.h * 2 : 0;
                 const hot = l.src === path || l.dst === path;
                 return (
-                  <g key={`${l.src}>${l.dst}`}>
-                    <path
-                      d={`M${x1} ${y1} C${x1 + 60} ${y1 + bend}, ${x2 - 60} ${y2 + bend}, ${x2} ${y2}`}
-                      className={`cx-mod-edge${hot ? " cx-mod-edge-sel" : ""}`}
-                      strokeWidth={edgeWidth(l.count)}
-                      markerEnd="url(#cx-level-arrow)"
-                    >
-                      <title>{`${name(l.src)} uses ${name(l.dst)}: ${l.count} (${l.kinds.join(", ")})`}</title>
-                    </path>
-                    <text x={(x1 + x2) / 2} y={(y1 + y2) / 2 + bend * 0.75 - 4} className="cx-level-count">
-                      {l.count}
-                    </text>
-                  </g>
+                  <path
+                    key={`${l.src}>${l.dst}`}
+                    d={`M${x1} ${y1} C${x1 + 60} ${y1 + bend}, ${x2 - 60} ${y2 + bend}, ${x2} ${y2}`}
+                    className={`cx-mod-edge${hot ? " cx-mod-edge-sel" : ""}`}
+                    strokeWidth={edgeWidth(l.count)}
+                    markerEnd="url(#cx-level-arrow)"
+                  >
+                    <title>{`${name(l.src)} uses ${name(l.dst)}: ${l.count} (${l.kinds.join(", ")})`}</title>
+                  </path>
+                );
+              })}
+              {/* After every line, so that no line runs over a number. */}
+              {drawn.links.map((l) => {
+                const a = at.get(l.src);
+                const b = at.get(l.dst);
+                if (!a || !b) return null;
+                const y = (a.y + b.y + BOX.h) / 2 + (l.back ? BOX.h * 1.5 : 0) - 4;
+                return (
+                  <text key={`${l.src}>${l.dst}`} x={(a.x + BOX.w + b.x) / 2} y={y} className="cx-level-count">
+                    {l.count}
+                  </text>
                 );
               })}
               {drawn.placed.map((n) => (

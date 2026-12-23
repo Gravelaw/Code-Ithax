@@ -1,12 +1,10 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { useState } from "react";
-import { Button, Input, Label, SearchField } from "react-aria-components";
+import { Button } from "react-aria-components";
 import { must, useApi } from "../api.tsx";
 import { useLiveJob } from "../live.ts";
 import { parentLabel } from "./explorer/focus/layout.ts";
 import { localDate } from "./explorer/History.tsx";
-import { useFolderHint } from "./folderHint.ts";
 import { JobRetry } from "./JobRetry.tsx";
 import { useJobRun } from "./jobs.ts";
 
@@ -15,23 +13,21 @@ export const HOTSPOT_LIMIT = 20;
 /** The windows a person can pick, in walked commits. */
 export const WINDOWS = [100, 500, 2000] as const;
 
+type Props = { ws: string; prefix?: string; commits?: number; onCommits?: (n: number) => void };
+
 const fmt = new Intl.NumberFormat("en");
 
 /** Hotspots (HIST-05, ADR-55; Screens.md "Project stats"): symbols that change often and are large,
  * scored by their changes over the newest walked commits times their lines now (`GET /history/hotspots`).
  * Before the git history has been read, the block offers to read it (`POST /history/walk`). */
-export function HotspotStats({ ws }: { ws: string }) {
-  // Keyed on the workspace, so another workspace starts with no folder and none of the last one's rows.
-  return <WorkspaceHotspots key={ws} ws={ws} />;
+export function HotspotStats(props: Props) {
+  // Keyed on the workspace, so another workspace starts with none of the last one's rows.
+  return <WorkspaceHotspots key={props.ws} {...props} />;
 }
 
-function WorkspaceHotspots({ ws }: { ws: string }) {
-  const hint = useFolderHint(ws, " (Enter to apply)");
+function WorkspaceHotspots({ ws, prefix = "", commits = 500, onCommits }: Props) {
   const api = useApi();
   const navigate = useNavigate();
-  const [draft, setDraft] = useState("");
-  const [prefix, setPrefix] = useState("");
-  const [commits, setCommits] = useState<number>(500);
   const hot = useQuery({
     queryKey: ["hotspots", ws, prefix, commits],
     placeholderData: keepPreviousData,
@@ -59,26 +55,14 @@ function WorkspaceHotspots({ ws }: { ws: string }) {
       <h2 id="cx-hotspots-title" className="cx-block-title">
         Hotspots
       </h2>
-      <div className="cx-note-fields">
-        <SearchField
-          className="cx-field"
-          value={draft}
-          onChange={setDraft}
-          onSubmit={() => setPrefix(draft.trim())}
-          onClear={() => setPrefix("")}
-        >
-          <Label className="cx-field-label">Folder or file</Label>
-          <Input className="cx-input" placeholder={hint} />
-        </SearchField>
-        <label className="cx-field-label">
-          Over the latest{" "}
-          <select className="cx-input" value={commits} onChange={(e) => setCommits(Number(e.target.value))}>
-            {WINDOWS.map((n) => (
-              <option key={n} value={n}>{`${fmt.format(n)} commits`}</option>
-            ))}
-          </select>
-        </label>
-      </div>
+      <label className="cx-field-label">
+        Over the latest{" "}
+        <select className="cx-input" value={commits} onChange={(e) => onCommits?.(Number(e.target.value))}>
+          {WINDOWS.map((n) => (
+            <option key={n} value={n}>{`${fmt.format(n)} commits`}</option>
+          ))}
+        </select>
+      </label>
       {hot.isError && <p className="cx-empty">Could not load the hotspots. {hot.error.message}</p>}
       {h && h.walked === 0 && (
         <>
@@ -104,13 +88,12 @@ function WorkspaceHotspots({ ws }: { ws: string }) {
               <caption className="cx-faint">{`Hotspots ${where}`}</caption>
               <thead>
                 <tr>
-                  <th>Symbol</th>
-                  <th>File</th>
-                  <th>Changes</th>
-                  <th>Lines</th>
-                  <th>Churn</th>
+                  <th>Symbol and file</th>
+                  <th className="cx-num">Changes</th>
+                  <th className="cx-num">Lines</th>
+                  <th className="cx-num">Churn</th>
                   <th>Last changed</th>
-                  <th>Score</th>
+                  <th className="cx-num">Score</th>
                 </tr>
               </thead>
               <tbody>
@@ -125,13 +108,13 @@ function WorkspaceHotspots({ ws }: { ws: string }) {
                       >
                         {parentLabel(s.symbol_id)}
                       </button>
+                      <span className="cx-hot-path cx-faint">{`${s.path}:${s.start_line}`}</span>
                     </td>
-                    <td className="cx-mono">{`${s.path}:${s.start_line}`}</td>
-                    <td>{fmt.format(s.changes)}</td>
-                    <td>{fmt.format(s.lines)}</td>
-                    <td>{fmt.format(s.churn)}</td>
+                    <td className="cx-num">{fmt.format(s.changes)}</td>
+                    <td className="cx-num">{fmt.format(s.lines)}</td>
+                    <td className="cx-num">{fmt.format(s.churn)}</td>
                     <td>{s.last_changed ? localDate(s.last_changed) : "no date"}</td>
-                    <td>{fmt.format(s.score)}</td>
+                    <td className="cx-num">{fmt.format(s.score)}</td>
                   </tr>
                 ))}
               </tbody>

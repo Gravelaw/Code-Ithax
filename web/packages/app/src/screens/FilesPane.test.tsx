@@ -328,7 +328,7 @@ describe("the Files pane on other screens", () => {
         true,
       ),
     );
-    expect(screen.getByRole("textbox", { name: "Folder or file" })).toHaveProperty("value", "app");
+    expect(screen.getByText("In app")).toBeTruthy();
   });
 
   it("picks on a screen only what that screen has picked, and lets a revealed method's class fold", async () => {
@@ -402,7 +402,7 @@ describe("the Files pane on other screens", () => {
     await user.click(within(tree).getByText("api/"));
     await waitFor(() => expect(within(list).queryByText("Shape.area")).toBeNull());
     expect(within(list).getByText("get")).toBeTruthy();
-    expect(screen.getByRole("textbox", { name: "Folder or file" })).toHaveProperty("value", "app/api");
+    expect(screen.getByText("In app/api")).toBeTruthy();
   });
 
   it("on Notes, Files opens to the note's symbol, and a folder picked there lists the notes in it", async () => {
@@ -443,24 +443,22 @@ describe("the Files pane on other screens", () => {
       await screen.findByRole("heading", { name: title, level: 1 });
       return files();
     };
-    // Tests has no use for a folder row: the Overview's is not picked there, nor is one clicked there.
+    // Tests narrows its list to a folder of its own: the Overview's is not picked there.
     let tree = await go("/tests", "Tests");
     expect(selectedRow(tree)).toBeNull();
     await user.click(within(tree).getByText("core/"));
-    expect(selectedRow(tree)).toBeNull();
+    expect(selectedRow(tree)).toMatch(/core\/$/);
     // The Explorer shows no summary of the Overview's pick; its own comes back with it.
     tree = await go("/explorer", "Explorer");
     expect(screen.queryByRole("region", { name: /^Folder / })).toBeNull();
     await user.click(within(tree).getByText("core/"));
     expect(await screen.findByRole("region", { name: "Folder app/core" })).toBeTruthy();
-    // Flows' folder filter goes with the screen, and so does its row; a folder typed over it unpicks it.
+    // Flows' folder filter goes with the screen, and so does its row; All folders unpicks it.
     tree = await go("/flows", "Flows");
     expect(selectedRow(tree)).toBeNull();
     await user.click(within(tree).getByText("core/"));
     expect(selectedRow(tree)).toMatch(/core\/$/);
-    const field = screen.getByRole("textbox", { name: "Folder or file" });
-    await user.clear(field);
-    await user.type(field, "app/api{Enter}");
+    await user.click(screen.getByRole("button", { name: "All folders" }));
     expect(selectedRow(tree)).toBeNull();
     await user.click(within(tree).getByText("core/"));
     await go("/explorer", "Explorer");

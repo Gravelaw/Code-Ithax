@@ -20,27 +20,12 @@
   outline: var(--focus-ring-width) solid var(--focus-ring);
   outline-offset: var(--focus-ring-offset);
 }
-.cx-overview-path {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
-  margin-bottom: var(--space-3);
-}
-.cx-overview-path .cx-input {
-  width: 16rem;
-  max-width: 100%;
-}
-/* The field and Show on one line: a button's own top margin set it lower than the field. */
-.cx-overview-path .cx-button {
-  margin: 0;
-}
 .cx-overview-controls {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-3);
-  margin-bottom: var(--space-4);
+  margin-bottom: var(--space-3);
 }
 .cx-overview-controls .cx-segmented,
 .cx-overview-controls .cx-button {
@@ -308,10 +293,9 @@
   padding: 0;
   border: 0;
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-2);
-  margin-bottom: var(--space-2);
+  gap: var(--space-1);
+  margin: 0 0 0 auto;
 }
 .cx-zoom .cx-button {
   margin: 0;
