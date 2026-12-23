@@ -704,6 +704,14 @@ class Services:
             "lang": langs,
         }
 
+    def find_files(self, wid: str, query: str, limit: int = 20) -> dict[str, Any]:
+        """Indexed files whose path has every word of ``query`` in it, best first (NAV-01): a file name
+        before a folder's, code before tests, fixtures and generated files."""
+        if not query.strip():
+            raise CodeIthaxError("bad_request", "query is empty")
+        rows = self.workspaces.get(wid).store.find_files(query, max(1, min(limit, 200)))
+        return {"items": [{"path": path, "lang": lang, "symbol_id": sid} for path, lang, sid in rows]}
+
     def get_symbol(self, wid: str, symbol_id: str, include_disputed: bool = False) -> dict[str, Any]:
         """A symbol, its children, and its relations both ways: ``callers`` are the edges into it, of every
         kind but ``contains`` (calls, references, reads and writes, tests and covers, inherits, overrides,

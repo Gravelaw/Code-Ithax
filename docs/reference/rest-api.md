@@ -48,6 +48,7 @@ schema is `web/packages/api-client/openapi.json` in the repository.
 | GET | `/api/v1/ws/{ws}/errors/{error_id}/suspects` | The symbols likeliest to have caused an error, highest score first, each with the signals behind its score: pass and fail coverage, distance from the raising frame, recent change, data written and read at the raising line, no tests (TRACE-05, ADR-52). Computed when asked. |
 | GET | `/api/v1/ws/{ws}/explore` | A question in plain words to a reading path through the code, in about ``budget`` tokens (300 to 20,000): the symbols that answer it, callers first, the best with their code (NAV-05). ``expand`` (repeated) names symbols to read whole; ``known`` those already seen, whose code is not sent. |
 | GET | `/api/v1/ws/{ws}/files` | File Status |
+| GET | `/api/v1/ws/{ws}/files/search` | Files whose path has every word of ``q`` in it, best first, each with the id that opens it. |
 | GET | `/api/v1/ws/{ws}/flows` | Entry points of execution flows (ADPT-02, ADR-51): mains, CLI commands, HTTP routes and tests. |
 | GET | `/api/v1/ws/{ws}/flows/trace` | The flow from an entry point (``entry``), or the flows through a symbol (``id``), each step marked covered when a test ran it and each call observed when a test run saw it. |
 | GET | `/api/v1/ws/{ws}/graph/export` | The focus graph (``id``) or the module graph (``prefix``) as JSON, GraphML, DOT or Mermaid text (WS-03, ADR-67), with the file name and media type to save it under. |

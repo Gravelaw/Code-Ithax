@@ -9,3 +9,16 @@
 .cx-syn-com {
   font-style: italic;
 }
+/* A name in code that goes to its definition. */
+.cx-ident {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.cx-ident:hover {
+  text-decoration: underline;
+  text-decoration-color: var(--accent);
+}

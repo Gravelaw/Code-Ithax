@@ -235,6 +235,15 @@ describe("shell", () => {
         lang: [],
       },
     ],
+    "/api/v1/ws/w1/files/search": [
+      200,
+      {
+        items: [
+          { path: "compute/run.py", lang: "py", symbol_id: "py:compute/run.py" },
+          { path: "billing/compute.py", lang: "py", symbol_id: "py:billing/compute.py" },
+        ],
+      },
+    ],
     "/api/v1/ws/w1/symbol": [
       200,
       {
@@ -265,12 +274,35 @@ describe("shell", () => {
     await within(dialog).findByText("compute_total");
     expect(groups(dialog)).toEqual([
       ["Symbols", ["compute_total"]],
-      ["Files", ["billing/compute.py"]],
+      // By path, as the server ranks them; the module both searches find is there once.
+      ["Files", ["compute/run.py", "billing/compute.py"]],
     ]);
     expect(within(dialog).getByText("billing/invoice.py · function")).toBeTruthy();
     await user.keyboard("{ArrowDown}{Enter}");
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(await screen.findByRole("heading", { name: "compute_total" })).toBeTruthy();
+  });
+
+  it("opens a file found by its path, and keeps a module that only its name finds", async () => {
+    const user = userEvent.setup();
+    renderApp({
+      ...SEARCH,
+      "/api/v1/ws/w1/files/search": [200, { items: [{ path: "a/run.py", lang: "py", symbol_id: "py:a/run.py" }] }],
+    });
+    await screen.findByRole("heading", { name: "Explorer" });
+    await user.keyboard("{Control>}k{/Control}");
+    const dialog = await screen.findByRole("dialog", { name: "Command palette" });
+    await user.keyboard("a/run.py");
+    await within(dialog).findByText("a/run.py");
+    expect(groups(dialog).at(-1)).toEqual(["Files", ["a/run.py", "billing/compute.py"]]);
+    expect(
+      asked
+        .filter((u) => u.pathname.endsWith("/files/search"))
+        .at(-1)
+        ?.searchParams.get("q"),
+    ).toBe("a/run.py");
+    await user.click(within(dialog).getByText("a/run.py"));
+    await waitFor(() => expect(asked.some((u) => u.searchParams.get("id") === "py:a/run.py")).toBe(true));
   });
 
   it("drops a result once the query no longer asks for it, and says when searching fails", async () => {
@@ -295,7 +327,35 @@ describe("shell", () => {
     await user.keyboard("{Control>}k{/Control}");
     const dialog = await screen.findByRole("dialog", { name: "Command palette" });
     await user.keyboard("zzz");
-    expect(await within(dialog).findByText("Could not search the symbols. Commands still work.")).toBeTruthy();
+    expect(await within(dialog).findByText("Could not search the project. Commands still work.")).toBeTruthy();
+  });
+
+  const FAILED: [number, unknown] = [500, { title: "boom", status: 500 }];
+
+  it("says when only the file search failed", async () => {
+    const user = userEvent.setup();
+    renderApp({
+      ...SERVER,
+      "/api/v1/ws/w1/symbols": [200, { items: [], total: 0 }],
+      "/api/v1/ws/w1/files/search": FAILED,
+    });
+    await screen.findByRole("heading", { name: "Explorer" });
+    await user.keyboard("{Control>}k{/Control}");
+    const dialog = await screen.findByRole("dialog", { name: "Command palette" });
+    await user.keyboard("zzz");
+    expect(await within(dialog).findByText("Could not search the project. Commands still work.")).toBeTruthy();
+  });
+
+  it("says that files are missing beside the symbols it found when the file search failed", async () => {
+    const user = userEvent.setup();
+    renderApp({ ...SEARCH, "/api/v1/ws/w1/files/search": FAILED });
+    await screen.findByRole("heading", { name: "Explorer" });
+    await user.keyboard("{Control>}k{/Control}");
+    const dialog = await screen.findByRole("dialog", { name: "Command palette" });
+    await user.keyboard("compute");
+    expect((await within(dialog).findByRole("status")).textContent).toBe(
+      "Could not search the project’s files, so they are missing here.",
+    );
   });
 
   it("finds only commands with no workspace open", async () => {

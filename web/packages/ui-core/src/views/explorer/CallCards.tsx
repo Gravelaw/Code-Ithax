@@ -36,14 +36,11 @@ export function cardsOf(edges: Edge[], kinds: string[], filters: Filters, once =
 }
 
 /** A linked test (GET /tests/for, as the inspector's Tests tab lists them) as a card: a `covers` card when
- * a coverage run links it, else a `tests` card; found by coverage, else by name or the parse tree. A test
+ * a coverage run links it, else a `tests` card; found by coverage, else by
+ * following what the test calls, else by name. A test
  * with no symbol of its own (a C++ CTest case) has no symbol to focus. */
 export function testCard(t: LinkedTest): Edge {
-  const how = t.link_types.includes("coverage")
-    ? "coverage"
-    : t.link_types.includes("static")
-      ? "treesitter"
-      : "naming";
+  const how = t.link_types.includes("coverage") ? "coverage" : t.link_types.includes("static") ? "static" : "naming";
   return {
     other_id: t.symbol_id ?? "",
     other_name: testName(t).name,

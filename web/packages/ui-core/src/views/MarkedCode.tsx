@@ -2,6 +2,7 @@ import { useQueries, useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { must, useApi } from "../api.tsx";
 import type { SymbolDetail } from "../model.ts";
+import { SourceLine } from "./explorer/SourceNames.tsx";
 import { SyntaxText } from "./Syntax.tsx";
 import { highlight, langOf } from "./syntax.ts";
 import "./reading.css";
@@ -103,6 +104,7 @@ export function MarkedLines({
   aside,
   path,
   scroll,
+  onName,
 }: {
   label: string;
   start: number;
@@ -113,6 +115,8 @@ export function MarkedLines({
   path?: string;
   /** Long lines scroll sideways instead of wrapping (no notes in the margin). */
   scroll?: boolean;
+  /** Makes the names in the code clickable: called with the line and the 1-based column. */
+  onName?: (line: number, column: number) => void;
 }) {
   const toks = highlight(lines, langOf(path));
   return (
@@ -141,7 +145,13 @@ export function MarkedLines({
               {line}
             </span>
             <code className="cx-reading-text" style={scroll ? undefined : hang(text)}>
-              {text ? <SyntaxText toks={toks[i]} /> : " "}
+              {!text ? (
+                " "
+              ) : onName ? (
+                <SourceLine toks={toks[i]} onName={(column) => onName(line, column)} />
+              ) : (
+                <SyntaxText toks={toks[i]} />
+              )}
             </code>
             {aside?.(line)}
           </li>

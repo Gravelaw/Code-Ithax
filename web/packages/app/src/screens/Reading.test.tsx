@@ -1,6 +1,6 @@
 import { createApiClient } from "@codeithax/api-client";
 import { lineMarks } from "@codeithax/ui-core/views/MarkedCode.tsx";
-import { noteLine } from "@codeithax/ui-core/views/Reading.tsx";
+import { neighbours, noteLine, readable } from "@codeithax/ui-core/views/Reading.tsx";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory } from "@tanstack/react-router";
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
@@ -9,6 +9,14 @@ import { afterEach, describe, expect, it } from "vitest";
 import { App } from "../App.tsx";
 
 const ID = "py:billing/invoice.py:compute_total";
+const call = (name: string, confidence: string) => ({
+  other_id: `py:billing/tax.py:${name}`,
+  other_name: name,
+  other_path: "billing/tax.py",
+  kind: "calls",
+  confidence,
+  resolver: "treesitter",
+});
 const SYMBOL = {
   id: ID,
   kind: "function",
@@ -29,9 +37,35 @@ const SYMBOL = {
     { other_id: "py:api.py:checkout", other_name: "checkout", kind: "calls" },
     { other_id: "py:api.py", other_name: "api", kind: "imports" },
   ],
-  callees: [],
+  // Called twice, itself once: one link, to the other function.
+  callees: [
+    call("tax_for", "high"),
+    call("tax_for", "low"), // a second call, less sure: the surest one counts
+    call("round_to", "low"),
+    { other_id: ID, other_name: "compute_total", other_path: "billing/invoice.py", kind: "calls" },
+    { other_id: "py:billing/tax.py:RATE", other_name: "RATE", other_path: "billing/tax.py", kind: "reads" },
+  ],
   disputed: { calls_in: 3, calls_out: 0 },
 };
+const item = (kind: string, name: string, start_line: number, end_line: number, children: unknown[] = []) => ({
+  ...SYMBOL,
+  id: name === "compute_total" ? ID : `py:billing/invoice.py:${name}`,
+  kind,
+  name,
+  qualname: name,
+  start_line,
+  end_line,
+  children,
+});
+const OUTLINE = [
+  item("module", "invoice", 1, 40, [
+    item("constant", "LIMIT", 1, 1),
+    item("class", "Line", 3, 8, [item("method", "Line.net", 5, 8)]),
+    item("function", "compute_total", 10, 14, [item("function", "inner", 13, 13)]),
+    item("constant", "LAST", 16, 16),
+    item("function", "refund", 20, 24),
+  ]),
+];
 const test = (id: string, last_status: string) => ({
   id,
   symbol_id: null,
@@ -65,6 +99,17 @@ const note = (id: string, body: string, anchor: string, block_lines: number[] | 
   block_lines,
 });
 
+const LINE = "py:billing/invoice.py:Line";
+const symbolOf = (id: string, is_test: boolean) => {
+  if (id === ID) return { ...SYMBOL, is_test };
+  const name = id.split(":").at(-1) ?? "";
+  const [start_line, end_line] = name === "refund" ? [20, 24] : name === "Line.net" ? [5, 8] : [3, 8];
+  return { ...SYMBOL, id, name, qualname: name, start_line, end_line, children: [], callees: [] };
+};
+
+/** Set by a test that holds the next /definition answers back until it says so. */
+let held: Promise<void> | undefined;
+
 function setup(
   path: string,
   symbolStatus = 200,
@@ -73,8 +118,10 @@ function setup(
   linkedBy = "coverage",
   measured = true,
 ) {
+  held = undefined;
   const fetch = (async (req: Request) => {
     const url = new URL(req.url);
+    if (url.pathname.endsWith("/definition")) await held;
     const [status, body] = ((): [number, unknown] => {
       switch (url.pathname) {
         case "/api/v1/hello":
@@ -83,8 +130,15 @@ function setup(
           return [200, [{ id: "w1", name: "billing", root: "/b", watch: "off", counts: {}, trusted: true }]];
         case "/api/v1/ws/w1/symbol":
           return symbolStatus === 200
-            ? [200, { ...SYMBOL, is_test: isTest }]
+            ? [200, symbolOf(url.searchParams.get("id") ?? "", isTest)]
             : [symbolStatus, { status: symbolStatus, title: "Not found" }];
+        case "/api/v1/ws/w1/outline":
+          return [200, { path: "billing/invoice.py", items: OUTLINE }];
+        case "/api/v1/ws/w1/definition": {
+          const at = `${url.searchParams.get("line")}:${url.searchParams.get("column")}`;
+          if (at === "11:11") return [200, { match: "reference", how: "external", name: "sum", symbol: null }];
+          return [200, { match: "reference", how: "import", name: "invoice", symbol: { id: LINE } }];
+        }
         case "/api/v1/ws/w1/source":
           return [
             200,
@@ -300,6 +354,111 @@ describe("Reading mode", () => {
     expect(within(dialog).queryByRole("menuitem", { name: /Reading mode/ })).toBeNull();
   });
 
+  it("opens what a name in the code refers to, and says when that is not in the project", async () => {
+    const user = userEvent.setup();
+    const { history } = setup(`/read?symbol=${encodeURIComponent(ID)}`);
+    const page = await screen.findByRole("article", { name: "Reading compute_total" });
+    const code = await within(page).findByRole("list", { name: "billing/invoice.py, lines 10 to 14" });
+    await user.click(within(code).getByRole("button", { name: "sum" }));
+    expect((await within(page).findByRole("status")).textContent).toBe("sum is from a library.");
+    await user.click(within(code).getAllByRole("button", { name: "invoice" })[1] as HTMLElement);
+    const next = await screen.findByRole("article", { name: "Reading Line" });
+    expect(history.location.pathname).toBe("/read");
+    expect(within(next).queryByRole("status")).toBeNull();
+    history.back();
+    expect(await screen.findByRole("article", { name: "Reading compute_total" })).toBeTruthy();
+  });
+
+  it("links the functions it calls and its neighbours in the file, J and K going to those", async () => {
+    const user = userEvent.setup();
+    setup(`/read?symbol=${encodeURIComponent(ID)}`);
+    const page = await screen.findByRole("article", { name: "Reading compute_total" });
+    const on = await within(page).findByRole("navigation", { name: "Read on" });
+    await waitFor(() =>
+      expect(
+        within(on)
+          .getAllByRole("link")
+          .map((a) => a.textContent),
+      ).toEqual(["tax_for", "round_to", "← Line.net", "refund →"]),
+    );
+    // A guess is marked as one; what is sure is not.
+    expect(within(on).getByText("?").title).toMatch(/^Low confidence: only the name matches/);
+    expect(within(on).getByText("?").parentElement?.textContent).toBe("?round_to");
+    expect(within(on).getByText(/\? low: only the name matches/)).toBeTruthy();
+    await user.keyboard("j");
+    const last = await screen.findByRole("article", { name: "Reading refund" });
+    await within(last).findByRole("link", { name: /compute_total/ });
+    await user.keyboard("j"); // the last one: stays
+    await user.keyboard("k");
+    expect(await screen.findByRole("article", { name: "Reading compute_total" })).toBeTruthy();
+    await within(await screen.findByRole("navigation", { name: "Read on" })).findByRole("link", { name: /Line\.net/ });
+    await user.keyboard("k");
+    expect(await screen.findByRole("article", { name: "Reading Line.net" })).toBeTruthy();
+  });
+
+  it("keeps what it said about a name, and an answer still on its way, to the symbol they are about", async () => {
+    const user = userEvent.setup();
+    const { history } = setup(`/read?symbol=${encodeURIComponent(ID)}`);
+    const page = await screen.findByRole("article", { name: "Reading compute_total" });
+    const code = await within(page).findByRole("list", { name: "billing/invoice.py, lines 10 to 14" });
+    await within(page).findByRole("link", { name: /refund/ });
+    await user.click(within(code).getByRole("button", { name: "sum" }));
+    await within(page).findByRole("status");
+    let answer = () => {};
+    held = new Promise((done) => {
+      answer = done;
+    });
+    await user.click(within(code).getAllByRole("button", { name: "invoice" })[1] as HTMLElement);
+    await user.keyboard("j");
+    const next = await screen.findByRole("article", { name: "Reading refund" });
+    expect(within(next).queryByRole("status")).toBeNull();
+    answer();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(history.location.search).toContain("refund");
+  });
+
+  it("starts afresh on a symbol left and opened again: no old note, no late answer", async () => {
+    const user = userEvent.setup();
+    const { history } = setup(`/read?symbol=${encodeURIComponent(ID)}`);
+    const page = await screen.findByRole("article", { name: "Reading compute_total" });
+    const code = await within(page).findByRole("list", { name: "billing/invoice.py, lines 10 to 14" });
+    await within(page).findByRole("link", { name: /refund/ });
+    await user.click(within(code).getByRole("button", { name: "sum" }));
+    await within(page).findByRole("status");
+    let answer = () => {};
+    held = new Promise((done) => {
+      answer = done;
+    });
+    await user.click(within(code).getAllByRole("button", { name: "invoice" })[1] as HTMLElement);
+    await user.keyboard("j");
+    await within(await screen.findByRole("article", { name: "Reading refund" })).findByRole("link", {
+      name: /compute_total/,
+    });
+    await user.keyboard("k");
+    const again = await screen.findByRole("article", { name: "Reading compute_total" });
+    expect(within(again).queryByRole("status")).toBeNull();
+    answer();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(history.location.search).toContain("compute_total");
+  });
+
+  it("stays where Esc went when an answer about a name comes after it", async () => {
+    const user = userEvent.setup();
+    const { history } = setup(`/read?symbol=${encodeURIComponent(ID)}`);
+    const page = await screen.findByRole("article", { name: "Reading compute_total" });
+    const code = await within(page).findByRole("list", { name: "billing/invoice.py, lines 10 to 14" });
+    let answer = () => {};
+    held = new Promise((done) => {
+      answer = done;
+    });
+    await user.click(within(code).getAllByRole("button", { name: "invoice" })[1] as HTMLElement);
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(history.location.pathname).toBe("/explorer"));
+    answer();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(history.location.pathname).toBe("/explorer");
+  });
+
   it("says when the symbol is gone", async () => {
     setup(`/read?symbol=${encodeURIComponent(ID)}`, 404);
     expect(await screen.findByText(/This symbol is not in the index any more\./)).toBeTruthy();
@@ -307,6 +466,18 @@ describe("Reading mode", () => {
 });
 
 describe("reading helpers", () => {
+  it("reads a file's functions, classes and methods in order, and steps past what a class holds", () => {
+    const items = OUTLINE as unknown as Parameters<typeof readable>[0];
+    expect(readable(items).map((s) => s.name)).toEqual(["Line", "Line.net", "compute_total", "refund"]);
+    const around = (start_line: number, end_line: number) => {
+      const { before, after } = neighbours(items, { start_line, end_line });
+      return [before?.name, after?.name];
+    };
+    expect(around(3, 8)).toEqual([undefined, "compute_total"]);
+    expect(around(5, 8)).toEqual([undefined, "compute_total"]); // the class that holds it is not before it
+    expect(around(20, 24)).toEqual(["compute_total", undefined]);
+  });
+
   it("ranks a line's marks failing over covered over not covered", () => {
     const m = lineMarks(new Set([1, 2]), new Set([2]), new Set([2, 3]));
     expect([...m.entries()].sort()).toEqual([

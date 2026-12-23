@@ -805,6 +805,11 @@ def create_app(services: Services, token: str, port: int, webui: Path = WEBUI) -
     async def file_status(ws: str, status: str | None = None, limit: int = 100, offset: int = 0) -> dict[str, Any]:
         return await call(services.file_status, ws, status, limit, offset)
 
+    @app.get("/api/v1/ws/{ws}/files/search", response_model=m.FileSearchOut)
+    async def find_files(ws: str, q: str, limit: int = 20) -> dict[str, Any]:
+        """Files whose path has every word of ``q`` in it, best first, each with the id that opens it."""
+        return await call(services.find_files, ws, q, limit)
+
     @app.get("/api/v1/ws/{ws}/jobs")
     async def jobs(ws: str) -> list[dict[str, Any]]:
         return await call(services.list_jobs, ws)

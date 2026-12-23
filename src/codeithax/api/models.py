@@ -98,6 +98,16 @@ class SymbolSearchOut(BaseModel):
     lang: list[str]
 
 
+class FileHitOut(BaseModel):
+    path: str
+    lang: str
+    symbol_id: str  # the file's own (module) symbol, which opens it
+
+
+class FileSearchOut(BaseModel):
+    items: list[FileHitOut]
+
+
 class UnfollowedOut(BaseModel):
     calls_in: int  # unbound calls whose name is this symbol's: some may call it
     calls_out: int  # unbound calls this symbol makes

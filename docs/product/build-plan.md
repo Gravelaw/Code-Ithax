@@ -487,7 +487,8 @@ graph lane (concepts, guided exploring), keep their own lists.
    same for attributes of local names in JavaScript and TypeScript.
 3. Junior: a constant used only as a receiver (`PATTERN.sub(...)`) gets a `reads` edge (IDX-03).
 4. Beginner: Reading mode links the names it shows and steps to the next function, as the Code tab does
-   (VIEW-03); the search box finds files, as its hint says (NAV-01); the Overview offers a place to start
+   (done, this PR, NAV-02); the search box finds files by their path, as its hint
+   says (done, this PR, NAV-01); the Overview offers a place to start
    when the README links to no code (done, this PR, ADR-89), and opens on the code before fixtures (VIEW-01, ADR-80); the Run tab
    names a function's parameters instead of asking for a JSON array (RUN-01). Short labels say what they
    mean (done, this PR, VIEW-06): kind tags, confidence levels, and the tools that find edges.
