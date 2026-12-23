@@ -74,17 +74,18 @@ set the command that builds a workspace before its C++ tests
 
 ## `codeithax llm`
 
-set the LLM that writes summaries, or store an API key in the OS keychain
+use your ChatGPT plan, an API key or a local model for summaries and explanations
 
 | Argument | What it does |
 |---|---|
-| `action` | key: read a key from standard input One of: `set`, `clear`, `show`, `key`. |
-| `--route` `ROUTE` | a provider with an API key, or a local server One of: `api_key`, `local`. |
+| `action` | login: use your ChatGPT plan; models: what it offers; key: read an API key from standard input One of: `login`, `logout`, `models`, `set`, `clear`, `show`, `key`. |
+| `--route` `ROUTE` | your ChatGPT plan, a provider's API key, or a local server One of: `subscription`, `api_key`, `local`. |
 | `--provider` `PROVIDER` | api_key: whose API One of: `anthropic`, `openai`. |
 | `--model` `MODEL` | the model name the provider or server knows |
 | `--base-url` `BASE_URL` | local: an OpenAI-compatible server on this machine |
 | `--max-tokens` `MAX_TOKENS` | longest answer, in tokens Default: `4096`. |
 | `--delete` | with key: remove the stored key |
+| `--new-account` | with login: sign in to another ChatGPT account |
 
 ## `codeithax policy`
 

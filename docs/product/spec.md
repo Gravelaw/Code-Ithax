@@ -227,7 +227,7 @@ Requirements are grouped by feature area. Priority: **Must** = needed for 1.0, *
 | DOC-04 | Send code to an LLM provider only when the user starts a generation and has set up a provider. | Must |
 | DOC-05 | Mark a summary as stale when its module changes; regenerate only on request. | Should |
 | DOC-06 | Let agents fetch the same context and save summaries through MCP tools. | Should |
-| DOC-07 | Reach an LLM in three ways: an existing subscription (through the user's coding agent via MCP sampling, or VS Code's Language Model API), a provider API key, or a local model (Ollama, LM Studio or any OpenAI-compatible server). | Must |
+| DOC-07 | Reach an LLM in three ways: an existing subscription, in the way its provider offers it (ChatGPT by signing in, others through the user's coding agent over MCP or VS Code's Language Model API; ADR-95), a provider API key, or a local model (Ollama, LM Studio or any OpenAI-compatible server). | Must |
 | DOC-08 | Show where the project's own documents (decision records, guides, READMEs) name a symbol or a file, with the passage, so a reader sees why the code is as it is. Only where the name can mean nothing else. | Should |
 
 ### Features adopted from GitNexus and NumbatUI (ADPT)

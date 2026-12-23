@@ -42,7 +42,7 @@ Code-Ithax runs entirely on your computer. The server listens on `127.0.0.1` onl
 its session token. Your project's code runs (tests, builds, the Run tab) only in folders you have trusted
 with `codeithax trust`, and agents get only what `codeithax policy` allows. Code goes to a language model
 only when you ask for it (a summary, an error explanation or call suggestions), through the provider you
-set with `codeithax llm`, with secrets redacted first. See the [threat model](docs/security/threat-model.md).
+set with `codeithax llm` (your ChatGPT plan, an API key or a local model), with secrets redacted first. See the [threat model](docs/security/threat-model.md).
 
 ## Quick start
 

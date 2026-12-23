@@ -14,7 +14,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any, ClassVar
 
 from codeithax import API_VERSION, __version__
-from codeithax.core import build_config, editor_config, llm_config, ws_settings
+from codeithax.core import build_config, chatgpt_account, editor_config, llm_config, ws_settings
 from codeithax.core.errors import CodeIthaxError
 from codeithax.core.events import EventBus
 from codeithax.core.ids import LANGS, SymbolId, SymbolIdError
@@ -26,6 +26,7 @@ from codeithax.index.indexer import IndexReport, default_adapters, index_workspa
 from codeithax.index.upgrade import UpgradeReport, upgrade_calls, upgrade_with_lsp, upgrade_with_scip
 from codeithax.index.watcher import Watcher
 from codeithax.lang.notebook import NOTEBOOK_MAX_BYTES, source_text
+from codeithax.llm import chatgpt
 from codeithax.llm import client as llm_client
 from codeithax.precise import lsp
 from codeithax.precise.jedi_upgrade import close_helper, safe_for
@@ -1687,7 +1688,12 @@ class Services:
         """The LLM route the user set up with ``codeithax llm``, and its key; ``unsupported`` without one."""
         cfg = llm_config.load()
         if cfg is None:
-            raise CodeIthaxError("unsupported", "no LLM is set up: run `codeithax llm set` first")
+            raise CodeIthaxError(
+                "unsupported",
+                "no LLM is set up: run `codeithax llm login` to use your ChatGPT plan, or `codeithax llm set`",
+            )
+        if cfg.route == "subscription" and not chatgpt_account.usable(chatgpt_account.load()):
+            raise CodeIthaxError("unsupported", "you are signed out of ChatGPT: run `codeithax llm login`")
         key = llm_config.get_key(str(cfg.provider)) if cfg.route == "api_key" else None
         if cfg.route == "api_key" and not key:
             raise CodeIthaxError(
@@ -1701,10 +1707,12 @@ class Services:
         """The model's answer, or None when the job was cancelled (also when the cancel came with the answer)."""
         ctx.progress(0.0, f"asking {cfg.model}")
         try:
+            if cfg.route == "subscription":  # read when it is used: it lasts an hour and jobs can wait
+                key = chatgpt.access_token()
             answer = llm_client.complete(cfg, key, system, user, ctx.cancelled)
         except llm_client.LlmCancelled:
             return None
-        except llm_client.LlmError as e:
+        except (llm_client.LlmError, CodeIthaxError) as e:
             raise JobFailed(f"the model failed: {e}", "environment") from e
         return None if ctx.cancelled() else answer
 

@@ -381,9 +381,16 @@ describe("errors", () => {
     app("/errors?error=e1");
     const causes = await screen.findByRole("region", { name: "Possible causes" });
     await waitFor(() =>
-      expect(causes.textContent).toContain("No model is set up to explain errors. Run codeithax llm set"),
+      expect(causes.textContent).toContain(
+        "No model is set up to explain errors. To use your ChatGPT plan, run codeithax llm login",
+      ),
     );
     expect(within(causes).queryByRole("button", { name: /^Explain/ })).toBeNull();
+    cleanup();
+    app("/errors?error=e1", { llm: { ...LLM, route: "subscription", provider: "chatgpt", signed_in: true } });
+    const plan = await screen.findByRole("region", { name: "Possible causes" });
+    expect(await within(plan).findByRole("link", { name: "Manage usage" })).toBeTruthy();
+    expect(plan.textContent).toContain("latest change to OpenAI, on your ChatGPT plan.");
     cleanup();
     app("/errors?error=e1", { llm: LLM, explain: "busy" });
     const busy = await screen.findByRole("region", { name: "Possible causes" });

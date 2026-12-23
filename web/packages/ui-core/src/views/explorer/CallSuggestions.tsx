@@ -5,7 +5,7 @@ import { symbolName } from "../errors/Hypotheses.tsx";
 import { JobProblem } from "../JobRetry.tsx";
 import { useJobRun } from "../jobs.ts";
 import { pathOf } from "../notes/marks.tsx";
-import { setupCommand, useLlm, whereTo } from "../summaries/WriteSummary.tsx";
+import { PlanInUse, setupCommand, useLlm, whereTo } from "../summaries/WriteSummary.tsx";
 import { When } from "../time.tsx";
 import { num, plural } from "../words.ts";
 
@@ -57,6 +57,7 @@ export function CallSuggestions({ ws, id, onSelect }: { ws: string; id: string; 
             signatures of the functions they could reach, with secrets removed, to {whereTo(llm.data)}. The answers are
             guesses and change no edge.
           </p>
+          <PlanInUse llm={llm.data} />
         </>
       )}
       {(ended === "done" || ended === "cancelled") && (
