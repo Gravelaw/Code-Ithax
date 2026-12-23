@@ -50,8 +50,26 @@ size found two more, on the Explorer: the Function level's cards were named "fun
 while they show "fn area app/area.py" (2.5.3; now named by what they show), and Split's code, now a box
 that scrolls, took no focus (2.1.1; it does now). After both, axe reports no violation at 320 by 256.
 
+## The VS Code and JupyterLab panels (2026-12-22)
+
+The same axe rules, by hand, on the built panels:
+
+- **VS Code**: the built webview with a stand-in for the editor, in its light, dark and high contrast
+  themes, at 1000, 420 and 320 px wide.
+- **JupyterLab**: a real JupyterLab with the extension, the side panel and the graph page, in both
+  schemes at the same widths, and the parts the extension adds around the frames.
+
+| Rule | Where | Fix |
+|---|---|---|
+| Keyboard (2.1.1), serious | The code of each use in the Explorer's Code view scrolls sideways and took no focus | It takes focus, so the arrow keys scroll it |
+| Label in name (2.5.3), serious | Focus graph nodes and the boxes of a traced error's path had a name in other words than they show | Named by what they show, in that order, its icons in words, then the file and its place in the path |
+| Frame title (4.1.2), serious | JupyterLab's side panel and graph frames had no title | They are titled "Code-Ithax side panel" and "Code-Ithax graph" |
+
+After the fixes, axe reports no violation in either panel, every Tab stop shows its focus, and nothing
+overflows sideways at 320 px. The first two were in the web app too, which shares these views.
+
 ## Not covered
 
 - Screen reader runs (NVDA, VoiceOver) by a person. The rules above check names and roles, not how the
   screens read aloud.
-- The VS Code and JupyterLab panels (Phase 5) are not in this audit.
+- VS Code's and JupyterLab's own interface around the panels, which is theirs.

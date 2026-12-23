@@ -392,11 +392,16 @@ export function FocusGraph({
                   <button
                     type="button"
                     className={n.id === f?.root ? "cx-fnode cx-fnode-root" : "cx-fnode"}
-                    aria-label={`${n.kind} ${n.name} in ${n.path}${n.id === f?.root ? " (in focus)" : ""}${
-                      marks.symbols.has(n.id) ? `, ${markWords(marks.symbols.get(n.id) as Mark)}` : ""
-                    }${styles.get(n.id)?.label ? `, labelled ${styles.get(n.id)?.label}` : ""}${
-                      bookmarks.has(n.id) ? `, ${bookmarkWords(bookmarks.get(n.id) as Bookmark)}` : ""
-                    }`}
+                    // What it shows, in that order, its icons in words, then the file (2.5.3, label in name).
+                    aria-label={`${[
+                      n.kind,
+                      n.name,
+                      styles.get(n.id)?.label,
+                      marks.symbols.has(n.id) && markWords(marks.symbols.get(n.id) as Mark),
+                      bookmarks.has(n.id) && bookmarkWords(bookmarks.get(n.id) as Bookmark),
+                    ]
+                      .filter(Boolean)
+                      .join(" ")} in ${n.path}${n.id === f?.root ? " (in focus)" : ""}`}
                     aria-current={n.id === f?.root ? "true" : undefined}
                     title={styles.get(n.id)?.tooltip || n.id}
                     style={accent(styles.get(n.id))}

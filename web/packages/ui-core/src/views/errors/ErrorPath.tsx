@@ -78,6 +78,7 @@ export function ErrorPath(props: { ws: string; id: string; suspects: number; onO
   const steps = g ? pathSteps(g) : [];
   const stepOf = new Map(steps.map((sid, i) => [sid, i + 1]));
   const last = g?.path[g.path.length - 1];
+  /** A box's name: what it shows, in that order (2.5.3, label in name), then the details in words. */
   const words = (n: ErrorGraph["nodes"][number]) => {
     const where = `${n.path}${n.line ? `:${n.line}` : ""}`;
     const what =
@@ -85,7 +86,8 @@ export function ErrorPath(props: { ws: string; id: string; suspects: number; onO
         ? `step ${stepOf.get(n.id)} of ${steps.length}${after.has(n.id) ? ", after frames left out" : ""}${n.id === last ? ", raised the error" : ""}`
         : (ROLE[n.role] ?? n.role);
     const r = rank.get(n.id);
-    return `${n.kind} ${n.name} in ${where}, ${what}${r ? `, suspect ${r}` : ""}`;
+    const step = n.role === "path" ? `${stepOf.get(n.id)} ` : "";
+    return `${step}${n.kind} ${n.name}${r ? ` suspect ${r}` : ""} in ${where}, ${what}`;
   };
   // An error deleted elsewhere: the inspector says so, and there is no path to draw.
   if (graph.error instanceof ApiError && graph.error.problem.status === 404) return null;
