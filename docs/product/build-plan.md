@@ -84,8 +84,9 @@ combined graph and code view in the browser app (ADPT-06, #97).
    Files is each screen's own (the open minors of #338 and #349). Done (#356): the other open minors (README links
    for PyPI, git log encoding, corepack on Node 25, the licence policy for build tools), and the speed
    targets measured on real projects (`scripts/bench_index.py --real`, item "Performance pass" under
-   Phase 6). Done (#359): saved views (VIEW-09, ADR-85). Done (this PR): graph overlays on the
-   Overview (VIEW-07, ADR-86).
+   Phase 6). Done (#359): saved views (VIEW-09, ADR-85). Done (#362): graph overlays on the
+   Overview (VIEW-07, ADR-86). Done (this PR): the VS Code and JupyterLab panels pass the accessibility
+   rules (NFR-11, `docs/reviews/accessibility-2026-12.md`).
 
 **Backend lane**
 
