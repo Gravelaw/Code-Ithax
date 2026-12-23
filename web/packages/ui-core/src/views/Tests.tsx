@@ -567,7 +567,8 @@ export function TestsScreen() {
           </ToggleButton>
         ))}
       </ToggleButtonGroup>
-      {rows.length > 0 && <FolderChip value={prefix} onClear={() => void set({ in: undefined })} />}
+      {/* The other views narrow to the folder even while no tests are found. */}
+      {(rows.length > 0 || !listed) && <FolderChip value={prefix} onClear={() => void set({ in: undefined })} />}
       {listed && rows.length > 0 && (
         <div className="cx-tests-filters">
           <SearchField aria-label="Filter tests by name" className="cx-field cx-tests-filter" {...filter}>

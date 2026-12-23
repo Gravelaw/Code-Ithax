@@ -832,6 +832,14 @@ describe("Tests screen", () => {
     expect(history.location.search).toContain("total_area");
   });
 
+  it("lets go of a folder on Coverage gaps while no tests are found", async () => {
+    const user = userEvent.setup();
+    const { history } = setup(undefined, { tests: [], path: "/tests?view=gaps&in=lib" });
+    expect(await screen.findByText("In lib")).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "All folders" }));
+    await waitFor(() => expect(history.location.search).not.toContain("in="));
+  });
+
   it("words line numbers as runs", () => {
     expect(lineRuns([9, 3, 4, 5, 5])).toBe("3-5, 9");
     expect(lineRuns([])).toBe("");

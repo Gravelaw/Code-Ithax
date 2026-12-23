@@ -67,7 +67,7 @@ function setup(trend: unknown = TREND, trusted?: boolean, at = "/stats") {
       if (url.pathname === "/api/v1/ws") return [{ id: "w1", name: "shapes", root: "/s", watch: "off", trusted }];
       if (url.pathname === "/api/v1/ws/w1/stats")
         return {
-          path_prefix: "",
+          path_prefix: url.searchParams.get("prefix") ?? "",
           group_by: url.searchParams.get("group_by"),
           include_tests: url.searchParams.get("include_tests") === "true",
           include_generated: url.searchParams.get("include_generated") === "true",
@@ -360,7 +360,12 @@ describe("project stats", () => {
     );
     expect(within(block).getByText("no functions under docs")).toBeTruthy();
     expect(within(block).queryByText(/under slow/)).toBeNull();
+    const counting = "Counting slow. Until then the numbers are for docs.";
+    expect(screen.getByText(counting).getAttribute("role")).toBe("status");
+    expect(screen.queryByText("16 files counted")).toBeNull();
     release();
+    expect(await screen.findByText("16 files counted")).toBeTruthy();
+    expect(screen.queryByText(counting)).toBeNull();
     expect(await within(block).findByText("no functions under slow")).toBeTruthy();
     inFolder(history, "broken");
     expect(await within(block).findByText(/Could not load the test stats\./)).toBeTruthy();

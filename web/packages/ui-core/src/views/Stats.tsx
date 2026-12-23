@@ -164,12 +164,14 @@ export function StatsScreen() {
       ),
   });
   const s = stats.data;
+  // While another folder loads, the numbers stay on screen and say which folder they are for.
+  const stale = s && stats.isPlaceholderData && s.path_prefix !== prefix ? s.path_prefix || "the whole project" : "";
   const symbols = s ? Object.values(s.symbol_kinds).reduce((a, b) => a + b, 0) : 0;
   return (
     <Panes
       side={side}
       title="Project stats"
-      meta={s ? `${fmt.format(s.app.files + s.tests.files)} files counted` : undefined}
+      meta={s && !stale ? `${fmt.format(s.app.files + s.tests.files)} files counted` : undefined}
     >
       <div className="cx-stats-options">
         <label className="cx-check">
@@ -191,6 +193,11 @@ export function StatsScreen() {
         <span className="cx-faint">Lines are counted by reading the code.</span>
         <FolderChip value={prefix} onClear={() => void set({ in: undefined })} />
       </div>
+      {stale && (
+        <p className="cx-faint" role="status">
+          {`Counting ${prefix || "the whole project"}. Until then the numbers are for ${stale}.`}
+        </p>
+      )}
       {stats.isError && <p className="cx-empty">Could not load the stats. {stats.error.message}</p>}
       {s && (
         <>

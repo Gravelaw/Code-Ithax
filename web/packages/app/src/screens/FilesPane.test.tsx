@@ -175,6 +175,8 @@ function setup(at: string, opts: { lateWorkspaces?: boolean; marks?: boolean } =
           ],
           truncated: false,
         };
+      // Only what is asked matters here; Stats.test.tsx covers the numbers.
+      if (p === "/api/v1/ws/w1/stats") return undefined;
       if (p === "/api/v1/ws/w1/impact")
         return {
           changed: [],
@@ -233,6 +235,7 @@ function setup(at: string, opts: { lateWorkspaces?: boolean; marks?: boolean } =
       // Notes, bookmarks, styles and the reading order: none.
       return { items: [], total: 0, categories: [], styles: [], steps: [], found: false, path: "" };
     })();
+    if (body === undefined) return new Response("{}", { status: 500, headers: { "content-type": "application/json" } });
     return new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
   }) as unknown as typeof globalThis.fetch;
   const history = createMemoryHistory({ initialEntries: [at] });
@@ -383,6 +386,32 @@ describe("the Files pane on other screens", () => {
     setup("/tests?test=py%3Aapp%2Fcore%2Fmodel.py%3AShape");
     tree = await screen.findByRole("treegrid", { name: "Files" });
     await waitFor(() => expect(row(tree, "Shape").getAttribute("aria-selected")).toBe("true"));
+  });
+
+  it.each([
+    ["Project stats", "/stats", "/w1/stats"],
+    ["Changes", "/changes", "/w1/history/uncommitted"],
+  ])("on %s, a folder picked in Files narrows the screen, and All folders widens it again", async (_, at, asked) => {
+    const user = userEvent.setup();
+    const { requests, history } = setup(at);
+    const tree = await screen.findByRole("treegrid", { name: "Files" });
+    const prefix = () =>
+      requests
+        .filter((u) => u.pathname.endsWith(asked))
+        .at(-1)
+        ?.searchParams.get("prefix") ?? "";
+    await waitFor(() => expect(requests.some((u) => u.pathname.endsWith(asked))).toBe(true));
+    expect(prefix()).toBe("");
+    await user.click(await within(tree).findByText("app/"));
+    expect(await screen.findByText("In app")).toBeTruthy();
+    expect(new URLSearchParams(history.location.search).get("in")).toBe("app");
+    expect(row(tree, "app/").getAttribute("aria-selected")).toBe("true");
+    await waitFor(() => expect(prefix()).toBe("app"));
+    await user.click(screen.getByRole("button", { name: "All folders" }));
+    // The button is gone; the hint in its place has the focus, not the page.
+    const hint = await screen.findByText(/^Pick a folder or file in Files/);
+    await waitFor(() => expect(document.activeElement).toBe(hint));
+    expect(history.location.search).not.toContain("in=");
   });
 
   it("opens Files to a linked symbol when the workspace list answers after the screen is drawn", async () => {
