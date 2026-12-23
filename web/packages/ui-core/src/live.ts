@@ -242,9 +242,10 @@ export function applyEvent(
     const unknown = !ENDED.has(ev.type) && !d.type && !useLive.getState().jobs[id];
     const known = useLive.getState().jobs[id];
     const type = d.type ? String(d.type) : (known?.type ?? "");
-    // Only what the person started: not the server's own (after a save, for one), an agent's, nor one whose start
-    // this page does not know, nor in another workspace, whose result would sound like this one's. A view that shows the end in a status or an alert of its own says it itself.
-    if (ENDED.has(ev.type) && known?.startedBy === "user" && ws === here) {
+    // Only what the person started here: not the server's own (after a save, for one), an agent's, one whose start
+    // this page does not know, nor one of another workspace, whose result would sound like this one's. A view that
+    // shows the end in a status or an alert of its own says it itself.
+    if (ENDED.has(ev.type) && known?.startedBy === "user" && ws === here && !endedInPoll.has(id)) {
       const end = { state: ev.type.slice("job.".length), result: d.result as End["result"] };
       sayEnd(id, end, endWords(type, ev.type, d.result));
     }
@@ -281,6 +282,9 @@ export function applyEvent(
   }
 }
 
+/** Jobs whose end a poll said: the event stream replays, once it is back, what it missed. */
+export const endedInPoll = new Set<string>();
+
 /** What a poll read of a job this page started, for a page with no event stream: JupyterLab's panel never has one,
  * and elsewhere it can be down. The running job shows and its end is said as an event would have it. */
 export function polledJob(
@@ -293,7 +297,9 @@ export function polledJob(
   const send = (type: string, data: object) =>
     applyEvent(client, { seq: 0, at: "", type, workspace, data: { id, type: job.type, ...data } });
   send("job.progress", { started_by: "user", progress: job.progress, detail: job.detail });
-  if (ENDED.has(`job.${job.state}`)) send(`job.${job.state}`, { result: job.result });
+  if (!ENDED.has(`job.${job.state}`)) return;
+  send(`job.${job.state}`, { result: job.result });
+  endedInPoll.add(id);
 }
 
 /** Drops a job that nothing follows any more, where no event stream would say that it ended. */

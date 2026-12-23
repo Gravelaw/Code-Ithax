@@ -16,6 +16,7 @@ import argparse
 import json
 import os
 import platform
+import re
 import shutil
 import subprocess
 import sys
@@ -97,8 +98,10 @@ def checks(command: str, project: Path, home: Path) -> list[tuple[str, bool, str
     env |= {"CODEITHAX_HOME": str(home / "home"), "XDG_RUNTIME_DIR": str(run), "PYTHONUTF8": "1"}
     out: list[tuple[str, bool, str]] = []
     doctor = subprocess.run([command, "doctor"], env=env, capture_output=True, text=True, encoding="utf-8", check=False)
-    bad = [line for line in doctor.stdout.splitlines() if line.startswith("[") and not line.startswith("[ok ]")]
-    out.append(("codeithax doctor finds nothing wrong", doctor.returncode == 0, "; ".join(bad)))
+    # Only the names of what failed: the rest of a line can hold a path.
+    bad = [m[1] for line in doctor.stdout.splitlines() if (m := re.match(r"\[(?!ok )[^]]*\] ([^:]*)", line))]
+    help_ = ", ".join([*bad, "run `codeithax doctor` to see why"])
+    out.append(("codeithax doctor finds nothing wrong", doctor.returncode == 0, help_))
     (project / "area.py").write_text("def area(w, h):\n    return w * h\n", "utf-8")
     serve = subprocess.Popen(
         [command, "serve", "--headless", "--quiet", "--open", str(project)],
@@ -146,6 +149,9 @@ def main(argv: list[str] | None = None) -> int:
     command = shutil.which(args.command)
     if command is None:
         print(f"check_remote: {args.command} is not on PATH here. Install it on this machine first.", file=sys.stderr)
+        return 1
+    if args.folder and not args.folder.is_dir():
+        print("check_remote: --folder is not a folder here.", file=sys.stderr)
         return 1
     in_container = Path("/.dockerenv").exists() or Path("/run/.containerenv").exists()
     machine = kind_of_machine(dict(os.environ), in_container)
