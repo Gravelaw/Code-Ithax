@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { must, useApi } from "../../api.tsx";
 import { useTestsFound } from "../testsFound.ts";
+import { num } from "../words.ts";
 
 export type OverlayKind = "none" | "cycles" | "unused" | "untested";
 export type OverlayData = components["schemas"]["OverlayOut"];
@@ -22,7 +23,7 @@ export function markText(kind: OverlayKind, mark: Mark | undefined, level: Level
   if (!mark) return kind === "cycles" ? "no files" : "no functions";
   if (kind === "cycles" && level === "file") return mark.marked ? "in an import cycle" : "in no cycle";
   const what = kind === "cycles" ? "in a cycle" : kind === "unused" ? "unused" : "with no test";
-  return `${mark.marked} of ${mark.total} ${what}`;
+  return `${num(mark.marked)} of ${num(mark.total)} ${what}`;
 }
 
 /** How wide a box's stripe is: none, up to a third marked, up to two thirds, more. */
@@ -40,15 +41,15 @@ export function overlaySummary(data: OverlayData, testsFound: number | undefined
   if (data.kind === "cycles")
     return marked === 0
       ? "No file here is in an import cycle."
-      : `${marked} of ${total} files here are in an import cycle: they import each other, directly or through others.`;
+      : `${num(marked)} of ${num(total)} files here are in an import cycle: they import each other, directly or through others.`;
   if (data.kind === "unused")
     return marked === 0
       ? "No function here looks unused."
-      : `${marked} of ${total} functions here look unused: nothing in the project is seen using them. Check before you delete one.`;
+      : `${num(marked)} of ${num(total)} functions here look unused: nothing in the project is seen using them. Check before you delete one.`;
   if (testsFound === 0) return "No tests found in this project yet. Find tests on the Tests screen first.";
   return marked === 0
     ? "Every function here has a linked test."
-    : `${marked} of ${total} functions here have no linked test.`;
+    : `${num(marked)} of ${num(total)} functions here have no linked test.`;
 }
 
 /** The inspector's list for an overlay (VIEW-07): the cycles through the picked box (all of them while none
@@ -98,7 +99,7 @@ export function OverlayPanel(props: {
       {cycles.slice(0, LISTED).map(({ files }, i) => (
         <section key={files[0]} aria-label={`Cycle ${i + 1}`}>
           <h3 className="cx-overlay-group">
-            Cycle {i + 1} · {files.length} files
+            Cycle {i + 1} · {num(files.length)} files
           </h3>
           <ul className="cx-rel-list">
             {files.slice(0, LISTED).map((f) => (
@@ -142,7 +143,7 @@ function FileFunctions({ ws, kind, path }: { ws: string; kind: "unused" | "untes
           ? `None in ${path}.`
           : kind === "untested" && testsFound === 0
             ? "No tests found in this project yet. Find tests on the Tests screen first."
-            : `${count} in ${path}${count > items.length ? `, the first ${items.length} listed` : ""}:`}
+            : `${num(count)} in ${path}${count > items.length ? `, the first ${num(items.length)} listed` : ""}:`}
       </p>
       <ul className="cx-rel-list">
         {items.map((s) => (

@@ -153,7 +153,7 @@ export function ReadingScreen() {
       </header>
       <p className="cx-faint cx-reading-meta">
         {KIND_TAG[s.kind] === "fn" ? (s.kind === "method" ? "Method" : "Function") : s.kind} ·{" "}
-        {callers === 1 ? "1 caller" : `${callers} callers`}
+        {callers === 1 ? "1 caller" : `${num(callers)} callers`}
         {possible > 0 && ` · ${num(possible)} more not confirmed`}
         {s.is_test ? " · a test" : testCount !== undefined && ` · ${testCount === 1 ? "1 test" : `${testCount} tests`}`}
       </p>

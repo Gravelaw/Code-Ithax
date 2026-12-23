@@ -1,7 +1,6 @@
 import { ApiError } from "@codeithax/api-client";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
-
 import { Button, Input, SearchField } from "react-aria-components";
 import { must, useApi } from "../api.tsx";
 import { useWorkspace } from "../workspace.ts";
@@ -12,6 +11,7 @@ import { ANCHOR, type Note, type NoteFilters, NoteView, plainLine, symbolName, u
 import { Panes } from "./Panes.tsx";
 import { Segmented } from "./Segmented.tsx";
 import { When } from "./time.tsx";
+import { plural } from "./words.ts";
 
 const route = getRouteApi("/notes");
 
@@ -183,7 +183,7 @@ export function NotesScreen() {
       picked={selected}
       title="Notes"
       side={side}
-      meta={notes.data ? `${notes.data.total} notes` : undefined}
+      meta={notes.data ? plural(notes.data.total, "note") : undefined}
       inspector={
         ws ? (
           chosen ? (

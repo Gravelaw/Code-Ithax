@@ -15,7 +15,7 @@ export type { Suspects };
 
 import { Panes } from "./Panes.tsx";
 import { When } from "./time.tsx";
-import { langName, plural } from "./words.ts";
+import { langName, num, plural } from "./words.ts";
 
 export type TracedError = components["schemas"]["ErrorOut"];
 type Page = components["schemas"]["ErrorsOut"];
@@ -286,7 +286,7 @@ function ErrorHeadline({ ws, id }: { ws: string; id: string }) {
       <h2 className="cx-mono">{e.message || "(no message)"}</h2>
       {errorMeaning(e.error_type, e.lang) && <p>{errorMeaning(e.error_type, e.lang)}</p>}
       <p className="cx-faint">
-        {e.count === 1 ? "Seen once" : `Seen ${e.count} times`}, last <When iso={e.last_seen} />
+        {e.count === 1 ? "Seen once" : `Seen ${num(e.count)} times`}, last <When iso={e.last_seen} />
         {e.count > 1 && (
           <>
             , first <When iso={e.first_seen} />
@@ -447,7 +447,7 @@ export function ErrorsScreen() {
                   <span className="cx-tag">{e.error_type ?? "Error"}</span>{" "}
                   <span className="cx-mono cx-error-message">{e.message ?? ""}</span>{" "}
                   <span className="cx-faint">
-                    {e.count > 1 ? `×${e.count} · ` : ""}last <When iso={e.last_seen} />
+                    {e.count > 1 ? `×${num(e.count)} · ` : ""}last <When iso={e.last_seen} />
                     {e.test_id ? ` · in ${testName(e.test_id)}` : ""}
                   </span>
                 </button>
@@ -460,7 +460,7 @@ export function ErrorsScreen() {
               isDisabled={list.isFetchingNextPage}
               onPress={() => void list.fetchNextPage()}
             >
-              {`Show more (${items.length} of ${total})`}
+              {`Show more (${num(items.length)} of ${num(total)})`}
             </Button>
           )}
         </div>

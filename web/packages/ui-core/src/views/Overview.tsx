@@ -25,7 +25,7 @@ import { SavedViews, useOpenedView } from "./SavedViews.tsx";
 import { ScrollCanvas } from "./ScrollCanvas.tsx";
 import { Segmented } from "./Segmented.tsx";
 import { useTestsFound } from "./testsFound.ts";
-import { plural } from "./words.ts";
+import { num, plural } from "./words.ts";
 
 type Level = "folder" | "file" | "cluster";
 /** A module cluster opened from its box (ADPT-01): the view lists all its files, wherever they are, and
@@ -509,7 +509,9 @@ export function OverviewScreen() {
     <Panes
       title="Overview"
       side={side}
-      meta={graph.data ? `${shown?.length ?? 0} ${noun} · ${drawn?.links.length ?? 0} dependencies` : undefined}
+      meta={
+        graph.data ? `${num(shown?.length ?? 0)} ${noun} · ${num(drawn?.links.length ?? 0)} dependencies` : undefined
+      }
       // No inspector until there is something in it: what the overlay marks, an opened cluster, or the
       // folder's reading order.
       inspector={
@@ -699,7 +701,7 @@ export function OverviewScreen() {
       {graph.isError || drawn?.placed.length === 0 ? null : drawn && drawn.links.length > BUSY && !asTable ? (
         <p className="cx-faint cx-one-line">
           {focus === undefined
-            ? `${drawn.links.length - inCycle} dependencies are drawn faint: point at a box to see its own, click to keep them${opens}.`
+            ? `${num(drawn.links.length - inCycle)} dependencies are drawn faint: point at a box to see its own, click to keep them${opens}.`
             : `Showing what ${label(focus)} uses and what uses it; the other dependencies are faint${inCycle > 0 ? ", except those in a cycle" : ""}.`}
         </p>
       ) : (
@@ -756,10 +758,10 @@ export function OverviewScreen() {
           {direct || cluster
             ? `This ${cluster ? "cluster" : "folder"} has more than ${DIRECT_LIMIT} files below it, so some of its own files with the fewest symbols may not be listed.`
             : level === "cluster"
-              ? `Only the ${graph.data.nodes.length} largest clusters are shown. Pick a folder in Files, then Clusters, to see the clusters there.`
+              ? `Only the ${num(graph.data.nodes.length)} largest clusters are shown. Pick a folder in Files, then Clusters, to see the clusters there.`
               : level === "folder"
-                ? `Only the ${graph.data.nodes.length} folders with the most symbols are shown. Pick a folder in Files, then Folders, to see the rest.`
-                : `Only the ${graph.data.nodes.length} files with the most symbols are shown. Switch to Folders and open a box, or pick a folder in Files, to see the files in it.`}
+                ? `Only the ${num(graph.data.nodes.length)} folders with the most symbols are shown. Pick a folder in Files, then Folders, to see the rest.`
+                : `Only the ${num(graph.data.nodes.length)} files with the most symbols are shown. Switch to Folders and open a box, or pick a folder in Files, to see the files in it.`}
         </p>
       )}
       {drawn && size && hasCanvas && (
@@ -782,7 +784,7 @@ export function OverviewScreen() {
         >
           <ScrollCanvas label={`Dependencies between ${noun}`}>
             <svg width={size.w * zoom} height={size.h * zoom} viewBox={`0 0 ${size.w} ${size.h}`}>
-              <title>{`${drawn.placed.length} ${noun} and ${drawn.links.length} dependencies; the table view lists them`}</title>
+              <title>{`${num(drawn.placed.length)} ${noun} and ${num(drawn.links.length)} dependencies; the table view lists them`}</title>
               <defs>
                 <LinkHead id="cx-arrow" />
               </defs>
@@ -804,7 +806,7 @@ export function OverviewScreen() {
                         hot={hot}
                         faint={!cycle && (focus !== undefined ? !hot : drawn.links.length > BUSY)}
                         cycle={cycle}
-                        title={`${label(l.src)} uses ${label(l.dst)}: ${l.count} (${l.kinds.join(", ")})${cycle ? ", part of an import cycle" : ""}`}
+                        title={`${label(l.src)} uses ${label(l.dst)}: ${num(l.count)} (${l.kinds.join(", ")})${cycle ? ", part of an import cycle" : ""}`}
                       />
                     );
                   })}

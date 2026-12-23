@@ -11,7 +11,7 @@ import { JobRetry } from "./JobRetry.tsx";
 import { useJobRun } from "./jobs.ts";
 import { Panes } from "./Panes.tsx";
 import { Segmented } from "./Segmented.tsx";
-import { langName, plural } from "./words.ts";
+import { langName, num, plural } from "./words.ts";
 
 const PAGE = 100;
 const STATUSES: FileStatus[] = ["fresh", "stale", "failed", "skipped"];
@@ -203,7 +203,7 @@ export function IndexStatusScreen() {
       meta={
         counts ? (
           <>
-            {`${total} files · ${counts.fresh} fresh`}
+            {`${plural(total, "file")} · ${num(counts.fresh ?? 0)} fresh`}
             {watch && ` · ${watchWords(watch.state, watch.reason)}`}
             {job && <span role="status">{` · ${jobWords(job)}`}</span>}
           </>
@@ -218,7 +218,7 @@ export function IndexStatusScreen() {
         onChange={setFilter}
       />
       {counts && total > 0 && counts.fresh === total && filter === "all" ? (
-        <p className="cx-empty">All {total} files are fresh.</p>
+        <p className="cx-empty">All {num(total)} files are fresh.</p>
       ) : null}
       <Table
         aria-label="Files"

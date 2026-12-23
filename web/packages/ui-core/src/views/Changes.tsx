@@ -13,7 +13,7 @@ import { GraphChanges } from "./GraphChanges.tsx";
 import { Panes } from "./Panes.tsx";
 import { SyntaxText } from "./Syntax.tsx";
 import { highlight, langOf } from "./syntax.ts";
-import { plural } from "./words.ts";
+import { num, plural } from "./words.ts";
 
 type Change = components["schemas"]["UncommittedChangeOut"];
 export type Uncommitted = components["schemas"]["UncommittedOut"];
@@ -305,7 +305,7 @@ export function ChangesScreen() {
               ? `No uncommitted changes since HEAD (${c.head.slice(0, 8)}).`
               : `Changed since HEAD (${c.head.slice(0, 8)}), staged or not.`}
           {c.total > c.items.length &&
-            ` Only the first ${c.items.length} of ${c.total} are listed: choose a folder to see the rest.`}
+            ` Only the first ${num(c.items.length)} of ${num(c.total)} are listed: choose a folder to see the rest.`}
         </p>
       )}
       {c && c.elsewhere.length > 0 && (
@@ -320,7 +320,7 @@ export function ChangesScreen() {
           </ul>
           {c.elsewhere_total > c.elsewhere.length && (
             <p className="cx-faint">
-              {`Only the first ${c.elsewhere.length} of ${c.elsewhere_total} are listed: choose a folder to see the rest.`}
+              {`Only the first ${num(c.elsewhere.length)} of ${num(c.elsewhere_total)} are listed: choose a folder to see the rest.`}
             </p>
           )}
         </section>
@@ -328,7 +328,7 @@ export function ChangesScreen() {
       {c && c.unread.length > 0 && (
         <p className="cx-empty">
           Changed, but could not be read to compare: <span className="cx-mono">{c.unread.join(", ")}</span>
-          {c.unread_total > c.unread.length && ` and ${c.unread_total - c.unread.length} more`}
+          {c.unread_total > c.unread.length && ` and ${num(c.unread_total - c.unread.length)} more`}
         </p>
       )}
       {/* Grouped by file, each a table: Symbol, Change, What changed (the mockup's Changes board). */}
@@ -337,7 +337,7 @@ export function ChangesScreen() {
           <li key={path}>
             <table className="cx-table cx-changes-table">
               <caption className="cx-rel-head">
-                <span className="cx-mono">{path}</span> <span className="cx-faint">{rows.length}</span>
+                <span className="cx-mono">{path}</span> <span className="cx-faint">{num(rows.length)}</span>
               </caption>
               <thead>
                 <tr>

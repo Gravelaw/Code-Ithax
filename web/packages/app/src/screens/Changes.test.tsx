@@ -307,7 +307,7 @@ describe("changes", () => {
     app("/changes", { changes: { ...CHANGES, truncated: true, total: 1500 } });
     expect(
       await screen.findByText(
-        "Changed since HEAD (c0ffee01), staged or not. Only the first 4 of 1500 are listed: choose a folder to see the rest.",
+        "Changed since HEAD (c0ffee01), staged or not. Only the first 4 of 1,500 are listed: choose a folder to see the rest.",
       ),
     ).toBeTruthy();
     cleanup();

@@ -113,7 +113,7 @@ function CardList({
   return (
     <section className="cx-cardlist" aria-label={`${label} · ${edges.length}`}>
       <h3 className="cx-rel-head">
-        {label} <span className="cx-faint">· {edges.length}</span>
+        {label} <span className="cx-faint">· {num(edges.length)}</span>
         {note && <span className="cx-faint"> · {note}</span>}
       </h3>
       {edges.length === 0 ? (

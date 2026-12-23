@@ -86,7 +86,7 @@ export function StatsTrend({ ws, prefix = "" }: { ws: string; prefix?: string })
           <p className="cx-faint">
             {items.length === 1
               ? `One snapshot, at commit ${shortRev(last.rev)}. The lines start with the next commit.`
-              : `${items.length} snapshots, from commit ${shortRev(first.rev)} to ${shortRev(last.rev)}${
+              : `${num(items.length)} snapshots, from commit ${shortRev(first.rev)} to ${shortRev(last.rev)}${
                   items.length >= TREND_LIMIT ? ` (the latest ${TREND_LIMIT})` : ""
                 }.`}
           </p>
