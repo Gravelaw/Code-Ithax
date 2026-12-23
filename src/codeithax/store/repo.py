@@ -23,6 +23,7 @@ from codeithax.core.ids import make_id
 from codeithax.core.models import Confidence, EdgeKind, FileFacts, Resolver, SymbolKind
 from codeithax.store.db import open_reader, open_workspace_db
 from codeithax.store.query import run_query
+from codeithax.store.routes import wanted_requests
 from codeithax.store.test_links import wanted_links
 
 _WORD = re.compile(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+|\d+")
@@ -48,8 +49,9 @@ def _first(rows: list[sqlite3.Row]) -> sqlite3.Row | None:
 # refs.hidden: what a ref is while no target is bound. A receiver is what a method is called on, by an imported
 # name (Reference.receiver): only the import tier binds it, and only to a variable.
 RECEIVER = 2
-_HOW = {0: None, 1: "hidden", RECEIVER: "receiver"}
-_UNBOUND = "CASE hidden WHEN 1 THEN 'hidden' WHEN 2 THEN 'receiver' END"
+_REQUEST = 3  # a web request (`api.GET("/users")`): its method is no name to look for in the project
+_HOW = {0: None, 1: "hidden", RECEIVER: "receiver", _REQUEST: "request"}
+_UNBOUND = "CASE hidden WHEN 1 THEN 'hidden' WHEN 2 THEN 'receiver' WHEN 3 THEN 'request' END"
 
 
 def now() -> str:
@@ -649,7 +651,11 @@ class Store:
 
     def _unresolve(self, c: sqlite3.Connection, where: str, params: tuple[Any, ...]) -> None:
         """Turn matching refs back into unresolved refs and drop the evidence they produced."""
-        c.execute(f"DELETE FROM idx.edge_evidence WHERE ref_id IN (SELECT id FROM idx.refs WHERE {where})", params)
+        c.execute(
+            f"""DELETE FROM idx.edge_evidence WHERE ref_id IN (SELECT id FROM idx.refs WHERE {where})
+                AND resolver<>{int(Resolver.ROUTE)}""",  # what the name means says nothing of where the request goes
+            params,
+        )
         c.execute(f"UPDATE idx.refs SET dst=NULL, how={_UNBOUND} WHERE {where}", params)
 
     def _delete_file_facts(self, c: sqlite3.Connection, file_id: int, keep: set[int]) -> None:
@@ -683,8 +689,8 @@ class Store:
             )
         # This file's own structural evidence and refs are rebuilt from scratch.
         c.execute(
-            "DELETE FROM idx.edge_evidence WHERE file_id=? AND resolver IN (?, ?)",
-            (file_id, int(Resolver.NAMING), int(Resolver.TREESITTER)),
+            "DELETE FROM idx.edge_evidence WHERE file_id=? AND resolver IN (?, ?, ?)",
+            (file_id, int(Resolver.NAMING), int(Resolver.TREESITTER), int(Resolver.ROUTE)),
         )
         c.execute("DELETE FROM idx.entry_points WHERE file_id=?", (file_id,))
         c.execute("DELETE FROM idx.refs WHERE file_id=?", (file_id,))
@@ -875,7 +881,7 @@ class Store:
                 if src is None:
                     continue
                 target = new_sids.get(r.local_target) if r.local_target else None
-                held = RECEIVER if r.receiver else int(r.hidden)
+                held = RECEIVER if r.receiver else _REQUEST if r.request else int(r.hidden)
                 cur = c.execute(
                     """INSERT INTO idx.refs(file_id, src, name_sid, qualifier, kind, line, col, args, dst, how,
                        lookup, nargs, hidden)
@@ -897,6 +903,10 @@ class Store:
                     ),
                 )
                 ref_at.setdefault((r.line, r.col), int(cur.lastrowid or 0))
+                if r.request:
+                    c.execute(
+                        "INSERT INTO idx.requests(ref_id, method, path) VALUES (?,?,?)", (cur.lastrowid, *r.request)
+                    )
                 if target is not None:
                     self._add_evidence(
                         c,
@@ -976,7 +986,7 @@ class Store:
         cols = """SELECT r.id, r.file_id, r.src, f.lang, n.s AS name, r.qualifier, r.kind, r.dst, r.how, r.hidden
                FROM {refs} JOIN idx.files f ON f.id=r.file_id JOIN idx.strs n ON n.id=r.name_sid
                WHERE ((r.dst IS NULL AND (r.how IS NULL OR r.how='external'))
-                     OR r.how IN ('import', 'name', 'receiver'))"""
+                     OR r.how IN ('import', 'name', 'receiver', 'request'))"""
         if changed is None:
             return [dict(r) for r in self._own(cols.format(refs="idx.refs r"))]
         # From the changed files' own refs and their dependents' (refs_file, ref_deps_file), not from every
@@ -1413,10 +1423,32 @@ class Store:
                 )
                 resolved += 1
             self._settle_cpp(c, changed)
+            self._link_requests(c)
             self._refresh_edges(c)
             self._link_tests(c)
             c.execute("UPDATE idx.meta SET value=CAST(value AS INTEGER)+1 WHERE key='index_gen'")
         return resolved
+
+    def _link_requests(self, c: sqlite3.Connection) -> None:
+        """Bring the ``calls`` edges from web requests to route handlers in line with the index as it is now
+        (``store.routes``). Only what changed is written, so an unchanged link keeps its edge."""
+        want = wanted_requests(c)
+        rows = c.execute(
+            f"""SELECT ev.rowid, ev.ref_id, e.dst FROM idx.edge_evidence ev INDEXED BY edge_evidence_route
+                CROSS JOIN idx.edges e WHERE e.id=ev.edge_id AND ev.resolver={int(Resolver.ROUTE)}
+                  AND e.kind={int(EdgeKind.CALLS)}"""
+        )
+        have = {(int(ref_id), int(dst)): int(rowid) for rowid, ref_id, dst in rows}
+        c.executemany("DELETE FROM idx.edge_evidence WHERE rowid=?", [(r,) for k, r in have.items() if k not in want])
+        for ref_id, handler in sorted(want - have.keys()):
+            src, file_id, line, args, fhash = c.execute(
+                """SELECT r.src, r.file_id, r.line, r.args, f.content_hash FROM idx.refs r
+                   JOIN idx.files f ON f.id=r.file_id WHERE r.id=?""",
+                (ref_id,),
+            ).fetchone()
+            self._add_evidence(
+                c, src, handler, EdgeKind.CALLS, Resolver.ROUTE, Confidence.MEDIUM, file_id, line, args, fhash, ref_id
+            )
 
     def _link_tests(self, c: sqlite3.Connection) -> None:
         """Bring the ``tests`` edges in line with what the index implies now (``store.test_links``), and the
@@ -1986,12 +2018,16 @@ class Store:
         return [self._symbol(r) for r in rows]
 
     def refs_on_line(self, path: str, line: int) -> list[RefRow]:
-        """Names used on one line of a file, with what each resolved to."""
+        """Names used on one line of a file, with what each resolved to: for the name of a web request that is no
+        symbol of the project (`api.GET`), the handler of its route."""
         rows = self._read(
-            """SELECT n.s AS name, r.qualifier, r.kind, r.col, ds.s AS target, r.how,
+            f"""SELECT n.s AS name, r.qualifier, r.kind, r.col, ds.s AS target,
+                      IIF(r.dst IS NULL AND e.dst IS NOT NULL, 'route', r.how) AS how,
                       (SELECT MAX(ev.confidence) FROM idx.edge_evidence ev WHERE ev.ref_id=r.id) AS confidence
                FROM idx.refs r JOIN idx.files f ON f.id=r.file_id JOIN idx.strs p ON p.id=f.path_sid
-               JOIN idx.strs n ON n.id=r.name_sid LEFT JOIN idx.strs ds ON ds.id=r.dst
+               JOIN idx.strs n ON n.id=r.name_sid
+               LEFT JOIN idx.edge_evidence q ON q.ref_id=r.id AND q.resolver={int(Resolver.ROUTE)}
+               LEFT JOIN idx.edges e ON e.id=q.edge_id LEFT JOIN idx.strs ds ON ds.id=COALESCE(r.dst, e.dst)
                WHERE p.s=? AND r.line=? AND r.how IS NOT 'receiver' ORDER BY r.col""",
             (path, line),
         )

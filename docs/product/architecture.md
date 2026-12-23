@@ -102,7 +102,7 @@ FileFacts holds definitions, unresolved references, imports, blocks and test mar
 
 ## Symbol resolution tiers
 
-Edges come from five static resolvers of rising precision, plus three other kinds of evidence: coverage, stack traces and LLM suggestions. A higher tier never adds a duplicate edge: it upgrades the existing edge's resolver and confidence, or removes an edge it proves wrong.
+Edges come from five static resolvers of rising precision, plus four other kinds of evidence: routes, coverage, stack traces and LLM suggestions. A higher tier never adds a duplicate edge: it upgrades the existing edge's resolver and confidence, or removes an edge it proves wrong.
 
 | Tier | Resolver | Runs | Languages | Confidence | Cost |
 | --- | --- | --- | --- | --- | --- |
@@ -111,6 +111,7 @@ Edges come from five static resolvers of rising precision, plus three other kind
 | 2 | jedi | Background, Python files after save | Python | high | Medium, in process |
 | 3 | scip (scip-python, scip-typescript, scip-clang) | Background job, on demand or nightly | All | high | High, whole project, minutes on large repos |
 | 4 | lsp (clangd, pyright, tsserver) | On demand for one symbol, as an `lsp` job (ADR-72) | All | high | Medium per query, long-lived server (closed after 10 minutes unused) |
+| — | route (a web client's request matched to the route it fits, ADR-90) | Always, after indexing | Requests in JavaScript and TypeScript; routes in Python and JavaScript | medium | Very low |
 | — | coverage (per-test runtime data) | After a coverage job | All | high, but only for code that ran | High, one run per test for JS and C++ |
 | — | runtime (stack traces; calls seen in a pytest coverage run, ADR-35) | Whenever an error is traced; after a coverage job | All (calls seen: Python) | high, for the calls the trace or run shows, while both files are unchanged | None extra for traces; a profile hook during the coverage run |
 | — | llm (suggestion) | On request, for low-confidence calls | All | Suggestion only: shown dotted, never upgrades other edges, promoted only when runtime, coverage or a precise indexer agrees | Provider cost per request |

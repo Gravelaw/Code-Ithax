@@ -505,8 +505,9 @@ graph lane (concepts, guided exploring), keep their own lists.
    Tests screen says they were not looked for (TEST-01, ADR-88). Done too: the
    suspects of an error count code changed since HEAD (TRACE-05), and Edges changed leaves out uses of names
    outside the project unless asked for (HIST-06).
-6. Mid-level: a web client's call to a path (`api.GET("/api/v1/...")`) linked to the route that serves it,
-   and never to an unrelated constant called `GET` (IDX-05). Needs a spec line first.
+6. Mid-level: done (this PR): a web client's call to a path (`api.GET("/api/v1/...")`) is linked to the route that
+   serves it, and never to an unrelated constant called `GET` (IDX-08, ADR-90). Left: prefixes that another file
+   gives a router.
 7. Staff (graph overlays, VIEW-07, and saved views, VIEW-09, are done):
    dependency rules that say which folders may use which, checked on each index pass (an idea for later, 2026-12-23: it helps large
    teams more than a reader);

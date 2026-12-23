@@ -794,11 +794,17 @@ class _Extractor:
 
         values = {s.qualname for s in self.facts.definitions if s.kind in (SymbolKind.VARIABLE, SymbolKind.CONSTANT)}
 
+        def module_own(r: Reference) -> bool:
+            """Whether a name is what the module defines, not what this function or one around it imports."""
+            own = r.qualifier is None and r.name in self._module_names
+            here = r.name in self._imported_in.get(r.src_qualname, ())
+            return own and not here and self._enclosing(r.src_qualname, r.name) is not _IMPORTED
+
         def constant(r: Reference) -> bool:
             """Whether what a method is called on is a module's constant or variable: one of this file, or an
             imported name in capitals. Another imported name may as well be a module or a class, whose use
             the call itself already shows: the import tier tells."""
-            if r.qualifier is None and r.name in self._module_names and r.name not in aliases:
+            if module_own(r):
                 return self._module_names[r.name] in values
             return r.name.isupper()
 
@@ -809,7 +815,7 @@ class _Extractor:
                 _, cls, attr = str(r.local_target).split(":", 2)
                 return self._class_members.get(cls, {}).get(attr) in self._getters
             if id(r) in self._receivers and not constant(r):
-                r.receiver = r.qualifier is None and r.name in named
+                r.receiver = r.qualifier is None and r.name in named and not module_own(r)
                 return r.receiver
             if r.passed:  # a bare name is kept only when it names a function or class defined around it
                 found = None if r.qualifier else self._enclosing(r.src_qualname, r.name)

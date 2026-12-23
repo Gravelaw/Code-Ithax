@@ -22,7 +22,7 @@ from tree_sitter import Language, Node, Parser, Query, QueryCursor
 from codeithax.core.models import Definition, EdgeKind, FileFacts, ImportFact, Reference, SymbolKind
 from codeithax.lang.base import SubProject
 from codeithax.lang.common import _body_hash, _count_errors, _count_lines, _first_error, _text, generated_comments
-from codeithax.lang.entries import js_entries
+from codeithax.lang.entries import js_entries, js_request, js_serves
 
 _JS = Language(tree_sitter_javascript.language())
 _TS = Language(tree_sitter_typescript.language_typescript())
@@ -609,12 +609,14 @@ class _Extractor:
                 arg_text = " ".join(_text(args).split())[:200] if args is not None else None
                 spec = _string(args.named_children[0]) if args is not None and args.named_children else None
                 line, col = n.start_point[0] + 1, n.start_point[1]
+                asked = js_request(n) if n.type == "call_expression" else None
                 obj = fn.child_by_field_name("object") if fn is not None and fn.type == "member_expression" else None
                 if fn is not None and fn.type == "identifier" and _text(fn) == "require":
                     if spec is not None:  # require(name) with a computed name: neither a call nor an import
                         refs.append(Reference(owner_q, specifier_module(self.path, spec), EdgeKind.IMPORTS, line))
                 elif fn is not None and fn.type == "identifier":
                     refs.append(Reference(owner_q, _text(fn), EdgeKind.CALLS, line, col, arg_text))
+                    refs[-1].request = asked if _text(fn) not in hidden else None
                 elif obj is not None and fn is not None:
                     attr = _text(fn.child_by_field_name("property"))
                     call = Reference(owner_q, attr, EdgeKind.CALLS, line, col, arg_text)
@@ -622,6 +624,7 @@ class _Extractor:
                         call.local_target = f"__member__:{this_q}:{attr}"
                     elif obj.type != "super":
                         call.qualifier = _dotted(obj)
+                    call.request = asked
                     refs.append(call)
                     if _dotted(obj) is None:
                         stack.append((obj, this_q))  # a computed object: `make().run()` calls make too
@@ -657,7 +660,11 @@ class _Extractor:
             return r.name in self._module_names or r.name in aliases
 
         self.facts.references = [r for r in self.facts.references if resolvable(r)]
+        serves = js_serves(self.facts)
         for r in self.facts.references:
+            own = r.qualifier is None and (r.name in self._module_names or r.name in aliases)
+            if serves or own:  # a `fetch` of this file, or an imported one, may do anything
+                r.request = None
             if r.local_target and r.local_target.startswith("__member__:"):
                 _, cls, attr = r.local_target.split(":", 2)
                 r.local_target = self._class_members.get(cls, {}).get(attr)

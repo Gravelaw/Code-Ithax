@@ -56,6 +56,7 @@ class Resolver(IntEnum):
     LSP = 4
     COVERAGE = 5
     RUNTIME = 6
+    ROUTE = 7  # a request's path matched to a route (ADR-90): beside the tiers, not above them
 
 
 CODE_TABLES: dict[str, type[IntEnum]] = {
@@ -122,6 +123,9 @@ class Reference:
     # What a method is called on, by an imported name (`logger` in `logger.info()`): a read when the name turns
     # out to be a variable of the project, and nothing when it is a module or a class, as the call shows its use.
     receiver: bool = False
+    # The HTTP request a call makes, as (method, path): `api.GET("/users/{id}")`. "" for a method the code does
+    # not say, `{}` for a part of the path it fills in.
+    request: tuple[str, str] | None = None
 
 
 @dataclass(slots=True)

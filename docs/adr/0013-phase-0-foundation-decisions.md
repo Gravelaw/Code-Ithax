@@ -3558,3 +3558,36 @@ helper in `benchmarks/` with any other name. Ruled out: reading `asv.conf.json` 
   3. Only the project as a whole gets them. A folder without a reading order still shows no inspector.
 - Consequences: a project of one file that nothing imports, with no entry point, still shows nothing. A library
   has no start, so it gets only what its files import. The first screen has an inspector on more projects.
+
+## ADR-90 A web client's request is a call to the handler of its route
+
+- Status: accepted (2026-12-23). Extends ADR-51 (routes are entry points).
+- Problem: reading stopped at the network. `api.GET("/api/v1/ws/{ws}/symbols")` in the browser app led nowhere,
+  or by its name alone to an unrelated constant called `GET`, and the handler that answers it showed no caller.
+  A change to the handler did not reach the screens that depend on it.
+- Decision:
+  1. The JavaScript and TypeScript adapter keeps the method and path of a call that makes a request
+     (`Reference.request`, table `requests`, index version 51): `x.get("/p")`, `x.GET("/p")` and the other
+     methods, and `fetch("/p", { method })`. What the code fills in is `{}`; the query, and a server address
+     filled in before the path (`${base}/p`), are left out. Not read as requests: an address with a host
+     (another server's paths are not the project's), a call given a function (a mock's handler), and every call in
+     a file that uses a Node server framework, where `app.get("/p", list)` declares a route.
+  2. At the end of every index pass each request is matched to the routes the entry points hold
+     (`store/routes.py`). A segment the route spells out must be spelled out by the request; a parameter takes any.
+     Of the routes that fit, the one that spells out most wins, as `/users/me` does over `/users/{id}`. When two
+     handlers are left there is no link: a wrong step costs a reader more than a missing one. A route declared in a
+     test file answers only tests.
+  3. The link is a `calls` edge from the calling symbol to the handler, medium confidence, resolver `route`. So
+     Callers, Flows, Impact, Explore and the tests of a handler follow it without knowing of it. It stands beside
+     what the name itself means: a client of the project (`http.get`) keeps its own call, and a precise answer for
+     the name does not remove the link. Go to definition on the method leads to the handler when the name is no
+     symbol of the project. The method's name is never matched by name alone.
+  4. A route on a FastAPI `APIRouter(prefix=...)` or Flask `Blueprint(url_prefix=...)` of the same file has the
+     prefix in its path, in Flows too.
+- Consequences: on this repository 181 of 184 requests are linked; two of the others go to the Jupyter
+  extension, whose routes are not read, and one works out its last segment. Matching takes 35 ms a pass here.
+  A prefix given in another file (`include_router(prefix=)`, `register_blueprint`, Django's `include`, Express's
+  `app.use`) or a client's own base path (`baseURL`) is not known, so those requests have no link.
+- Rules out: matching the end of a path when the whole does not fit (`/items` is in many routers); guessing
+  between two servers; a new edge kind, which every reader of the graph would have to learn; and, for now, requests
+  in Python, whose tests already reach handlers through coverage and runtime calls.

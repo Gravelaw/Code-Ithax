@@ -103,6 +103,7 @@ CREATE INDEX IF NOT EXISTS edge_evidence_ref ON edge_evidence(ref_id);
 -- indexes hold only those few rows, so that costs no scan of every edge, and nothing on other writes.
 CREATE INDEX IF NOT EXISTS edges_tests ON edges(kind) WHERE kind = 9;     -- EdgeKind.TESTS
 CREATE INDEX IF NOT EXISTS edges_covers ON edges(kind) WHERE kind = 10;   -- EdgeKind.COVERS
+CREATE INDEX IF NOT EXISTS edge_evidence_route ON edge_evidence(edge_id) WHERE resolver = 7;    -- Resolver.ROUTE
 CREATE INDEX IF NOT EXISTS edge_evidence_runtime ON edge_evidence(edge_id) WHERE resolver = 6;  -- Resolver.RUNTIME
 
 -- LLM-suggested edges never change confidence (ADR-12). Kept apart.
@@ -128,10 +129,11 @@ CREATE TABLE IF NOT EXISTS refs (
                                                  -- external: names an import whose target is not indexed;
                                                  -- hidden: a local binding hides the name (no name guess);
                                                  -- receiver: what a method is called on, by an imported name
-                                                 -- that is no variable of the project (not a read, no guess)
+                                                 -- that is no variable of the project (not a read, no guess);
+                                                 -- request: a web request's method (`api.GET`), no guess
   lookup TEXT,                                   -- C++ calls the file left: scopes to look in (JSON)
   nargs INTEGER,                                 -- and their argument count
-  hidden INTEGER NOT NULL DEFAULT 0              -- how goes back to 'hidden' (1) or 'receiver' (2) when dst is lost
+  hidden INTEGER NOT NULL DEFAULT 0              -- how goes back to 'hidden' (1) or 'receiver' (2) or 'request' (3) when dst is lost
 );
 CREATE INDEX IF NOT EXISTS refs_name ON refs(name_sid);
 CREATE INDEX IF NOT EXISTS refs_dst ON refs(dst);
@@ -205,6 +207,14 @@ CREATE TABLE IF NOT EXISTS entry_points (
 CREATE INDEX IF NOT EXISTS entry_points_file ON entry_points(file_id);
 CREATE INDEX IF NOT EXISTS entry_points_sid ON entry_points(sid);
 CREATE INDEX IF NOT EXISTS entry_points_ref ON entry_points(ref_id);
+
+-- The HTTP request a call makes, `api.GET("/users/{id}")` (ADR-90). Every pass matches them to the routes of
+-- entry_points (store/routes.py).
+CREATE TABLE IF NOT EXISTS requests (
+  ref_id INTEGER PRIMARY KEY REFERENCES refs(id) ON DELETE CASCADE,
+  method TEXT NOT NULL,                          -- '' when the code does not say
+  path TEXT NOT NULL                             -- {} for a part the code fills in
+);
 
 -- Read-only views with text keys, for query_graph and debugging.
 CREATE VIEW IF NOT EXISTS v_symbols AS

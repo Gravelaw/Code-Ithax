@@ -16,6 +16,7 @@ export const RESOLVER_WORDS: Record<string, string> = {
   lsp: "language server",
   coverage: "coverage",
   runtime: "seen running",
+  route: "web address",
   llm: "suggestion",
 };
 
@@ -29,6 +30,7 @@ export const FOUND_BY: Record<string, string> = {
   lsp: "the language server, the tool editors use for Go to definition",
   coverage: "a test run that recorded which lines it ran",
   runtime: "a test run or a stack trace that shows this very call",
+  route: "matching the web address the code asks for to a route of the server",
   llm: "a language model: check it before relying on it",
 };
 
@@ -46,6 +48,8 @@ export const DISPUTED = "Disputed: a closer check of this call could not confirm
  * (a module or class containing what it defines), not a confirmed guess. */
 export function means(confidence: Confidence, resolver: string): string {
   if (confidence === "high" && resolver === "treesitter") return "High confidence: the code says so directly.";
+  if (resolver === "route")
+    return "Medium confidence: the web address this call asks for fits this route, but nothing confirmed it.";
   return MEANS[confidence];
 }
 
