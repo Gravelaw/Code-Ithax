@@ -37,6 +37,21 @@ afterEach(() => {
 
 const flows = () => HELP.Flows?.what ?? "missing";
 
+// First in this file: a tip shown a moment ago, by another test, makes the next one show with no delay.
+it("shows a tip to a pointer that rests on a link, and keeps it while the pointer is on the tip", async () => {
+  renderAt("/settings");
+  const link = await screen.findByRole("link", { name: "Flows" });
+  const user = userEvent.setup();
+  await user.pointer([{ target: document.body }, { target: link }]);
+  expect(screen.queryByRole("tooltip")).toBeNull(); // passing over shows nothing
+  const tip = await screen.findByRole("tooltip");
+  await user.hover(tip);
+  await new Promise((r) => setTimeout(r, 500));
+  expect(screen.queryByRole("tooltip")).toBe(tip);
+  await user.unhover(tip);
+  await waitFor(() => expect(screen.queryByRole("tooltip")).toBeNull());
+});
+
 it("has help for every screen in the navigation, and for nothing else", async () => {
   renderAt("/stats");
   const nav = await screen.findByRole("navigation", { name: "Screens" });

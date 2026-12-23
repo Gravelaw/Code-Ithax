@@ -320,6 +320,12 @@ def create_app(services: Services, token: str, port: int, webui: Path = WEBUI) -
     async def open_ws(body: OpenWorkspace) -> dict[str, Any]:
         return await call(services.open_workspace, Path(body.root).expanduser())
 
+    @app.post("/api/v1/sample", response_model=m.WorkspaceOut)
+    async def open_sample() -> dict[str, Any]:
+        """Open the tutorial's sample project and index it. The first time it is copied to Code-Ithax's own
+        folder; after that the copy is opened as it was left (NAV-08, ADR-99)."""
+        return await call(services.open_sample)
+
     @app.get("/api/v1/ws/{ws}", response_model=m.WorkspaceDetailOut)
     async def get_ws(ws: str) -> dict[str, Any]:
         return await call(services.workspace, ws)

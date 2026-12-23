@@ -31,7 +31,12 @@ REQUIRED = (
     "codeithax/runner/py_block/codeithax_block.py",
     "codeithax/store/schema_index.sql",
     "codeithax/store/schema_state.sql",
+    "codeithax/sample/tinyshop/README.md",
+    "codeithax/sample/tinyshop/tinyshop/cart.py",
+    "codeithax/sample/tinyshop/tests/test_cart.py",
 )
+# The tutorial's sample project is shipped whole, its own tests too.
+SAMPLE = "codeithax/sample/"
 # The same for codeithax-jupyter: the panel page, what turns the server extension on, and the JupyterLab extension
 # where JupyterLab looks for it. All but the second are built and ignored by git.
 JUPYTER_DATA = "codeithax_jupyter-{version}.data/data"
@@ -75,7 +80,7 @@ def problems(dist: Path, version: str, tag: str | None = None, jupyter: bool = F
             out.append(f"{wheel.name}: no web app script under codeithax/webui/assets/")
         if f"{name}-{version}.dist-info/licenses/LICENSE" not in names:
             out.append(f"{wheel.name}: no LICENSE in its dist-info")
-        out += [f"{wheel.name}: ships {n}" for n in names if any(_forbidden(n, f) for f in FORBIDDEN)]
+        out += [f"{wheel.name}: ships {n}" for n in names if any(_forbidden(n, f) for f in _never(n))]
         out += [f"{wheel.name}: {p}" for p in _metadata_problems(wheel, f"{name}-{version}.dist-info/METADATA")]
     for sdist in sdists:
         with tarfile.open(sdist) as t:
@@ -129,6 +134,10 @@ def _pypi_readme() -> ModuleType:
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+def _never(name: str) -> tuple[str, ...]:
+    return tuple(f for f in FORBIDDEN if f != "tests/") if name.startswith(SAMPLE) else FORBIDDEN
 
 
 def _forbidden(name: str, pattern: str) -> bool:

@@ -8681,6 +8681,25 @@
         "summary": "Prove"
       }
     },
+    "/api/v1/sample": {
+      "post": {
+        "description": "Open the tutorial's sample project and index it. The first time it is copied to Code-Ithax's own\nfolder; after that the copy is opened as it was left (NAV-08, ADR-99).",
+        "operationId": "open_sample_api_v1_sample_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Open Sample"
+      }
+    },
     "/api/v1/settings/editor": {
       "get": {
         "description": "The user's editor command, read only: `codeithax editor set` sets it (ADR-30).",

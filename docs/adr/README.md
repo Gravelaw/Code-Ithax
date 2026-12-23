@@ -92,3 +92,4 @@ checks in AGENTS.md "Code Review Rules" (ADR-26).
 | 96 | A coding agent's plan is used from the agent, and API keys are set up by answering questions | [0013](0013-phase-0-foundation-decisions.md#adr-96-a-coding-agents-plan-is-used-from-the-agent-and-api-keys-are-set-up-by-answering-questions) |
 | 97 | In VS Code, the editor's own models write explanations and summaries | [0013](0013-phase-0-foundation-decisions.md#adr-97-in-vs-code-the-editors-own-models-write-explanations-and-summaries) |
 | 98 | Motion shows where things went, from tokens, and never after a key press | [0013](0013-phase-0-foundation-decisions.md#adr-98-motion-shows-where-things-went-from-tokens-and-never-after-a-key-press) |
+| 99 | The tutorial is done in the app itself, on the person's own copy of a sample project | [0013](0013-phase-0-foundation-decisions.md#adr-99-the-tutorial-is-done-in-the-app-itself-on-the-persons-own-copy-of-a-sample-project) |

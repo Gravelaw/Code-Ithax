@@ -534,8 +534,8 @@ graph lane (concepts, guided exploring), keep their own lists.
 
 **Newcomers lane** (owner, 2026-12-23: a basic tutorial or tooltips for people new to the app):
 
-1. Done (this PR): what each screen is for and what its words mean, as tips, behind a ? and in Help (NAV-08).
-2. Next: a five-step tutorial on the sample project, offered once and then opened from Help (NAV-08).
+1. Done (PR 409): what each screen is for and what its words mean, as tips, behind a ? and in Help (NAV-08).
+2. Done (PR 410): a five-step tutorial on the sample project, offered once and then opened from Help (NAV-08, ADR-99).
 
 ## Repository layout
 

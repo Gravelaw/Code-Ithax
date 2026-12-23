@@ -4,6 +4,8 @@ import { HELP, type Word } from "./words.ts";
 
 /** How long the pointer rests on something before its tip shows: long enough to pass over on the way. */
 const TIP_DELAY = 600;
+/** How long it stays once the pointer has left: long enough to move onto the tip, which then stays (WCAG 1.4.13). */
+const TIP_STAYS = 300;
 
 /** A few words about a control, on hover and on keyboard focus. The control must be one that takes focus. A
  * touch screen shows no tips: what one says is also behind the ? beside the screen's title and in Help. */
@@ -18,7 +20,7 @@ export function Tip({
 }) {
   if (!text) return children;
   return (
-    <TooltipTrigger delay={TIP_DELAY} closeDelay={0}>
+    <TooltipTrigger delay={TIP_DELAY} closeDelay={TIP_STAYS}>
       {children}
       <Tooltip className="cx-tip" placement={placement} offset={6}>
         {text}
