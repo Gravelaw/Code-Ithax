@@ -1020,8 +1020,8 @@ describe("the extension", () => {
 });
 
 describe("AI on the plan the person has in VS Code (ADR-97)", () => {
-  const start = async () => {
-    await serverRuns();
+  const start = async (server = true) => {
+    if (server) await serverRuns();
     const kept = new Map<string, unknown>();
     const globalState = {
       get: (k: string) => kept.get(k),
@@ -1043,6 +1043,13 @@ describe("AI on the plan the person has in VS Code (ADR-97)", () => {
       ["/api/v1/ws/w1/errors/e1/answer", { answer: "an answer", model: "GPT", suspects: ["py:a:f"] }],
     ]);
     expect(fake.panels[0]?.webview.html).toContain('data-to="/errors?error=e1"');
+  });
+
+  it("says each time that no server is running", async () => {
+    fake.settings["server.start"] = false;
+    const run = await start(false);
+    for (const command of ["explainError", "explainError", "writeSummary", "writeSummary"]) await run(command);
+    expect(fake.warnings).toEqual(Array(4).fill("No Code-Ithax server is running. Start one with: codeithax serve"));
   });
 
   it("traces the clipboard first, and says when it holds no stack trace", async () => {

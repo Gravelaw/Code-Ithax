@@ -502,6 +502,7 @@ export function activate(context: vscode.ExtensionContext): void {
   // model of VS Code's writes it. Only these commands start it.
   /** The workspace of the cursor's folder, or of the first folder. */
   async function chosenWorkspace(): Promise<string | null> {
+    shownError = ""; // a command run again says its failure again, which ask() would say once
     const editor = vscode.window.activeTextEditor;
     const folder =
       (editor && vscode.workspace.getWorkspaceFolder(editor.document.uri)) ?? vscode.workspace.workspaceFolders?.[0];
