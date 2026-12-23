@@ -526,7 +526,7 @@ def test_sharing_says_when_git_ignores_the_notes_folder(
     ],
 )
 def test_ignore_lines_are_read_as_git_reads_them(tmp_path: Path, lines: str, ignored: bool) -> None:
-    (tmp_path / ".gitignore").write_text(lines + "\n")
+    (tmp_path / ".gitignore").write_text(lines + "\n", "utf-8")
     rel = ".codeithax/notes/note.json"
     assert gitignored(tmp_path, rel) is ignored
     if (git := shutil.which("git")) is not None:  # the program agrees

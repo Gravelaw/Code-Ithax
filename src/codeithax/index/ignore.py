@@ -54,11 +54,12 @@ class IgnoreRules:
             for name in IGNORE_FILES if folder == "" else IGNORE_FILES[:1]:
                 f = self.root / folder / name
                 try:
-                    lines += f.read_text("utf-8", "replace").splitlines()
+                    lines += f.read_text("utf-8-sig", "replace").splitlines()
                 except OSError:
                     continue
             if folder == "":
                 lines += load_skip(self.root)  # the user's skip setting (ADR-71), after the files: it wins
+            lines = [line for line in lines if _readable(line)]
             self._specs[folder] = pathspec.GitIgnoreSpec.from_lines(lines) if lines else None
         return self._specs[folder]
 
@@ -88,6 +89,16 @@ class IgnoreRules:
             if self.match("/".join(parts[:i]), is_dir=True):
                 return True
         return self.match(rel, is_dir)
+
+
+def _readable(line: str) -> bool:
+    """Whether pathspec can read an ignore line. It raises on some that git passes over (a lone `!`), and one
+    such line must not stop the index."""
+    try:
+        pathspec.GitIgnoreSpec.from_lines([line])
+    except (ValueError, re.error):
+        return False
+    return True
 
 
 _IN_CLASS = r"\\.|\[:\w*:\]|[^\]\\]"
