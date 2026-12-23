@@ -1,5 +1,5 @@
-/* What moves, in one place (design/system/README.md, "Motion"). Only opacity, colour and transform change, so
-   nothing is laid out again; every duration is a token, which reduced motion and key presses set to 0. */
+/* What moves, in one place (design/system/README.md, "Motion"). Only opacity, colour and transform change (and
+   what a sliding pane uncovers, by clip-path), so nothing is laid out again; every duration is a token, which reduced motion and key presses set to 0. */
 @keyframes cx-fade {
   from {
     opacity: 0;
@@ -53,7 +53,7 @@
 .cx-seg-thumb,
 .cx-tab-line {
   transition-duration: var(--duration-base);
-  transition-property: translate, width, height;
+  transition-property: translate;
   transition-timing-function: var(--ease-move);
 }
 /* Menus and popovers open from the button they belong to, and leave faster than they came. */

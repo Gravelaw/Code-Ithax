@@ -81,7 +81,7 @@ Motion answers one question: where did that go, or where did this come from? Whe
 Rules:
 
 - **Keys are instant.** After a key press only a graph's boxes move. People press keys often and fast, and a move would lag behind them.
-- **Only `opacity`, colour and `transform` change** (a graph's own drawing aside), so the page is laid out once, not on every frame.
+- **Only `opacity`, colour and `transform` change** (with `clip-path` for what a folding pane uncovers, and a graph's own drawing), so the page is laid out once, not on every frame.
 - **Nothing waits for motion.** A click during a move works, and the newest change wins.
 - **Never:** loops, spinners, bounce, one row after another, or a graph laid out again because the pointer moved over it. Live numbers change without moving. Use `ProgressBar` with counts for longer jobs.
 - **Reduced motion** (the system's, VS Code's, or Settings, Appearance) sets every duration to 0 in one place, `ui-core/src/base.css`. So every duration and easing in a stylesheet is a token; `tokens/usage.test.ts` checks it. CSS motion lives in `views/motion.css`, the rest in `ui-core/src/motion.ts`.

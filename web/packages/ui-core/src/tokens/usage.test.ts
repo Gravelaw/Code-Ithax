@@ -30,11 +30,6 @@ function rawValues(text: string, path = "x.css"): string[] {
     [/\bfont-size:\s*[\d.]+(?:px|rem)\b/, () => true],
     // 1px and 2px are hairlines (a tiny swatch's corners, row gaps); anything larger is a token.
     [/\bborder-radius:\s*([^;]*)/, (m) => /(?<![\w.])(?:[3-9]|\d{2,})px/.test(m[1] ?? "")],
-    // Motion: durations and easings are tokens, and what moves is named (never `all`).
-    [
-      /\b(?:transition|animation)[\w-]*:\s*([^;]*)/,
-      (m) => /(?<![\w-])(?:[\d.]+m?s|ease|linear|all)\b|cubic-/.test(m[1] ?? ""),
-    ],
     [
       /\b(?:margin|padding|gap|row-gap|column-gap)(?:-[a-z]+)?:\s*([^;]*)/,
       (m) => /(?<![\w.])-?(?:[3-9]|\d{2,})px/.test(m[1] ?? ""),
@@ -55,6 +50,15 @@ function rawValues(text: string, path = "x.css"): string[] {
   return out;
 }
 
+/** Transitions and animations with a duration or easing that is not a token, or that name no property (`all`).
+ * Read as whole declarations, since a list of transitions takes a line each. */
+function rawMotion(text: string, path = "x.css"): string[] {
+  const code = text.replace(/\/\*[\s\S]*?\*\//g, (c) => c.replace(/[^\n]/g, " "));
+  return [...code.matchAll(/(?<![\w-])(?:transition|animation)[\w-]*\s*:\s*([^;}]*)/g)]
+    .filter((m) => /(?<![\w-])(?:\.?\d[\d.]*m?s|ease|linear|step|all)\b|cubic-/.test(m[1] ?? ""))
+    .map((m) => `${path}:${code.slice(0, m.index).split("\n").length}`);
+}
+
 describe("token usage", () => {
   it("finds raw values and lets marked ones through", () => {
     const css = [
@@ -67,20 +71,33 @@ describe("token usage", () => {
       ".g { font-size: 0.92em; }",
       ".h { border-radius: 3px; }",
       "  --tree-indent: 14px;",
-      ".i { transition: opacity 200ms; }",
-      ".j { transition: all var(--duration-fast); }",
-      ".k { transition: opacity var(--duration-fast) ease-in; }",
-      ".l { animation: cx-fade var(--duration-fast) var(--ease-enter); }",
     ].join("\n");
     expect(rawValues(css)).toEqual([
       "x.css:1  .a { color: #fff; }",
       "x.css:2  .b { font-weight: 600; }",
       "x.css:3  .c { padding: 0 10px; }",
       "x.css:8  .h { border-radius: 3px; }",
-      "x.css:10  .i { transition: opacity 200ms; }",
-      "x.css:11  .j { transition: all var(--duration-fast); }",
-      "x.css:12  .k { transition: opacity var(--duration-fast) ease-in; }",
     ]);
+  });
+
+  it("finds raw durations and easings, also in a list over several lines", () => {
+    const css = [
+      ".a { transition: opacity 200ms; }",
+      ".b { transition: all var(--duration-fast); }",
+      ".c { transition: opacity var(--duration-fast) ease-in; }",
+      ".d { animation: cx-fade var(--duration-fast) var(--ease-enter) var(--delay-wait) backwards; }",
+      ".e { transition: /* 200ms */ opacity var(--duration-fast); }",
+      ".f {",
+      "  transition:",
+      "    opacity var(--duration-fast) var(--ease-enter),",
+      "    color .2s var(--ease-enter);",
+      "}",
+    ].join("\n");
+    expect(rawMotion(css)).toEqual(["x.css:1", "x.css:2", "x.css:3", "x.css:7"]);
+  });
+
+  it("uses tokens for every duration and easing in every stylesheet", () => {
+    expect(sheets.flatMap((s) => rawMotion(s.text, s.path))).toEqual([]);
   });
 
   it("uses tokens for colour, type, radii and spacing in every stylesheet", () => {

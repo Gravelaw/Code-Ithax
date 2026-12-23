@@ -3788,7 +3788,7 @@ helper in `benchmarks/` with any other name. Ruled out: reading `asv.conf.json` 
   2. After a key press every duration but the graph's is 0, until the pointer is used again.
   3. The system's reduced motion, VS Code's, and a new "Reduce motion" in Settings set all of them to 0 in one
      stylesheet.
-  4. A pane that folds takes its new size at once and then slides (a transform), so a large drawing is laid out once.
+  4. A pane that folds takes its new size at once and then slides (a transform, with `clip-path` for what it uncovers), so a large drawing is laid out once.
   5. Words that say something is loading wait 300 ms.
 - Consequences: the page carries whether the last input was a key (`data-input` on `<html>`). Views read the
   durations from the page, so a view without the stylesheets, such as a test, never animates.

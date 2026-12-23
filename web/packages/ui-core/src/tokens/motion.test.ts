@@ -30,3 +30,17 @@ it.each([':root[data-motion="off"]', "vscode-reduce-motion", "@media (prefers-re
 it("leaves only a graph's moves after a key press", () => {
   expect(zeroed(':root[data-input="keys"]')).toEqual(durations.filter((d) => d !== "duration-graph"));
 });
+
+/** The z-index a stylesheet gives this selector, in a rule of its own. */
+function level(path: string, selector: string): number {
+  const rules = read(path).split(`\n${selector} {\n`).slice(1);
+  const set = rules.map((r) => /z-index: (\d+)/.exec(r.slice(0, r.indexOf("}")))?.[1]).filter(Boolean);
+  expect(set).toHaveLength(1);
+  return Number(set[0]);
+}
+
+it("keeps the command palette over the panes, which lie over each other while they slide", () => {
+  const scrim = level("../../../app/src/shell/shell.css", ".cx-scrim");
+  expect(scrim).toBeGreaterThan(level("../views/motion.css", ".cx-inspector"));
+  expect(scrim).toBeGreaterThan(level("../views/frame.css", ".cx-inspector-edge"));
+});
