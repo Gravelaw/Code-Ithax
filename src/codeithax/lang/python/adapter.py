@@ -320,6 +320,7 @@ class _Extractor:
         self._class_members: dict[str, dict[str, str]] = {}
         self._module_bound: set[str] = set()  # every name module code binds, also by unpacking, `for` or `with`
         self._getters: set[str] = set()  # qualnames of properties
+        self._setters: set[str] = set()  # and of what sets or deletes one
         # What `self` and `cls` stand for in a function, nested ones too: the class of the method around it.
         self._self_class: dict[str, dict[str, str]] = {}
         self._self_reads: set[int] = set()  # ids of the `self.x` reads that are no argument
@@ -423,6 +424,8 @@ class _Extractor:
         )
         if self.facts.definitions[-1].getter:
             self._getters.add(qual)
+        if self.facts.definitions[-1].setter:
+            self._setters.add(qual)
         if parent_q is None:
             self._module_names.setdefault(name, qual)
         elif parent_q in self._own:  # a function's own definition; a class body is no enclosing scope
@@ -801,6 +804,8 @@ class _Extractor:
             if r.local_target and r.local_target.startswith("__member__:"):
                 _, cls, attr = r.local_target.split(":", 2)
                 r.local_target = self._class_members.get(cls, {}).get(attr)
+                if r.kind == EdgeKind.READS and r.local_target in self._setters:
+                    r.local_target = None  # the getter is a base class's: the precise tier finds it
                 r.hidden = r.passed and r.local_target is None
             elif r.passed and r.qualifier:
                 r.hidden = True

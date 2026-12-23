@@ -479,8 +479,8 @@ graph lane (concepts, guided exploring), keep their own lists.
    (VIEW-03); the search box finds files, as its hint says (NAV-01); the Overview offers a place to start
    when the README links to no code, and opens on the code before fixtures (VIEW-01, ADR-80); the Run tab
    names a function's parameters instead of asking for a JSON array (RUN-01).
-5. Senior: Vitest, Jest and Mocha tests in a subfolder project (`web/`) are found, or the screen says they
-   were not looked for (TEST-01); suspects for a failing test include code changed since HEAD (TRACE-05);
+5. Senior: done (this PR): Vitest, Jest and Mocha tests in a subfolder project (`web/`) are found, or the
+   Tests screen says they were not looked for (TEST-01, ADR-88). Left: suspects for a failing test include code changed since HEAD (TRACE-05);
    Edges changed leaves out calls to names outside the project (HIST-06).
 6. Mid-level: a web client's call to a path (`api.GET("/api/v1/...")`) linked to the route that serves it,
    and never to an unrelated constant called `GET` (IDX-05). Needs a spec line first.
