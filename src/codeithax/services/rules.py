@@ -29,7 +29,8 @@ MAX_RULES = 100
 MAX_FOLDERS = 50  # in one rule
 MAX_TEXT = 500
 _SURROGATE = re.compile("[\ud800-\udfff]")  # JSON can hold half a character, which no answer can encode
-# How one file depends on another. A test's link to what it tests, coverage and a web request are not that.
+# How one file depends on another. A test's link to what it tests and coverage are not that, nor is a call that only
+# a run showed or a web request (``in_code``): a rule about the code must say the same on every machine.
 _USES = (EdgeKind.IMPORTS, EdgeKind.CALLS, EdgeKind.REFERENCES, EdgeKind.READS, EdgeKind.WRITES, EdgeKind.INHERITS)
 
 
@@ -41,6 +42,10 @@ def _folder(value: Any) -> str | None:
     return "/".join(parts) if parts and ".." not in parts else None
 
 
+def under(path: str, folder: str) -> bool:
+    return not folder or path == folder or path.startswith(folder + "/")
+
+
 def _rule(doc: Any) -> dict[str, Any] | None:
     if not isinstance(doc, dict):
         return None
@@ -48,6 +53,8 @@ def _rule(doc: Any) -> dict[str, Any] | None:
     if folder is None or kind not in KINDS or not isinstance(to, list) or not 1 <= len(to) <= MAX_FOLDERS:
         return None
     folders = [_folder(t) for t in to]
+    if kind == "may_not_use" and any(f is not None and under(f, folder) for f in folders):
+        return None  # a folder may use what is inside it (_breaks), so this would say "kept" whatever the code does
     if None in folders or not isinstance(why, str) or len(why) > MAX_TEXT or _SURROGATE.search(why):
         return None
     rule = {"folder": folder, "kind": kind, "to": sorted({str(f) for f in folders})}
@@ -56,24 +63,25 @@ def _rule(doc: Any) -> dict[str, Any] | None:
     return {"id": rid, **rule, "why": " ".join(why.split())}
 
 
-def _read(ws: Workspace) -> tuple[list[Any], str | None]:
-    """The entries of the file as they stand, and why it cannot be used when it cannot."""
+def _read(ws: Workspace) -> tuple[dict[str, Any], str | None]:
+    """The file as it stands (``rules`` holds its entries), and why it cannot be used when it cannot."""
+    empty: dict[str, Any] = {"format_version": FORMAT, "rules": []}
     folder = repo_files.safe_folder(ws.root, FOLDER)
     if folder is None:
-        return [], f"{FOLDER.as_posix()} is a link, which is not followed"
+        return empty, f"{FOLDER.as_posix()} is a link, which is not followed"
     path = folder / NAME
     if not path.exists() and not path.is_symlink():
-        return [], None
+        return empty, None
     data = repo_files.read(path, MAX_FILE)
     if data is None:
-        return [], f"{FILE} is a link, too large or not readable"
+        return empty, f"{FILE} is a link, too large or not readable"
     try:
         doc = json.loads(data)
     except (ValueError, RecursionError):
-        return [], f"{FILE} is not valid JSON"
+        return empty, f"{FILE} is not valid JSON"
     if not isinstance(doc, dict) or doc.get("format_version") != FORMAT or not isinstance(doc.get("rules"), list):
-        return [], f"{FILE} is not a list of rules this version can read"
-    return doc["rules"], None
+        return empty, f"{FILE} is not a list of rules this version can read"
+    return doc, None
 
 
 def _rules(entries: list[Any]) -> list[dict[str, Any]]:
@@ -81,14 +89,10 @@ def _rules(entries: list[Any]) -> list[dict[str, Any]]:
     return list(found.values())
 
 
-def _under(path: str, folder: str) -> bool:
-    return not folder or path == folder or path.startswith(folder + "/")
-
-
 def _breaks(rule: dict[str, Any], source: str, target: str) -> bool:
-    if not _under(source, rule["folder"]) or _under(target, rule["folder"]):
+    if not under(source, rule["folder"]) or under(target, rule["folder"]):
         return False  # what is inside a folder may use the rest of it
-    named = any(_under(target, to) for to in rule["to"])
+    named = any(under(target, to) for to in rule["to"])
     return named if rule["kind"] == "may_not_use" else not named
 
 
@@ -104,15 +108,16 @@ def _known(paths: set[str]) -> set[str]:
 def check(ws: Workspace, prefix: str, limit: int) -> dict[str, Any]:
     """Every rule with what breaks it in the files under ``prefix``: one entry for each two files, with the first
     ``limit`` of a rule given in full. Read inside the store's snapshot."""
-    entries, error = _read(ws)
+    doc, error = _read(ws)
+    entries = doc["rules"]
     rules = _rules(entries)
     skipped = len(entries) - len(rules)
     items: list[dict[str, Any]] = []
     if rules:
         known = _known(ws.store.indexed_paths())
         pairs: dict[tuple[str, str], tuple[set[str], int]] = {}
-        for source, target, kind, n, _ in ws.store.file_links(_USES, Confidence.MEDIUM):
-            if _under(source, prefix):
+        for source, target, kind, n, _ in ws.store.file_links(_USES, Confidence.MEDIUM, in_code=True):
+            if under(source, prefix):
                 kinds, count = pairs.get((source, target), (set(), 0))
                 pairs[source, target] = (kinds | {kind}, count + n)
         for rule in rules:
@@ -137,11 +142,10 @@ def check(ws: Workspace, prefix: str, limit: int) -> dict[str, Any]:
     return {"count": sum(r["count"] for r in items), "items": items, "skipped": skipped, "error": error}
 
 
-def _write(ws: Workspace, entries: list[Any]) -> None:
+def _write(ws: Workspace, doc: dict[str, Any]) -> None:
     folder = repo_files.safe_folder(ws.root, FOLDER)
     if folder is None:
         raise CodeIthaxError("bad_request", f"{FOLDER.as_posix()} is a link: rules are not saved through it")
-    doc = {"format_version": FORMAT, "rules": entries}
     data = json.dumps(doc, indent=2, ensure_ascii=False) + "\n"
     if _SURROGATE.search(data):  # in an entry that is no rule: kept, written as it was
         data = json.dumps(doc, indent=2) + "\n"
@@ -153,32 +157,39 @@ def _write(ws: Workspace, entries: list[Any]) -> None:
         raise CodeIthaxError("bad_request", f"could not write {FILE}: {e.strerror}") from e
 
 
-def _entries(ws: Workspace) -> list[Any]:
-    entries, error = _read(ws)
+def _editable(ws: Workspace) -> dict[str, Any]:
+    doc, error = _read(ws)
     if error is not None:  # never written over: the person may be in the middle of an edit
         raise CodeIthaxError("conflict", f"{error}: correct it first")
-    return entries
+    return doc
 
 
 def add(ws: Workspace, folder: str, kind: str, to: list[str], why: str = "") -> dict[str, Any]:
     rule = _rule({"folder": folder, "kind": kind, "to": to, "why": why})
     if rule is None:
-        raise CodeIthaxError("bad_request", "a rule names a folder of the project, and 1 to 50 others it is about")
+        raise CodeIthaxError(
+            "bad_request",
+            f"a rule names a folder of the project, and 1 to {MAX_FOLDERS} others it is about: not ones inside the"
+            " folder itself, which may always use them",
+        )
     known = _known(ws.store.indexed_paths())
     if unknown := [f for f in (rule["folder"], *rule["to"]) if f not in known]:
         raise CodeIthaxError("bad_request", f"no indexed file is in {unknown[0]}")
-    entries = _entries(ws)
+    doc = _editable(ws)
+    entries = doc["rules"]
     if len(entries) >= MAX_RULES:
         raise CodeIthaxError("bad_request", f"{FILE} has {MAX_RULES} rules: delete one first")
     if any(r["id"] == rule["id"] for r in _rules(entries)):
         raise CodeIthaxError("conflict", "there is such a rule already")
-    _write(ws, [*entries, {k: v for k, v in rule.items() if k != "id" and v != ""}])
+    entry = {k: v for k, v in rule.items() if k != "id" and v != ""}
+    _write(ws, {**doc, "rules": [*entries, entry]})  # what else the file says stays
     return rule
 
 
 def delete(ws: Workspace, rid: str) -> None:
-    entries = _entries(ws)
+    doc = _editable(ws)
+    entries = doc["rules"]
     left = [e for e in entries if (_rule(e) or {}).get("id") != rid]
     if len(left) == len(entries):
         raise CodeIthaxError("not_found", f"no rule {rid}")
-    _write(ws, left)
+    _write(ws, {**doc, "rules": left})

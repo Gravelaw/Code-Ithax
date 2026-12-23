@@ -74,6 +74,11 @@ _FRESH = "cl.file_hash = f.content_hash"
 # that confirms an edge with a site already listed at the asked confidence (``?``, ADR-35): it says that
 # call ran, not that a second place calls. A run-confirmed edge whose static sites are all below the
 # asked confidence still lists the confirmation.
+# The code itself says so, at the confidence of the parameter: not only a test run or a stack trace that saw the
+# call, nor a web request whose address is that of a route.
+_NOT_CODE = f"({int(Resolver.RUNTIME)}, {int(Resolver.ROUTE)})"
+_IN_CODE = f"""EXISTS (SELECT 1 FROM idx.edge_evidence o WHERE o.edge_id=e.id AND o.confidence>=?
+             AND o.resolver NOT IN {_NOT_CODE})"""
 _SITE = f"""(ev.resolver<>{int(Resolver.RUNTIME)} OR NOT EXISTS (SELECT 1 FROM idx.edge_evidence o
              WHERE o.edge_id=e.id AND o.resolver<>{int(Resolver.RUNTIME)} AND o.confidence>=?))"""
 
@@ -2430,10 +2435,12 @@ class Store:
         min_confidence: Confidence,
         include_disputed: bool = False,
         from_modules: bool = False,
+        in_code: bool = False,
     ) -> list[tuple[str, str, str, int, int]]:
         """Edges between symbols in different files, counted per (source file, target file, kind), with
         how many of them are disputed (none unless ``include_disputed``). ``from_modules`` keeps only edges
-        whose source is a module symbol: imports a file makes when it loads, not those inside a function."""
+        whose source is a module symbol: imports a file makes when it loads, not those inside a function.
+        ``in_code`` leaves out calls that only a run showed, and web requests."""
         marks = ",".join("?" * len(kinds))
         rows = self._read(
             f"""SELECT sp.s, dp.s, e.kind, COUNT(*), SUM(e.state)
@@ -2443,20 +2450,29 @@ class Store:
                 JOIN idx.symbols d ON d.sid=e.dst JOIN idx.files df ON df.id=d.file_id
                 JOIN idx.strs dp ON dp.id=df.path_sid
                 WHERE e.state<=? AND e.kind IN ({marks}) AND e.confidence>=? AND sf.id<>df.id
-                  AND (? = 0 OR s.kind = {int(SymbolKind.MODULE)})
+                  AND (? = 0 OR s.kind = {int(SymbolKind.MODULE)}) AND (? = 0 OR {_IN_CODE})
                 GROUP BY sp.s, dp.s, e.kind""",
-            (int(include_disputed), *[int(k) for k in kinds], int(min_confidence), int(from_modules)),
+            (
+                int(include_disputed),
+                *[int(k) for k in kinds],
+                int(min_confidence),
+                int(from_modules),
+                int(in_code),
+                int(min_confidence),
+            ),
         )
         return [(str(r[0]), str(r[1]), EdgeKind(r[2]).name.lower(), int(r[3]), int(r[4])) for r in rows]
 
     def first_link(self, source: str, target: str, kinds: Sequence[EdgeKind], least: Confidence) -> dict[str, Any]:
-        """The first line of the file ``source`` that uses the file ``target``, and the symbol it is in."""
+        """The first line of the file ``source`` that uses the file ``target`` in its code, and the symbol it is in."""
         marks = ",".join("?" * len(kinds))
         rows = self._read(
             f"""SELECT si.s, MIN(ev.line) FROM idx.files sf JOIN idx.symbols s ON s.file_id=sf.id
-                JOIN idx.edges e ON e.src=s.sid AND e.state=0 AND e.kind IN ({marks}) AND e.confidence>=?
+                JOIN idx.edges e ON e.src=s.sid AND e.state=0 AND e.kind IN ({marks}) AND {_IN_CODE}
                 JOIN idx.symbols d ON d.sid=e.dst JOIN idx.files df ON df.id=d.file_id
-                JOIN idx.edge_evidence ev ON ev.edge_id=e.id AND ev.file_id=sf.id JOIN idx.strs si ON si.id=s.sid
+                JOIN idx.edge_evidence ev ON ev.edge_id=e.id AND ev.file_id=sf.id
+                  AND ev.resolver NOT IN {_NOT_CODE}
+                JOIN idx.strs si ON si.id=s.sid
                 WHERE sf.path_sid=(SELECT id FROM idx.strs WHERE s=?)
                   AND df.path_sid=(SELECT id FROM idx.strs WHERE s=?)""",
             (*[int(k) for k in kinds], int(least), source, target),
@@ -2726,6 +2742,13 @@ class Store:
             (prefix, prefix, prefix, prefix),
         )
         return [self._symbol(r) for r in rows]
+
+    def unindexed_paths(self) -> list[str]:
+        """The files that could not be read or are too large: nothing (new) is known of what they use."""
+        rows = self._read(
+            """SELECT p.s FROM idx.files f JOIN idx.strs p ON p.id=f.path_sid WHERE f.state<>'indexed' ORDER BY p.s"""
+        )
+        return [str(r[0]) for r in rows]
 
     def unreadable_files(self, prefix: str) -> list[tuple[str, str, int]]:
         """(path, state, parse errors) of the files under ``prefix`` that failed to index or parsed with

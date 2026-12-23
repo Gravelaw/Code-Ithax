@@ -200,6 +200,7 @@ def cmd_rules(args: argparse.Namespace) -> int:
         index_workspace(ws.root, ws.store)
         with ws.store.snapshot():
             got = rules.check(ws, "", sys.maxsize)
+            unread = [p for p in ws.store.unindexed_paths() if any(rules.under(p, r["folder"]) for r in got["items"])]
     except CodeIthaxError as e:
         print(f"codeithax rules: {e}", file=sys.stderr)
         return 2
@@ -215,12 +216,14 @@ def cmd_rules(args: argparse.Namespace) -> int:
         for b in rule["breaks"]:
             why = f" ({rule['why']})" if rule["why"] else ""
             print(f"{b['path']}:{b['line'] or 1}: uses {b['to']}, but {says}{why}")
+    for path in unread:
+        print(f"{path}: not checked, it could not be read or is too large", file=sys.stderr)
     if got["skipped"]:
         print(f"codeithax rules: {got['skipped']} entries of {rules.FILE} are not rules", file=sys.stderr)
     print(f"{len(got['items'])} rules, {got['count']} breaks")
     if got["count"]:
         return 1
-    return 2 if got["skipped"] or any(r["missing"] for r in got["items"]) else 0  # a rule that checks nothing
+    return 2 if unread or got["skipped"] or any(r["missing"] for r in got["items"]) else 0  # not all was checked
 
 
 def cmd_index(args: argparse.Namespace) -> int:

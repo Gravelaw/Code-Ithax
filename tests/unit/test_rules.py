@@ -13,6 +13,7 @@ from fastapi.testclient import TestClient
 from codeithax.api.app import create_app
 from codeithax.cli import main
 from codeithax.core.errors import CodeIthaxError
+from codeithax.core.models import Confidence, EdgeKind
 from codeithax.services.core import Services
 
 FILES = {
@@ -82,6 +83,38 @@ def test_what_breaks_each_kind_of_rule(proj: tuple[Services, str, Path]) -> None
     assert [r["count"] for r in inside["items"]] == [1, 0, 0, 0]  # what the files there do, every rule named
 
 
+def test_a_web_request_and_a_call_only_a_run_showed_break_nothing(proj: tuple[Services, str, Path]) -> None:
+    s, wid, root = proj
+    for path, text in {
+        "web/client.ts": 'export function load() {\n  return fetch("/api/users");\n}\n',
+        "server/main.py": 'from fastapi import FastAPI\n\napp = FastAPI()\n\n\n@app.get("/api/users")\ndef users():\n'
+        "    return []\n\n\ndef done():\n    return 1 / 0\n",
+        "lib/each.py": "def each(fn):\n    return fn()\n",
+    }.items():
+        (root / path).parent.mkdir(exist_ok=True)
+        (root / path).write_text(text)
+    s.jobs.wait(s.start_index(wid)["job_id"], timeout=60)
+    s.trace_error(
+        wid,
+        f'Traceback (most recent call last):\n  File "{root / "lib/each.py"}", line 2, in each\n    return fn()\n'
+        f'  File "{root / "server/main.py"}", line 12, in done\n    return 1 / 0\n'
+        "ZeroDivisionError: division by zero\n",
+    )
+    # Both are links of the graph all the same.
+    links = {(a, b) for a, b, *_ in s.workspaces.get(wid).store.file_links((EdgeKind.CALLS,), Confidence.MEDIUM)}
+    assert {("web/client.ts", "server/main.py"), ("lib/each.py", "server/main.py")} <= links
+    s.add_rule(wid, "web", "may_not_use", ["server"])
+    s.add_rule(wid, "lib", "may_not_use", ["server"])
+    assert [r["count"] for r in s.project_health(wid)["rules"]["items"]] == [0, 0]
+    # Once the code itself names it, it is a break at that line.
+    (root / "lib/each.py").write_text(
+        "def each(fn):\n    return fn()\n\n\nfrom server.main import done\n\neach(done)\n"
+    )
+    s.jobs.wait(s.start_index(wid)["job_id"], timeout=60)
+    got = s.project_health(wid)["rules"]["items"]
+    assert [r["count"] for r in got] == [0, 1] and got[1]["breaks"][0]["line"] == 5
+
+
 def test_a_rule_is_checked_again_after_an_index_pass(proj: tuple[Services, str, Path]) -> None:
     s, wid, root = proj
     s.add_rule(wid, "app/core", "may_not_use", ["app/api"])
@@ -106,14 +139,18 @@ def test_the_file_is_read_as_people_write_it(proj: tuple[Services, str, Path]) -
         {**good, "to": "app/api"},
         {**good, "to": ["app/api", 3]},
         {**good, "why": "\ud800"},
+        {**good, "to": ["app/core/late.py"]},  # its own: always allowed, so never broken
+        {**good, "to": ["app/core"]},
         dict(good),  # said twice
     ]
+    path = root / ".codeithax/rules.json"
     _file(root, [good, *bad])
+    path.write_text(json.dumps({**json.loads(path.read_text()), "about": "our layers"}))
     got = s.project_health(wid)["rules"]
     assert (got["count"], got["skipped"], got["items"][0]["folder"]) == (1, len(bad), "app/core")
     added = s.add_rule(wid, "app/store", "may_not_use", ["app/api"])
     s.delete_rule(wid, added["id"])
-    assert json.loads((root / ".codeithax/rules.json").read_text())["rules"] == [good, *bad]  # nothing is lost
+    assert json.loads(path.read_text()) == {"format_version": 1, "rules": [good, *bad], "about": "our layers"}
     s.delete_rule(wid, got["items"][0]["id"])  # both that say it
     assert s.project_health(wid)["rules"]["items"] == []
     with pytest.raises(CodeIthaxError) as e:
@@ -152,7 +189,13 @@ def test_rules_over_rest(proj: tuple[Services, str, Path]) -> None:
         made = c.post(url, json=body)
         assert made.status_code == 201, made.text
         assert c.post(url, json={**body, "why": "again"}).status_code == 409
-        for wrong in ({"folder": "nowhere"}, {"to": ["app/nowhere"]}, {"to": []}, {"folder": ".."}):
+        for wrong in (
+            {"folder": "nowhere"},
+            {"to": ["app/nowhere"]},
+            {"to": []},
+            {"folder": ".."},
+            {"to": ["app/core"]},
+        ):
             assert c.post(url, json={**body, **wrong}).status_code == 400, wrong
         assert c.post(url, json={**body, "id": "x"}).status_code == 422
         rules = c.get(f"/api/v1/ws/{wid}/stats/health").json()["rules"]
@@ -185,3 +228,12 @@ def test_the_command_fails_a_build_that_breaks_a_rule(tmp_path: Path, capsys: py
     (root / ".codeithax/rules.json").write_text("{")
     assert main(["rules", str(root)]) == 2
     assert "not valid JSON" in capsys.readouterr().err
+    # A file too large to read could use anything.
+    _file(root, [{**rule, "to": ["app/store"]}])
+    assert main(["rules", str(root)]) == 0
+    (root / "app/store/data.py").write_text("X = 1\n" * 600_000)  # not one a rule is about
+    assert main(["rules", str(root)]) == 0
+    (root / "app/core/big.py").write_text("from app.store import db\n" * 100_000)
+    capsys.readouterr()
+    assert main(["rules", str(root)]) == 2
+    assert "app/core/big.py: not checked" in capsys.readouterr().err
