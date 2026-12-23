@@ -315,6 +315,11 @@ async def test_only_folders_inside_jupyters_root_are_opened(
             "codeithax", "api", "v1", "ws", method="POST", body=body, headers=json_type(), raise_error=False
         )
         assert r.code == code, folder
+    # The tutorial's sample project is outside it too (ADR-99).
+    r = await jp_fetch(
+        "codeithax", "api", "v1", "sample", method="POST", body="", headers=json_type(), raise_error=False
+    )
+    assert r.code == 403
     assert [Path(w["root"]) for w in live.services.list_workspaces()] == [(jp_root_dir / "sub").resolve()]
 
 
@@ -358,6 +363,7 @@ async def test_an_encoded_path_or_a_relative_folder_does_not_get_around_the_root
     for url, root in (
         ("codeithax/api/v1/w%73", str(tmp_path / "elsewhere")),
         ("codeithax/api/v1/%77s", str(tmp_path / "elsewhere")),
+        ("codeithax/api/v1/s%61mple", "inner"),
         ("codeithax/api/v1/ws", "inner"),
         ("codeithax/api/v1/ws", "../elsewhere"),
     ):

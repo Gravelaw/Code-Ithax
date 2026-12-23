@@ -85,7 +85,7 @@ it("sees each step done in the app, says what is shown then, and ends with a not
   for (const [i, step] of STEPS.entries()) {
     await waitFor(async () => expect((await card()).textContent).toContain(step.ask));
     expect(within(await card()).queryByRole("button", { name: "Next" })).toBeNull();
-    if (i > 0) expect(document.activeElement?.textContent).toBe(step.title);
+    expect(document.activeElement?.textContent).toBe(step.title);
     await userEvent.click(within(await card()).getByRole("link", { name: "Take me there" }));
     if (i === STEPS.length - 1) {
       // Going there is not enough: the note has to be written.
@@ -96,6 +96,8 @@ it("sees each step done in the app, says what is shown then, and ends with a not
       await act(() => client.invalidateQueries({ queryKey: ["notes"] }));
     }
     await waitFor(async () => expect((await card()).textContent).toContain(`Done. ${step.seen}`));
+    // The link that was pressed is gone: the keyboard goes on at Next.
+    if (i < STEPS.length - 1) expect(document.activeElement?.textContent).toBe("Next");
     // What was seen stays while the person looks around.
     await act(() => history.push("/settings"));
     expect((await card()).textContent).toContain(step.seen);
@@ -104,6 +106,23 @@ it("sees each step done in the app, says what is shown then, and ends with a not
   expect((await card()).textContent).toContain("That’s the tutorial");
   await press("Finish");
   expect(screen.queryByRole("complementary", { name: "Tutorial" })).toBeNull();
+});
+
+it("leaves the focus alone when a step is done in the app itself", async () => {
+  const { history } = renderApp();
+  await press("Start the tutorial");
+  await waitFor(async () => expect((await card()).textContent).toContain("Step 1 of 5"));
+  const help = screen.getByRole("button", { name: "Help" });
+  help.focus();
+  await act(() => history.push("/overview"));
+  expect((await card()).textContent).toContain("Done. ");
+  expect(document.activeElement).toBe(help);
+  help.blur(); // nothing has the focus: still not the card's to take
+  await press("Next");
+  (document.activeElement as HTMLElement).blur();
+  await act(() => history.push("/explorer?symbol=py%3Atinyshop%2Fcart.py%3ACart.total"));
+  expect((await card()).textContent).toContain("Done. ");
+  expect(document.activeElement).toBe(document.body);
 });
 
 it("waits while another project is shown, and leads back", async () => {
@@ -117,6 +136,7 @@ it("waits while another project is shown, and leads back", async () => {
   await waitFor(() => expect(history.location.search).toBe("")); // tinyshop has no billing.py
   expect(history.location.pathname).toBe("/explorer");
   expect((await card()).textContent).toContain("Step 1 of 5");
+  expect(document.activeElement?.textContent).toBe(STEPS[0]?.title);
   await press("End the tutorial");
   expect(screen.queryByRole("complementary", { name: "Tutorial" })).toBeNull();
 });

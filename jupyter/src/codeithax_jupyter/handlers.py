@@ -194,6 +194,8 @@ class ForwardHandler(WorkspaceHandler):
                 raise web.HTTPError(403, "User is not authorized to execute on resource: codeithax.")
         if method == "POST" and routed == "/api/v1/ws" and not self._inside_root():
             raise web.HTTPError(403, "Only a folder inside Jupyter's root can be opened from here.")
+        if method == "POST" and routed == "/api/v1/sample":  # it opens a folder outside the root (ADR-99)
+            raise web.HTTPError(403, "The sample project is opened in the Code-Ithax app, not from here.")
         # Jupyter's own sign-in parameters stay in Jupyter (a page may sign in with ?token=).
         kept = [(k, v) for k, v in parse_qsl(self.request.query, keep_blank_values=True) if k not in _JUPYTER_PARAMS]
         query = f"?{urlencode(kept)}" if kept else ""

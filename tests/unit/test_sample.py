@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib.util
 import subprocess
 import sys
 import zipfile
@@ -36,6 +37,22 @@ def test_the_sample_is_copied_once_and_edits_stay(own_home: Path) -> None:
     assert [p.name for p in root.parent.iterdir()] == ["tinyshop"]  # nothing left of the copying
 
 
+def _with_leftovers(folder: Path) -> Path:
+    """A sample as it looks after someone worked in it: two files to ship, and what tools left there."""
+    for name in ("README.md", "tinyshop/cart.py", ".env", ".venv/x.py", "tinyshop/__pycache__/cart.pyc", "uv.lock"):
+        (folder / name).parent.mkdir(parents=True, exist_ok=True)
+        (folder / name).write_text("", encoding="utf-8")
+    return folder
+
+
+def test_the_copy_leaves_out_what_tools_left_in_the_sample(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _with_leftovers(tmp_path / "package" / "sample" / "tinyshop")
+    monkeypatch.setattr(sample, "_PACKAGE", tmp_path / "package")
+    root = sample.own_copy()
+    files = {p.relative_to(root).as_posix() for p in root.rglob("*") if p.is_file()}
+    assert files == {"README.md", "tinyshop/cart.py"}
+
+
 def test_an_install_without_the_sample_says_so(monkeypatch: pytest.MonkeyPatch, own_home: Path) -> None:
     monkeypatch.setattr(sample, "_PACKAGE", own_home / "a" / "b" / "c")
     with pytest.raises(CodeIthaxError, match="no sample project"):
@@ -59,7 +76,21 @@ def test_opening_the_sample_indexes_it_and_does_not_trust_it() -> None:
         services.close()
 
 
-def test_the_wheel_carries_the_sample_and_no_leftovers(tmp_path: Path) -> None:
+def test_the_wheel_leaves_out_what_tools_left_in_the_sample(tmp_path: Path) -> None:
+    source = _with_leftovers(tmp_path / "examples" / "tinyshop")
+    spec = importlib.util.spec_from_file_location("hatch_build", ROOT / "hatch_build.py")
+    assert spec and spec.loader
+    hooks = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(hooks)
+    data: dict[str, dict[str, str]] = {"force_include": {}}
+    hooks.SampleProject(str(tmp_path), {}, None, None, str(tmp_path), "wheel").initialize("standard", data)
+    assert data["force_include"] == {
+        str(source / "README.md"): "codeithax/sample/tinyshop/README.md",
+        str(source / "tinyshop" / "cart.py"): "codeithax/sample/tinyshop/tinyshop/cart.py",
+    }
+
+
+def test_the_wheel_carries_the_sample(tmp_path: Path) -> None:
     built = subprocess.run(
         [sys.executable, "-m", "hatchling", "build", "-t", "wheel", "-d", str(tmp_path)],
         cwd=ROOT,
@@ -70,4 +101,3 @@ def test_the_wheel_carries_the_sample_and_no_leftovers(tmp_path: Path) -> None:
     with zipfile.ZipFile(next(tmp_path.glob("*.whl"))) as z:
         names = {n.removeprefix("codeithax/sample/") for n in z.namelist() if n.startswith("codeithax/sample/")}
     assert {"tinyshop/README.md", "tinyshop/tinyshop/cart.py", "tinyshop/tests/test_cart.py"} <= names
-    assert not any("/." in n or "__pycache__" in n for n in names)

@@ -3824,5 +3824,6 @@ helper in `benchmarks/` with any other name. Ruled out: reading `asv.conf.json` 
   4. The copy is a workspace like any other and is not trusted (ADR-18): no step runs its code.
 - Consequences: the sample's symbol IDs are part of the tutorial, so a test checks each step against a real index of it.
   The wheel grows by the sample's few small files. The route takes no path, so it can open or write nothing else.
+  The Jupyter extension does not forward it, because the copy is outside Jupyter's root (ADR-65).
 - Rules out: a tour that dims the page and points at controls, which is read past and shows the app without using it;
   steps on the person's own project, whose content cannot be known; a project fetched over the network.
