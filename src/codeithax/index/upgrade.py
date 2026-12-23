@@ -9,7 +9,7 @@ from __future__ import annotations
 import hashlib
 import threading
 from collections.abc import Callable, Collection
-from contextlib import AbstractContextManager
+from contextlib import AbstractContextManager, suppress
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -419,8 +419,11 @@ def upgrade_with_pyright(
             try:
                 with lease() as client:
                     report.server = Path(client.argv[0]).name
-                    one = _ask_file(root, store, lock, client, path, indexed, None, cancelled)
-                    client.shut(root / path)
+                    try:
+                        one = _ask_file(root, store, lock, client, path, indexed, None, cancelled)
+                    finally:  # also after a failure; one that ended here shows on the next file
+                        with suppress(lsp.LspError):
+                            client.shut(root / path)
             except lsp.LspError as e:
                 failures, failed = failures + 1, e
                 if failures == MAX_FAILURES:

@@ -3638,7 +3638,7 @@ helper in `benchmarks/` with any other name. Ruled out: reading `asv.conf.json` 
      name, a list or a named list, and Express's `use` with a router, `require("./users")` or `module.exports`.
   2. A route names its router, and a mount its two: one made in the file by its name, one of another file by the
      reference that leads to it. So the resolver that binds every other name binds routers too, and nothing here
-     follows imports. The resolver never matches such a reference by its name alone.
+     follows imports. A router found by its name alone is not taken.
   3. At the end of every pass the prefixes are joined from the route outwards (`store/routes.py`) and
      `entry_points.detail` gets the whole address, so requests, Flows, Impact and `v_entry_points` agree, and a changed
      prefix moves the routes of files that did not change. In Flask a prefix at the registration stands for the

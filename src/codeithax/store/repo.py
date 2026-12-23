@@ -2552,15 +2552,16 @@ class Store:
             "languages": [{"lang": str(r[0]), "files": int(r[1])} for r in langs],
         }
 
-    def has_evidence(self, resolver: Resolver, lang: str = "") -> bool:
+    def has_evidence(self, resolver: Resolver, lang: str = "", until: str | None = None) -> bool:
         """Whether any edge holds evidence from this resolver (a SCIP index was applied, ADR-70), read in a file
-        of ``lang`` when it is given."""
+        of ``lang`` and recorded at ``until`` or before when they are given."""
         # Asked per file through edge_evidence_file (file_id, resolver), a lookup per file and never a scan
         # of every piece of evidence: precise evidence always names the file it was read in.
         found = self._read(
             """SELECT 1 FROM idx.files f WHERE (? = '' OR f.lang = ?) AND EXISTS (
-                 SELECT 1 FROM idx.edge_evidence e WHERE e.file_id=f.id AND e.resolver=?) LIMIT 1""",
-            (lang, lang, int(resolver)),
+                 SELECT 1 FROM idx.edge_evidence e WHERE e.file_id=f.id AND e.resolver=?
+                 AND (? IS NULL OR e.recorded_at <= ?)) LIMIT 1""",
+            (lang, lang, int(resolver), until, until),
         )
         return _first(found) is not None
 

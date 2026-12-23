@@ -98,13 +98,25 @@ function WorkspaceActions({ ws }: { ws: string }) {
       )}
       <JobRetry run={reindex} />
       {hello.data?.capabilities?.includes("index.precise") && (
-        <PythonCheck ws={ws} tool="Jedi" type="precise" start={start.jedi}>
+        <PythonCheck
+          ws={ws}
+          tool="Jedi"
+          type="precise"
+          start={start.jedi}
+          because="can load compiled code from this project"
+        >
           Jedi, a tool that works out what each Python name refers to, checks each call and marks the ones it confirms
           as high confidence.
         </PythonCheck>
       )}
       {hello.data?.capabilities?.includes("index.pyright") && (
-        <PythonCheck ws={ws} tool="Pyright" type="pyright" start={start.pyright}>
+        <PythonCheck
+          ws={ws}
+          tool="Pyright"
+          type="pyright"
+          start={start.pyright}
+          because="reads the project's settings, which can run its code"
+        >
           Pyright, a type checker, can check the same calls again. It confirms some that Jedi cannot, and takes longer.
           Install basedpyright or pyright first: the project's own is used, or one on your PATH.
         </PythonCheck>
@@ -119,6 +131,8 @@ function PythonCheck(props: {
   tool: string;
   type: string;
   start: () => Promise<{ job_id: string }>;
+  /** Why it needs trust, after the tool's name. */
+  because: string;
   children: ReactNode;
 }) {
   const { ws, tool } = props;
@@ -141,11 +155,7 @@ function PythonCheck(props: {
         </p>
       )}
       {run.untrusted ? (
-        <TrustNotice
-          command={run.untrusted}
-          what={tool}
-          because="reads the project's settings, which can run its code"
-        />
+        <TrustNotice command={run.untrusted} what={tool} because={props.because} />
       ) : (
         run.error && (
           <p className="cx-empty" role="alert">

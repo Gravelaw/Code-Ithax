@@ -217,7 +217,9 @@ class Services:
         scip = ws.store.last_job("scip")
         scip_at = scip.finished_at if scip and ws.store.has_evidence(Resolver.SCIP) else None
         pyright = ws.store.last_job("pyright")
-        pyright_at = pyright.finished_at if pyright and ws.store.has_evidence(Resolver.LSP, "py") else None
+        pyright_at = pyright.finished_at if pyright else None
+        if not ws.store.has_evidence(Resolver.LSP, "py", pyright_at):  # one symbol's check records it too (ADR-72)
+            pyright_at = None
         return {
             **self._ws_info(ws),
             **overview,

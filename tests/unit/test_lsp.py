@@ -635,6 +635,22 @@ def test_a_run_goes_on_after_a_file_the_server_fails_on(
         client.close()
 
 
+def test_a_file_whose_question_fails_is_closed_too(tmp_path: Path, store: Store) -> None:
+    root = _root(tmp_path)
+    (root / "c.py").write_text("from a import helper\n\n\ndef last():\n    helper()\n")
+    index_workspace(root, store)
+    argv, log = _server(tmp_path, {"b.py:1:8": "error", "c.py:4:4": _loc(root, "a.py", 0, 4)})
+    client = lsp.LspClient(argv, root)
+    try:
+        rep = upgrade_with_pyright(root, store, threading.Lock(), lambda: nullcontext(client))
+        assert (rep.skipped, rep.confirmed) == (1, 1), rep
+        asked = log.read_text()
+        assert asked.count("textDocument/didOpen") == asked.count("textDocument/didClose") == 2
+        assert not client._opened
+    finally:
+        client.close()
+
+
 def test_a_server_that_fails_on_the_only_files_is_an_error(tmp_path: Path, store: Store) -> None:
     root = _root(tmp_path)  # two files: fewer than the failures in a row that end a run
     (root / "c.py").write_text("X = 1\n")  # and one with nothing to ask
@@ -712,6 +728,12 @@ def test_the_pyright_job_needs_trust_and_a_server(tmp_path: Path, monkeypatch: p
         s.jobs.wait(job, timeout=30)
         got = s.job_status(wid, job)
         assert got["state"] == "done" and got["result"]["confirmed"] == 1, got
+        assert s.workspace(wid)["precise"]["pyright_at"] == got["finished_at"]
+        with s.workspaces.get(wid).store.tx() as c:  # as after a rebuild and then one symbol's own check
+            c.execute("UPDATE idx.edge_evidence SET recorded_at='9999'")
+        assert s.workspace(wid)["precise"]["pyright_at"] is None
+        with s.workspaces.get(wid).store.tx() as c:
+            c.execute("UPDATE idx.edge_evidence SET recorded_at='2000'")
         assert s.workspace(wid)["precise"]["pyright_at"] == got["finished_at"]
         with s.workspaces.get(wid).store.tx() as c:  # clangd's answers for another language are not Pyright's
             c.execute("UPDATE idx.files SET lang='cpp'")

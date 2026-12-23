@@ -42,6 +42,7 @@ function setup(
     pyright?: "ok" | "untrusted" | "stopped";
     precise?: boolean;
     preciseStatus?: number;
+    preciseUntrusted?: boolean;
     preciseFails?: boolean;
     editorLinks?: 404;
     fresh?: number;
@@ -74,7 +75,10 @@ function setup(
         };
       if (url.pathname === "/api/v1/ws/w1/index") return { job_id: "j1" };
       if (url.pathname === "/api/v1/ws/w1/jobs/j1") return { state: ++jobPolls > 1 ? "done" : "running" };
-      if (url.pathname === "/api/v1/ws/w1/precise") return { job_id: "p1" };
+      if (url.pathname === "/api/v1/ws/w1/precise")
+        return !opts.preciseUntrusted
+          ? { job_id: "p1" }
+          : { code: "untrusted_workspace", detail: "not trusted", command: "codeithax trust /src/shapes" };
       if (url.pathname === "/api/v1/ws/w1/jobs/p1")
         return ++jobPolls > 1
           ? opts.preciseFails
@@ -111,7 +115,9 @@ function setup(
     const status_ = url.pathname.endsWith("/index")
       ? (opts.startStatus ?? 200)
       : url.pathname.endsWith("/precise")
-        ? (opts.preciseStatus ?? 200)
+        ? opts.preciseUntrusted
+          ? 403
+          : (opts.preciseStatus ?? 200)
         : url.pathname.endsWith("/pyright")
           ? opts.pyright !== "untrusted"
             ? 200
@@ -304,6 +310,16 @@ describe("Pyright check", () => {
     await user.click(await within(inspector).findByRole("button", { name: "Check Python calls with Pyright" }));
     expect(await within(inspector).findByText("codeithax trust /src/shapes")).toBeTruthy();
     expect(within(inspector).queryByRole("button", { name: /Retry/ })).toBeNull();
+    expect(within(inspector).getByText(/^Pyright reads the project's settings, which can run its code/)).toBeTruthy();
+  });
+
+  it("says why Jedi needs trust, which is not Pyright's reason", async () => {
+    const user = userEvent.setup();
+    setup({ precise: true, preciseUntrusted: true });
+    const inspector = await screen.findByRole("complementary", { name: "Inspector" });
+    await user.click(await within(inspector).findByRole("button", { name: "Check Python calls with Jedi" }));
+    expect(await within(inspector).findByText(/^Jedi can load compiled code from this project/)).toBeTruthy();
+    expect(within(inspector).queryByText(/settings/)).toBeNull();
   });
 });
 

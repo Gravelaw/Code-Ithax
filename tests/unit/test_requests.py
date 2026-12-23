@@ -432,6 +432,24 @@ def test_a_router_has_the_prefixes_of_the_files_that_include_it(tmp_path: Path, 
     assert _links(services, wid, "js:web/a.js:g") == {(13, "item")}
 
 
+def test_a_router_found_by_its_name_alone_is_not_taken(tmp_path: Path, services: Services) -> None:
+    """The file named does not define it, and a file nothing imports has the only one of that name."""
+    files = {
+        "pkg/__init__.py": "X = 1\n",
+        "main.py": "from fastapi import FastAPI\nimport pkg\nfrom pkg import users\napp = FastAPI()\n"
+        "app.include_router(users, prefix='/p')\napp.include_router(pkg.items, prefix='/q')\n",
+        "u.py": "from fastapi import APIRouter\nusers = APIRouter()\nitems = APIRouter()\n"
+        "@users.get('/users')\ndef a(): ...\n@items.get('/items')\ndef b(): ...\n",
+        "m.js": "export const other = 1;\n",
+        "app.js": "import express from 'express';\nimport { shop } from './m';\nconst app = express();\n"
+        "app.use('/x', shop);\n",
+        "r.js": "import { Router } from 'express';\nexport const shop = Router();\n"
+        "export function c(req, res) {}\nshop.get('/shop', c);\n",
+    }
+    wid = _index(services, tmp_path, files)
+    assert _routes(services, wid) == {"a": "GET /users", "b": "GET /items", "c": "GET /shop"}
+
+
 def test_a_changed_prefix_moves_the_routes_of_the_files_it_covers(tmp_path: Path, services: Services) -> None:
     main = "from fastapi import FastAPI\nimport users\napp = FastAPI()\napp.include_router(users.router, prefix='/a')\n"
     users = "from fastapi import APIRouter\nrouter = APIRouter()\n@router.get('/users')\ndef users(): ...\n"
