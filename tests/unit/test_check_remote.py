@@ -113,3 +113,16 @@ def test_a_folder_that_refuses_is_said_without_a_path(
     err = capsys.readouterr().err
     assert "Can you write there?" in err and str(tmp_path) not in err
     assert not list(homes.iterdir()), "the first folder goes when the second cannot be made"
+
+
+def test_a_program_that_cannot_start_is_said_without_a_path(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def gone(*_: object, **__: object) -> None:
+        raise FileNotFoundError(2, "No such file or directory", str(tmp_path / "codeithax"))
+
+    monkeypatch.setattr(check.subprocess, "run", gone)
+    assert check.main(["--command", sys.executable, "--folder", str(tmp_path)]) == 1
+    both = capsys.readouterr()
+    assert "[FAIL] the program starts: it was found but could not be started" in both.out
+    assert str(tmp_path) not in both.out + both.err

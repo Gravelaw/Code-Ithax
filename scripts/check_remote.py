@@ -97,7 +97,12 @@ def checks(command: str, project: Path, home: Path) -> list[tuple[str, bool, str
     env = {k: v for k in _KEEP if (v := os.environ.get(k))}
     env |= {"CODEITHAX_HOME": str(home / "home"), "XDG_RUNTIME_DIR": str(run), "PYTHONUTF8": "1"}
     out: list[tuple[str, bool, str]] = []
-    doctor = subprocess.run([command, "doctor"], env=env, capture_output=True, text=True, encoding="utf-8", check=False)
+    try:
+        doctor = subprocess.run(
+            [command, "doctor"], env=env, capture_output=True, text=True, encoding="utf-8", check=False
+        )
+    except OSError:  # such as a script whose Python is gone
+        return [("the program starts", False, "it was found but could not be started. Install it again")]
     # Only the names of what failed: the rest of a line can hold a path.
     bad = [
         m[1]
