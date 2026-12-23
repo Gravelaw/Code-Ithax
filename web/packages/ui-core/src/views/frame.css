@@ -117,6 +117,10 @@
   overflow-wrap: anywhere; /* a message can name a long symbol or path */
 }
 /* Shared text styles. */
+abbr.cx-tag,
+abbr.cx-kind-tag {
+  text-decoration: none; /* a dotted line under every row would be louder than the name beside it */
+}
 .cx-tag {
   color: var(--text-faint);
   font-family: var(--font-sans);

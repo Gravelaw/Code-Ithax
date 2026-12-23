@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Button } from "react-aria-components";
 import { must, useApi } from "../../api.tsx";
-import { KIND_TAG } from "../../model.ts";
+import { KindTag } from "../explorer/KindTag.tsx";
 
 const MOVE_LIMIT = 8;
 
@@ -63,8 +63,8 @@ export function MoveTo({
           {choices.map((s) => (
             <li key={s.id}>
               <Button className="cx-edge-row" isDisabled={busy} onPress={() => onMove(s.id)}>
-                <span className="cx-tag">{KIND_TAG[s.kind] ?? s.kind}</span>{" "}
-                <span className="cx-mono">{s.qualname}</span> <span className="cx-faint">{s.path}</span>
+                <KindTag kind={s.kind} className="cx-tag" /> <span className="cx-mono">{s.qualname}</span>{" "}
+                <span className="cx-faint">{s.path}</span>
               </Button>
             </li>
           ))}

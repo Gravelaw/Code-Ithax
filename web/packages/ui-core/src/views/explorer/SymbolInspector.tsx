@@ -4,7 +4,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Button, Menu, MenuItem, MenuTrigger, Popover, Tab, TabList, TabPanel, Tabs } from "react-aria-components";
 import { must, useApi } from "../../api.tsx";
-import { type Edge, KIND_TAG, RELATIONS, type SymbolDetail } from "../../model.ts";
+import { type Edge, RELATIONS, type SymbolDetail } from "../../model.ts";
 import { useTrail } from "../../trail.ts";
 import { BookmarkButton } from "../bookmarks/BookmarkParts.tsx";
 import { SymbolFlows } from "../Flows.tsx";
@@ -21,6 +21,7 @@ import { DisputedNote, hiddenCalls } from "./disputed.tsx";
 import { ConfidenceLegend, Evidence } from "./Evidence.tsx";
 import { disputedParam, type Filters, isNarrowed, passes, showsSymbol } from "./FocusFilters.tsx";
 import { History } from "./History.tsx";
+import { KindTag } from "./KindTag.tsx";
 import { LspCheck } from "./LspCheck.tsx";
 import { OpenInEditor } from "./OpenInEditor.tsx";
 import { References } from "./References.tsx";
@@ -501,7 +502,7 @@ export function SymbolInspector({
     <div className="cx-symbol">
       <header className="cx-symbol-header">
         <p className="cx-faint">
-          <span className="cx-tag">{KIND_TAG[s.kind] ?? s.kind}</span> {s.path}:{s.start_line}–{s.end_line}
+          <KindTag kind={s.kind} className="cx-tag" /> {s.path}:{s.start_line}–{s.end_line}
         </p>
         <h2 className="cx-symbol-name">
           {breakable(s.qualname)}

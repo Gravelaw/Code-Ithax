@@ -41,11 +41,20 @@ export function EdgeLegend() {
         ))}
         <div className="cx-edge-legend-row">
           <dt className="cx-mono">~ ?</dt>
-          <dd>medium and low confidence; high has no mark. A low edge is also drawn thinner.</dd>
+          <dd>
+            how sure this is: ~ medium, the name leads here through the file and its imports; ? low, only the name
+            matches (drawn thinner); no mark, high
+          </dd>
         </div>
         <div className="cx-edge-legend-row">
           <dt className="cx-kind-tag">fn</dt>
-          <dd>kind: fn, class, const, var, attr, test</dd>
+          <dd>
+            what it is: fn function or method, const constant, var variable, attr attribute, mod a whole file (module)
+          </dd>
+        </div>
+        <div className="cx-edge-legend-row">
+          <dt className="cx-kind-tag">Jedi</dt>
+          <dd>what found it: Jedi works out what each Python name refers to; “name match” only compares names</dd>
         </div>
       </dl>
     </aside>

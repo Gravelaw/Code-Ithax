@@ -848,7 +848,7 @@ describe("errors", () => {
     expect(lines.map((l) => l.querySelector("title")?.textContent)).toEqual([
       "main calls area at line 9 · seen only in the trace",
       "cli calls main at line 4 · name match · medium",
-      "area reads w · parse tree · high",
+      "area reads w · read from the code · high",
       "test_zero covers area · coverage · high",
     ]);
     // The path's call is drawn in the accent and, seen only in the trace, dash-dotted.
@@ -870,7 +870,7 @@ describe("errors", () => {
     ).toEqual([
       "maincalls (on the path)areaseen only in the trace",
       "clicallsmainname match · medium",
-      "areareadswparse tree · high",
+      "areareadswread from the code · high",
       "test_zerocoversareacoverage · high",
     ]);
     await user.click(screen.getByRole("button", { name: "Show as graph" }));

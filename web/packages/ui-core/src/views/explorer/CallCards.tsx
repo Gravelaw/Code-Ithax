@@ -2,12 +2,13 @@ import type { components } from "@codeithax/api-client";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { must, useApi } from "../../api.tsx";
-import { type Edge, KIND_TAG } from "../../model.ts";
+import type { Edge } from "../../model.ts";
 import { testName } from "../Tests.tsx";
 import { noTestsText, useTestsFound } from "../testsFound.ts";
 import { DisputedNote, hiddenCalls } from "./disputed.tsx";
 import { ConfidenceLegend, Evidence } from "./Evidence.tsx";
 import { disputedParam, type Filters, passes, showsSymbol } from "./FocusFilters.tsx";
+import { KindTag } from "./KindTag.tsx";
 import { useLinkedTests } from "./SymbolInspector.tsx";
 
 type LinkedTest = components["schemas"]["LinkedTestOut"];
@@ -59,13 +60,12 @@ export function testCard(t: LinkedTest): Edge {
 }
 
 function Card({ edge: e, onSelect }: { edge: Edge; onSelect: (id: string) => void }) {
-  const tag = KIND_TAG[e.other_kind] ?? e.other_kind;
   return (
     <li>
       {/* Named by what it shows (2.5.3): kind, name, file, line, arguments and confidence. */}
       <button type="button" className="cx-callcard" disabled={!e.other_id} onClick={() => onSelect(e.other_id)}>
         <span className="cx-callcard-name">
-          <span className="cx-kind-tag">{tag}</span> <span className="cx-mono">{e.other_name}</span>
+          <KindTag kind={e.other_kind} /> <span className="cx-mono">{e.other_name}</span>
         </span>{" "}
         <span className="cx-faint cx-callcard-path">{e.other_path}</span>{" "}
         {e.line != null && (
@@ -206,8 +206,7 @@ export function CallCards({
         <div className="cx-callcards-mid">
           <div className="cx-callcard cx-callcard-root" aria-current="true">
             <span className="cx-callcard-name">
-              <span className="cx-kind-tag">{KIND_TAG[s.kind] ?? s.kind}</span>{" "}
-              <strong className="cx-mono">{s.qualname}</strong>
+              <KindTag kind={s.kind} /> <strong className="cx-mono">{s.qualname}</strong>
             </span>
             <span className="cx-faint cx-callcard-path">
               {s.path}:{s.start_line}
