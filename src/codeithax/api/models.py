@@ -401,13 +401,14 @@ class SnapshotTotalsOut(BaseModel):
 
 class StatsSnapshotOut(BaseModel):
     rev: str  # the commit
-    taken_at: str
+    taken_at: str  # when the index first saw the commit; the commit's own time when counted from history
     app: SnapshotTotalsOut
     tests: SnapshotTotalsOut
     symbols: int
-    test_counts: TestCountsOut
-    functions: int
-    tested: int
+    # Null for a commit counted from the git history, whose tests were never looked at.
+    test_counts: TestCountsOut | None
+    functions: int | None
+    tested: int | None
     function_share: float | None
     line_share: float | None
 

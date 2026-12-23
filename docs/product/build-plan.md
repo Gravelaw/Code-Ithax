@@ -507,10 +507,11 @@ graph lane (concepts, guided exploring), keep their own lists.
 6. Mid-level: a web client's call to a path (`api.GET("/api/v1/...")`) linked to the route that serves it,
    and never to an unrelated constant called `GET` (IDX-05). Needs a spec line first.
 7. Staff (graph overlays, VIEW-07, and saved views, VIEW-09, are done):
-   dependency rules that say which folders may use which, checked on each index pass (needs a spec line);
+   dependency rules that say which folders may use which, checked on each index pass (an idea for later, 2026-12-23: it helps large
+   teams more than a reader);
    cluster names a person can recognise, and one-file clusters folded together (done, ADPT-01).
 8. Principal: a warning when shared notes are written to a folder git ignores (done, NOTE-04); a project trend
-   filled in from history rather than from the first index onwards (STATS-08); decision records and other
+   filled in from history rather than from the first index onwards (done, STATS-08); decision records and other
    docs linked to the code they name (needs a spec line).
 9. Junior: done: progress while coverage of the whole suite is measured (it stayed at 0% for over six
    minutes; TEST-03), and the Jedi check that follows an index pass, the first one too, says "after indexing"

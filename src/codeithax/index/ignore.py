@@ -9,7 +9,7 @@ from typing import Any
 
 import pathspec
 
-from codeithax.core.ws_settings import load_skip
+from codeithax.core.ws_settings import compiles, load_skip
 
 ALWAYS_SKIP = frozenset(
     {
@@ -59,7 +59,7 @@ class IgnoreRules:
                     continue
             if folder == "":
                 lines += load_skip(self.root)  # the user's skip setting (ADR-71), after the files: it wins
-            lines = [line for line in lines if _readable(line)]
+            lines = [line for line in lines if compiles(line)]  # one bad line must not stop the index
             self._specs[folder] = pathspec.GitIgnoreSpec.from_lines(lines) if lines else None
         return self._specs[folder]
 
@@ -89,16 +89,6 @@ class IgnoreRules:
             if self.match("/".join(parts[:i]), is_dir=True):
                 return True
         return self.match(rel, is_dir)
-
-
-def _readable(line: str) -> bool:
-    """Whether pathspec can read an ignore line. It raises on some that git passes over (a lone `!`), and one
-    such line must not stop the index."""
-    try:
-        pathspec.GitIgnoreSpec.from_lines([line])
-    except (ValueError, re.error):
-        return False
-    return True
 
 
 _IN_CLASS = r"\\.|\[:\w*:\]|[^\]\\]"

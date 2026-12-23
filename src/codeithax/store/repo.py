@@ -2779,6 +2779,11 @@ class Store:
             self._read("SELECT 1 FROM stats_snapshots WHERE rev=? AND scope=? AND scope_key=?", (rev, scope, key))
         )
 
+    def snapshot_revs(self, scope: str = "workspace", key: str = "") -> set[str]:
+        """The commits with a stats snapshot in this scope."""
+        rows = self._read("SELECT rev FROM stats_snapshots WHERE scope=? AND scope_key=?", (scope, key))
+        return {str(r[0]) for r in rows}
+
     def put_snapshot(self, rev: str, taken_at: str, metrics: dict[str, Any], scope: str = "workspace",
                      key: str = "") -> None:  # fmt: skip
         """Store the stats of one commit (STATS-08, ADR-42). A later snapshot of the same commit replaces its
@@ -2797,6 +2802,16 @@ class Store:
             """SELECT rev, taken_at, metrics FROM stats_snapshots WHERE scope=? AND scope_key=?
                ORDER BY taken_at DESC LIMIT ?""",
             (scope, key, limit),
+        )
+        return [(r[0], r[1], json.loads(zlib.decompress(r[2]))) for r in reversed(rows)]
+
+    def past_snapshots(self, limit: int) -> list[tuple[str, str, dict[str, Any]]]:
+        """The newest ``limit`` snapshots counted from the git history, oldest first, in the order of HEAD's
+        line as the last history read left it: commit times tie and jump. One no longer on it is left out."""
+        rows = self._read(
+            """SELECT s.rev, s.taken_at, s.metrics FROM stats_snapshots s JOIN history_commits h ON h.rev=s.rev
+               WHERE s.scope='history' AND s.scope_key='' ORDER BY h.seq DESC LIMIT ?""",
+            (limit,),
         )
         return [(r[0], r[1], json.loads(zlib.decompress(r[2]))) for r in reversed(rows)]
 

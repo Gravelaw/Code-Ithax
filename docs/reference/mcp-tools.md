@@ -225,7 +225,7 @@ Size of a project: code, comment and blank lines, application and test code apar
 
 ## `get_stats_trend`
 
-How the project's stats changed over commits: one snapshot per commit, oldest first, with application and test files and lines, symbols, test counts and coverage shares. A snapshot is taken when indexing first sees a commit and again after each test or coverage run.
+How the project's stats changed over commits: one snapshot per commit, oldest first, with application and test files and lines, symbols, test counts and coverage shares. A snapshot is taken when indexing first sees a commit and again after each test or coverage run; reading the git history adds earlier commits, without anything about tests.
 
 | Parameter | Required | Description |
 |---|---|---|

@@ -9,6 +9,7 @@ settings endpoint can write this file and nothing that runs.
 from __future__ import annotations
 
 import json
+import re
 import threading
 from pathlib import Path
 from typing import Any
@@ -49,15 +50,16 @@ def check_skip(globs: Any) -> list[str]:
     if any(c in g for g in out for c in "\0\r\n"):
         raise CodeIthaxError("bad_request", "a skip pattern holds a line break or NUL character")
     for g in out:
-        if not _compiles(g):
+        if not compiles(g):
             raise CodeIthaxError("bad_request", f"not a gitignore pattern: {g!r}")
     return out
 
 
-def _compiles(line: str) -> bool:
+def compiles(line: str) -> bool:
+    """Whether pathspec can read an ignore line: git passes over the ones it cannot, and pathspec raises."""
     try:
         pathspec.GitIgnoreSpec.from_lines([line])
-    except ValueError:  # pathspec's GitIgnorePatternError, e.g. a lone "!"
+    except (ValueError, re.error):  # its GitIgnorePatternError (a lone "!"), or a backwards range (`[z-a]`)
         return False
     return True
 
@@ -69,7 +71,7 @@ def load_skip(root: Path) -> list[str]:
     if not isinstance(lines, list):
         return []
     # A file edited by hand may hold a line that is no pattern: it is dropped, never the whole index broken.
-    return [g for g in lines[:MAX_SKIP] if isinstance(g, str) and g.strip() and _compiles(g) and len(g) <= MAX_PATTERN]
+    return [g for g in lines[:MAX_SKIP] if isinstance(g, str) and g.strip() and compiles(g) and len(g) <= MAX_PATTERN]
 
 
 def save_skip(root: Path, globs: Any) -> list[str]:

@@ -5615,7 +5615,14 @@
             ]
           },
           "functions": {
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "line_share": {
             "anyOf": [
@@ -5637,10 +5644,24 @@
             "type": "string"
           },
           "test_counts": {
-            "$ref": "#/components/schemas/TestCountsOut"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TestCountsOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "tested": {
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "tests": {
             "$ref": "#/components/schemas/SnapshotTotalsOut"

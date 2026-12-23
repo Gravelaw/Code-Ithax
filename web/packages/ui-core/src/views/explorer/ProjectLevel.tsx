@@ -6,7 +6,7 @@ import { DependencyTable } from "../overview/DependencyTable.tsx";
 import { folderFilesKey } from "../overview/key.ts";
 import { fitLabel } from "../overview/label.ts";
 import { ASIDE, BOX, layout } from "../overview/layout.ts";
-import { LinkHead, linkPath } from "../overview/links.tsx";
+import { LinkHead, linkMiddle, linkPath } from "../overview/links.tsx";
 import { ScrollCanvas } from "../ScrollCanvas.tsx";
 import { num, plural } from "../words.ts";
 
@@ -93,9 +93,9 @@ export function ProjectLevel({ ws, path, onOpen }: { ws: string; path: string; o
                 const a = at.get(l.src);
                 const b = at.get(l.dst);
                 if (!a || !b) return null;
-                const y = (a.y + b.y + BOX.h) / 2 + (l.back ? BOX.h * 1.5 : 0) - 4;
+                const mid = linkMiddle(a, b, l.back);
                 return (
-                  <text key={`${l.src}>${l.dst}`} x={(a.x + BOX.w + b.x) / 2} y={y} className="cx-level-count">
+                  <text key={`${l.src}>${l.dst}`} x={mid.x} y={mid.y - 4} className="cx-level-count">
                     {num(l.count)}
                   </text>
                 );
