@@ -110,7 +110,7 @@ const symbolOf = (id: string, is_test: boolean) => {
 /** Set by a test that holds the next /definition answers back until it says so. */
 let held: Promise<void> | undefined;
 
-function setup(path: string, symbolStatus = 200, stale = false, isTest = false) {
+function setup(path: string, symbolStatus = 200, stale = false, isTest = false, linkedBy = "coverage") {
   held = undefined;
   const fetch = (async (req: Request) => {
     const url = new URL(req.url);
@@ -146,13 +146,21 @@ function setup(path: string, symbolStatus = 200, stale = false, isTest = false) 
                 "    sub = sum(invoice)",
                 "    if invoice.eu:",
                 "        sub += 1",
-                "    return sub",
+                "\treturn sub",
               ],
               stale,
             },
           ];
         case "/api/v1/ws/w1/tests/for":
-          return [200, { items: [test("t-pass", "passed"), test("t-fail", "failed")] }];
+          return [
+            200,
+            {
+              items: [test("t-pass", "passed"), test("t-fail", "failed")].map((t) => ({
+                ...t,
+                link_types: [linkedBy],
+              })),
+            },
+          ];
         case "/api/v1/ws/w1/tests/coverage": {
           const t = url.searchParams.get("test");
           const lines = t === "t-pass" ? [10, 11, 12, 14] : [10, 11];
@@ -264,6 +272,24 @@ describe("Reading mode", () => {
     expect(within(page).getByText("The file changed since it was indexed: lines may be off.")).toBeTruthy();
   });
 
+  it("calls no line not covered while its linked tests were never measured", async () => {
+    setup(`/read?symbol=${encodeURIComponent(ID)}`, 200, false, false, "static");
+    const page = await screen.findByRole("article", { name: "Reading compute_total" });
+    expect(await within(page).findByText("No linked test has measured coverage yet.")).toBeTruthy();
+    const code = within(page).getByRole("list", { name: "billing/invoice.py, lines 10 to 14" });
+    await within(code).findByRole("complementary", { name: "Notes on line 12" });
+    expect(within(code).queryAllByRole("img")).toEqual([]);
+    // A wrapped line goes on past its own indentation.
+    const text = within(code).getAllByRole("listitem")[3]?.querySelector("code") as HTMLElement;
+    expect([text.style.paddingLeft, text.style.textIndent]).toEqual(["10ch", "-10ch"]);
+    // After a tab, to a whole tab stop, where the browser draws the tab at its full width.
+    const tabbed = within(code)
+      .getAllByRole("listitem")
+      .map((l) => l.querySelector("code"))
+      .find((c) => c?.textContent === "\treturn sub") as HTMLElement;
+    expect([tabbed.style.paddingLeft, tabbed.style.textIndent]).toEqual(["8ch", "-8ch"]);
+  });
+
   it("goes back to the Explorer on Esc, and R opens it from the Explorer", async () => {
     const user = userEvent.setup();
     const { history } = setup(`/explorer?symbol=${encodeURIComponent(ID)}`);
@@ -368,6 +394,31 @@ describe("Reading mode", () => {
     answer();
     await new Promise((r) => setTimeout(r, 50));
     expect(history.location.search).toContain("refund");
+  });
+
+  it("starts afresh on a symbol left and opened again: no old note, no late answer", async () => {
+    const user = userEvent.setup();
+    const { history } = setup(`/read?symbol=${encodeURIComponent(ID)}`);
+    const page = await screen.findByRole("article", { name: "Reading compute_total" });
+    const code = await within(page).findByRole("list", { name: "billing/invoice.py, lines 10 to 14" });
+    await within(page).findByRole("link", { name: /refund/ });
+    await user.click(within(code).getByRole("button", { name: "sum" }));
+    await within(page).findByRole("status");
+    let answer = () => {};
+    held = new Promise((done) => {
+      answer = done;
+    });
+    await user.click(within(code).getAllByRole("button", { name: "invoice" })[1] as HTMLElement);
+    await user.keyboard("j");
+    await within(await screen.findByRole("article", { name: "Reading refund" })).findByRole("link", {
+      name: /compute_total/,
+    });
+    await user.keyboard("k");
+    const again = await screen.findByRole("article", { name: "Reading compute_total" });
+    expect(within(again).queryByRole("status")).toBeNull();
+    answer();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(history.location.search).toContain("compute_total");
   });
 
   it("stays where Esc went when an answer about a name comes after it", async () => {

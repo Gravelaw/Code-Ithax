@@ -19,7 +19,7 @@ from typing import Annotated, Any, Literal, TypeVar
 
 import anyio
 from fastapi import FastAPI, Query, Request, WebSocket, WebSocketDisconnect
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
 from fastapi.routing import APIRoute
 from mcp.server.transport_security import TransportSecuritySettings
 from pydantic import BaseModel, ConfigDict
@@ -44,15 +44,22 @@ NOT_BUILT = (
 log = clog.get_logger("api")
 
 
-class OpenWorkspace(BaseModel):
+class Body(BaseModel):
+    """A request body. A field it does not know is refused (422): ignored, a mistyped `test_ids` would run
+    every test."""
+
+    model_config = ConfigDict(extra="forbid")
+
+
+class OpenWorkspace(Body):
     root: str
 
 
-class RunTests(BaseModel):
+class RunTests(Body):
     test_ids: list[str] | None = None
 
 
-class BlockRun(BaseModel):
+class BlockRun(Body):
     symbol_id: str
     inputs: dict[str, Any] | None = None  # args, kwargs, init_args, init_kwargs
     case_id: str | None = None
@@ -60,66 +67,66 @@ class BlockRun(BaseModel):
     max_rss_mb: int | None = None
 
 
-class BlockCaseIn(BaseModel):
+class BlockCaseIn(Body):
     symbol_id: str
     name: str
     inputs: dict[str, Any] = {}
 
 
-class BlockExport(BaseModel):
+class BlockExport(Body):
     job_id: str | None = None  # a finished run of the case, whose result the test checks
     path: str | None = None  # relative to the workspace root; default tests/test_<module>_<name>_<case>.py
     write: bool = False
 
 
-class NoteIn(BaseModel):
+class NoteIn(Body):
     symbol_id: str
     body: str
     tags: list[str] = []
     author: str = ""
 
 
-class NotePatch(BaseModel):
+class NotePatch(Body):
     body: str | None = None
     tags: list[str] | None = None
     status: str | None = None
     symbol_id: str | None = None  # move the note to another symbol
 
 
-class BookmarkIn(BaseModel):
+class BookmarkIn(Body):
     symbol_id: str
     category: str = ""
     comment: str = ""
 
 
-class ConceptIn(BaseModel):
+class ConceptIn(Body):
     status: Literal["approved", "hidden"] = "approved"
     meaning: str | None = None  # None keeps what was written before, or else the drafted meaning
     aliases: list[str] | None = None  # None keeps those given before
 
 
-class BookmarkPatch(BaseModel):
+class BookmarkPatch(Body):
     category: str | None = None  # '' clears it
     comment: str | None = None  # '' clears it
     symbol_id: str | None = None  # move the bookmark to another symbol
 
 
-class ErrorIn(BaseModel):
+class ErrorIn(Body):
     trace: str  # a Python traceback, pytest report, Node stack, sanitizer report or gdb/lldb backtrace; 1,000,000 chars
     source: str = "paste"  # paste | mcp | test | block
 
 
-class NodeStyleIn(BaseModel):
+class NodeStyleIn(Body):
     label: str | None = None  # None or '' for none, for each
     color: str | None = None  # #rrggbb
     tooltip: str | None = None
 
 
-class SharingIn(BaseModel):
+class SharingIn(Body):
     enabled: bool
 
 
-class ImpactIn(BaseModel):
+class ImpactIn(Body):
     symbol_id: str = ""
     diff: str = ""
     depth: int = 3
@@ -128,24 +135,24 @@ class ImpactIn(BaseModel):
     include_disputed: bool = False
 
 
-class QueryIn(BaseModel):
+class QueryIn(Body):
     sql: str
     limit: int = 100
 
 
-class ClusterPatch(BaseModel):
+class ClusterPatch(Body):
     name: str | None = None  # '' gives back the computed name
     pinned: bool | None = None
 
 
-class AgentRunTests(BaseModel):
+class AgentRunTests(Body):
     test_ids: list[str] | None = None
     symbol_id: str | None = None
     with_coverage: bool = False
     approval_id: str | None = None
 
 
-class AgentRunBlock(BaseModel):
+class AgentRunBlock(Body):
     symbol_id: str
     inputs: dict[str, Any] | None = None
     case_id: str | None = None
@@ -154,29 +161,26 @@ class AgentRunBlock(BaseModel):
     approval_id: str | None = None
 
 
-class AgentSaveSummary(BaseModel):
+class AgentSaveSummary(Body):
     path: str
     markdown: str
     approval_id: str | None = None
 
 
-class SummaryStart(BaseModel):
-    model_config = ConfigDict(extra="forbid")  # where code is sent is set only by `codeithax llm`
+class SummaryStart(Body):  # where code is sent is set only by `codeithax llm`
     path: str = ""
 
 
-class HypothesisCheck(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+class HypothesisCheck(Body):
     inputs: dict[str, Any] | None = None  # the user's inputs for the blamed suspect; None: the stored case
 
 
-class SummaryAccept(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+class SummaryAccept(Body):
     markdown: str | None = None  # the user's edit of the draft; None: the draft as saved
     force: bool = False  # write even though the doc changed since the draft was saved
 
 
-class AgentAddNote(BaseModel):
+class AgentAddNote(Body):
     symbol_id: str
     body: str
     tags: list[str] | None = None
@@ -1209,6 +1213,9 @@ def create_app(services: Services, token: str, port: int, webui: Path = WEBUI) -
         if path and target.is_relative_to(root) and target.is_file():
             cache = "public, max-age=31536000, immutable" if path.startswith("assets/") else "no-cache"
             return FileResponse(target, headers={"cache-control": cache})
+        if path.startswith("assets/"):
+            # An open page asks for its own version's files, gone after an update: no page stands in for one.
+            return PlainTextResponse("not found", 404, headers={"cache-control": "no-store"})
         return FileResponse(index, headers={"cache-control": "no-cache"})
 
     return app

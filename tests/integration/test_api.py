@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 from collections.abc import Iterator
 from pathlib import Path
@@ -514,6 +515,9 @@ def test_serves_web_app_with_deep_links(services: Services, tmp_path: Path) -> N
         assert c.get("/").text == "<div id=root></div>"
         js = c.get("/assets/app.js")
         assert js.text == "console.log(1)" and "immutable" in js.headers["cache-control"]
+        # A file of a version since replaced is missing, not the page under a script's name.
+        gone = c.get("/assets/app-old.js")
+        assert gone.status_code == 404 and "root" not in gone.text and gone.headers["cache-control"] == "no-store"
         assert c.get("/ws/w1/explorer").text == "<div id=root></div>"  # client-side route
         assert c.get("/..%2Fsecret.txt").text == "<div id=root></div>"  # never leaves the folder
         missing = c.get("/api/v1/nope")
@@ -927,3 +931,28 @@ def test_start_here_over_rest(client: TestClient, services: Services, tmp_path: 
     }
     bad = client.get(f"/api/v1/ws/{wid}/start-here", params={"path": "../up"})
     assert bad.status_code == 400
+
+
+def test_a_body_with_an_unknown_field_is_refused(client: TestClient, services: Services, tmp_path: Path) -> None:
+    (tmp_path / "a.py").write_text("def f():\n    return 1\n")
+    wid = _open_and_index(client, services, tmp_path)
+    before = len(client.get(f"/api/v1/ws/{wid}/jobs").json())
+    # `ids` for `test_ids`: ignored, it would measure every test.
+    r = client.post(f"/api/v1/ws/{wid}/tests/coverage", json={"ids": ["pytest:t.py::test_a"]})
+    assert r.status_code == 422
+    assert "ids" in r.text
+    assert len(client.get(f"/api/v1/ws/{wid}/jobs").json()) == before
+
+
+def test_every_request_body_refuses_unknown_fields(services: Services) -> None:
+    api = create_app(services, TOKEN, PORT).openapi()
+    bodies = [op["requestBody"] for ops in api["paths"].values() for op in ops.values() if "requestBody" in op]
+    # The models of every body and those inside them, such as a saved view's state.
+    found: set[str] = set()
+    left = bodies
+    while left:
+        names = set(re.findall(r"#/components/schemas/(\w+)", json.dumps(left))) - found
+        found |= names
+        left = [api["components"]["schemas"][n] for n in names]
+    assert {"ViewIn", "OverviewViewIn"} <= found
+    assert [n for n in sorted(found) if api["components"]["schemas"][n].get("additionalProperties") is not False] == []

@@ -56,6 +56,14 @@
 .cx-settings-section .cx-rel-head {
   margin: 0;
 }
+.cx-settings-save {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.cx-settings-save > * {
+  margin: 0;
+}
 .cx-settings-radios {
   display: flex;
   flex-direction: column;

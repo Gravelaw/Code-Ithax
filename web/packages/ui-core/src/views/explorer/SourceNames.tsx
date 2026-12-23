@@ -52,16 +52,19 @@ export function useDefinition(ws: string, symbol: Pick<SymbolDetail, "id" | "pat
   const [said, setSaid] = useState<{ id: string; text: string | undefined }>();
   const setNote = (text: string | undefined) => setSaid({ id: symbol.id, text });
   const latest = useRef(0);
-  // Leaving the screen counts as a later click: an answer still on its way must not bring the reader back.
+  // Leaving the symbol or the screen counts as a later click: an answer still on its way must not bring
+  // the reader back, and coming back to the symbol starts afresh.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: it runs when the symbol changes
   useEffect(
     () => () => {
       latest.current += 1;
+      setSaid(undefined);
     },
-    [],
+    [symbol.id],
   );
-  const isLatest = (v: { click: number; from: string }) => v.click === latest.current && v.from === symbol.id;
+  const isLatest = (v: { click: number }) => v.click === latest.current;
   const lookUp = useMutation({
-    mutationFn: async ({ line, column }: { line: number; column: number; click: number; from: string }) =>
+    mutationFn: async ({ line, column }: { line: number; column: number; click: number }) =>
       must(
         (
           await api.GET("/api/v1/ws/{ws}/definition", {
@@ -93,7 +96,7 @@ export function useDefinition(ws: string, symbol: Pick<SymbolDetail, "id" | "pat
   });
   const goTo = (line: number, column: number) => {
     latest.current += 1;
-    lookUp.mutate({ line, column, click: latest.current, from: symbol.id });
+    lookUp.mutate({ line, column, click: latest.current });
   };
   return { note: said?.id === symbol.id ? said.text : undefined, goTo };
 }

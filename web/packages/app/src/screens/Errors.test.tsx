@@ -6,7 +6,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory } from "@tanstack/react-router";
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { App } from "../App.tsx";
 
 const TRACE = `Traceback (most recent call last):
@@ -347,6 +347,9 @@ function app(
   return { seen, history, held, client, workspaces };
 }
 
+beforeEach(() => {
+  Element.prototype.scrollIntoView = () => {}; // jsdom has none, and picking an error scrolls to it
+});
 afterEach(cleanup);
 
 describe("errors", () => {
@@ -584,6 +587,33 @@ describe("errors", () => {
     await user.click(within(frames).getByRole("button", { name: /area/ }));
     await waitFor(() => expect(history.location.pathname).toBe("/explorer"));
     expect(new URLSearchParams(history.location.search).get("symbol")).toBe("py:app/area.py:area");
+  });
+
+  it("goes to the picked error's headline when it is under the list, and stays when it is beside it (NFR-11)", async () => {
+    const user = userEvent.setup();
+    const scrolled: string[] = [];
+    Element.prototype.scrollIntoView = function (this: Element) {
+      // Only once the headline is there: before its data came, the part was short and grew out of view.
+      if (this.querySelector(".cx-errors-head")) scrolled.push(this.className);
+      else scrolled.push("too early");
+    };
+    // One column: the list ends at 500 and the headline starts there. Two: both start at the top.
+    let top = 500;
+    const box = vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+      return { top: this.classList.contains("cx-errors-main") ? top : 0, bottom: 500 } as DOMRect;
+    });
+    onTestFinished(() => box.mockRestore());
+    app("/errors");
+    const list = await screen.findByRole("list", { name: "Errors list" });
+    await user.click(await within(list).findByRole("button"));
+    await screen.findByRole("complementary", { name: "Inspector" });
+    await waitFor(() => expect(scrolled).toEqual(["cx-errors-main"]));
+    // The same one again, with the page scrolled elsewhere since.
+    await user.click(within(list).getByRole("button"));
+    expect(scrolled).toEqual(["cx-errors-main", "cx-errors-main"]);
+    top = 0;
+    await user.click(within(list).getByRole("button"));
+    expect(scrolled).toHaveLength(2);
   });
 
   it("deletes an error, and says when one is gone or none are traced", async () => {

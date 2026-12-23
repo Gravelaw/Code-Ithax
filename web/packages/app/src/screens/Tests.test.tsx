@@ -1,12 +1,12 @@
 import { createApiClient } from "@codeithax/api-client";
 import { applyEvent, useLive } from "@codeithax/ui-core/live.ts";
 import type { TestRow } from "@codeithax/ui-core/model.ts";
-import { groupTests, testName, testStatus } from "@codeithax/ui-core/views/Tests.tsx";
+import { groupTests, openAtFirst, testName, testStatus, useFolds } from "@codeithax/ui-core/views/Tests.tsx";
 import { lineRuns } from "@codeithax/ui-core/views/TestUnreached.tsx";
 import { trustCommandFor } from "@codeithax/ui-core/views/TrustNotice.tsx";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory } from "@tanstack/react-router";
-import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
 import { App } from "../App.tsx";
@@ -317,11 +317,20 @@ function setup(
 
 afterEach(cleanup);
 
+/** The files in the list, in order. */
+const filesShown = () =>
+  screen
+    .getAllByRole("rowgroup")
+    .map((g) => g.getAttribute("aria-label"))
+    .filter(Boolean);
+
 describe("Tests screen", () => {
   it("lists tests by file as tables, broken files last, with each last result in words", async () => {
     const user = userEvent.setup();
     const { history } = setup();
-    const files = await screen.findAllByRole("region");
+    const table = await screen.findByRole("table", { name: "Tests by file" });
+    // The first group is the head, shared by every file.
+    const files = within(table).getAllByRole("rowgroup").slice(1);
     expect(files.map((f) => f.getAttribute("aria-label"))).toEqual([
       "tests/test_area.py",
       "tests/test_io.py",
@@ -333,7 +342,7 @@ describe("Tests screen", () => {
         .getAllByRole("row")
         .map((r) => r.textContent);
     expect(
-      within(files[0] as HTMLElement)
+      within(table)
         .getAllByRole("columnheader")
         .map((h) => h.textContent),
     ).toEqual(["Test", "Result", "Covers", "Time", "Last run"]);
@@ -357,20 +366,90 @@ describe("Tests screen", () => {
     // The header counts as the tabs do: a broken test is not counted as not run.
     expect(screen.getByText("4 tests · 1 passed · 1 failed · 1 not run · 1 broken")).toBeTruthy();
     // Each view's tab says how many tests it holds.
-    expect(screen.getAllByRole("radio").map((r) => r.textContent)).toEqual([
-      "All 4",
-      "Failed 1",
-      "Flaky 0",
-      "Broken 1",
-      "Not run 1",
-      "Map",
-      "Coverage gaps",
-      "Unreached lines",
-    ]);
+    const words = (group: string) =>
+      within(screen.getByRole("radiogroup", { name: group }))
+        .getAllByRole("radio")
+        .map((r) => r.textContent);
+    expect(words("Show")).toEqual(["All 4", "Failed 1", "Flaky 0", "Broken 1", "Not run 1"]);
+    expect(words("View")).toEqual(["List", "Map", "Coverage gaps", "Unreached lines"]);
+    // A file's row says how many of its tests failed.
+    expect(within(files[0] as HTMLElement).getByRole("button", { expanded: true }).textContent).toContain("2 1 failed");
+    expect(within(files[2] as HTMLElement).getByRole("button", { expanded: true }).textContent).not.toContain("failed");
     // A covered symbol opens on the Explorer.
     await user.click(within(files[0] as HTMLElement).getByRole("button", { name: "Shape.scale" }));
     await waitFor(() => expect(history.location.pathname).toBe("/explorer"));
     expect(history.location.search).toContain(encodeURIComponent("py:app/area.py:Shape.scale"));
+  });
+
+  it("opens the failing files and the first ones, up to 100 tests, and folds the rest", async () => {
+    const user = userEvent.setup();
+    const many = (file: string, n: number, more: Partial<TestRow> = {}) =>
+      Array.from({ length: n }, (_, i) => row(`${file}::test_${i}`, { line: i + 1, ...more }));
+    setup(undefined, {
+      tests: [
+        ...many("tests/a.py", 60),
+        ...many("tests/b.py", 60),
+        ...many("tests/c.py", 250),
+        ...many("tests/d.py", 3, { last_status: "failed" }),
+      ],
+    });
+    const fold = (name: string) =>
+      within(screen.getByRole("rowgroup", { name })).getAllByRole("button")[0] as HTMLElement;
+    await screen.findByRole("rowgroup", { name: "tests/a.py" });
+    const open = () => filesShown().filter((f) => fold(f as string).getAttribute("aria-expanded") === "true");
+    expect(open()).toEqual(["tests/a.py", "tests/d.py"]);
+    expect(fold("tests/b.py").textContent).toContain("tests/b.py 60");
+    // A file opens and folds on its row, and a large one draws its tests a part at a time.
+    await user.click(fold("tests/c.py"));
+    const c = screen.getByRole("rowgroup", { name: "tests/c.py" });
+    expect(within(c).getAllByRole("row")).toHaveLength(102); // its row, 100 tests, the rest's button
+    await user.click(within(c).getByRole("button", { name: "Show 100 more of 250 tests" }));
+    await user.click(within(c).getByRole("button", { name: "Show 50 more of 250 tests" }));
+    expect(within(c).getAllByRole("row")).toHaveLength(251);
+    // Picking a test there folds no other file.
+    await user.click(within(c).getByRole("button", { name: /^test_7$/ }));
+    await screen.findByRole("complementary", { name: "Inspector" });
+    expect(open()).toEqual(["tests/a.py", "tests/c.py", "tests/d.py"]);
+    await user.click(fold("tests/a.py"));
+    expect(open()).toEqual(["tests/c.py", "tests/d.py"]);
+    // A filter that leaves few tests opens what it finds, but not a file the person folded.
+    await user.type(screen.getByRole("searchbox", { name: "Filter tests by name" }), "test_59");
+    expect(filesShown()).toEqual(["tests/a.py", "tests/b.py", "tests/c.py"]);
+    expect(open()).toEqual(["tests/b.py", "tests/c.py"]);
+  });
+
+  it("starts another workspace with no file folded by hand", () => {
+    const groups = [{ file: "tests/a.py", tests: [row("tests/a.py::one")] }];
+    const { result, rerender } = renderHook(({ ws }) => useFolds(ws, groups), { initialProps: { ws: "w1" } });
+    act(() => result.current[1]("tests/a.py", false));
+    expect(result.current[0]).toEqual({ "tests/a.py": false });
+    rerender({ ws: "w2" });
+    expect(result.current[0]).toEqual({});
+  });
+
+  it("opens a file folded by hand when one of its tests is picked elsewhere", async () => {
+    const user = userEvent.setup();
+    const { history } = setup(undefined, { tests: [row("tests/a.py::one"), row("tests/b.py::two")] });
+    const fold = async () =>
+      within(await screen.findByRole("rowgroup", { name: "tests/a.py" })).getAllByRole("button")[0];
+    await user.click((await fold()) as HTMLElement);
+    expect((await fold())?.getAttribute("aria-expanded")).toBe("false");
+    act(() => history.push(`/tests?test=${encodeURIComponent(row("tests/a.py::one").id)}`));
+    await waitFor(async () => expect((await fold())?.getAttribute("aria-expanded")).toBe("true"));
+    // It is not held open: the person can fold it again.
+    await user.click((await fold()) as HTMLElement);
+    expect((await fold())?.getAttribute("aria-expanded")).toBe("false");
+  });
+
+  it("opens the picked test's file, however far down it is", () => {
+    const groups = [
+      { file: "a.py", tests: Array.from({ length: 90 }, (_, i) => row(`a.py::t${i}`)) },
+      { file: "b.py", tests: Array.from({ length: 300 }, (_, i) => row(`b.py::t${i}`)) },
+      { file: "c.py", tests: [row("c.py::t", { last_status: "failed" })] },
+    ];
+    expect([...openAtFirst(groups)]).toEqual(["c.py", "a.py"]);
+    expect([...openAtFirst(groups, "pytest:b.py::t250")]).toEqual(["b.py"]);
+    expect([...openAtFirst(groups.slice(1, 2))]).toEqual(["b.py"]); // one large file alone still opens
   });
 
   it("does not count a broken file that errored as a failed test", async () => {
@@ -380,7 +459,7 @@ describe("Tests screen", () => {
         row("tests/test_broken.py", { state: "broken", last_status: "error", collect_error: "ImportError: x" }),
       ],
     });
-    await screen.findByRole("region", { name: "tests/test_broken.py" });
+    await screen.findByRole("rowgroup", { name: "tests/test_broken.py" });
     expect(screen.getByRole("radio", { name: /^Failed/ }).textContent).toBe("Failed 0");
     const runFailed = screen.getByRole("button", { name: "Run failed tests" });
     expect(runFailed.hasAttribute("disabled")).toBe(true);
@@ -391,17 +470,17 @@ describe("Tests screen", () => {
   it("shows broken files on their own tab, and filters tests by name or file", async () => {
     const user = userEvent.setup();
     setup();
-    await screen.findByRole("region", { name: "tests/test_io.py" });
+    await screen.findByRole("rowgroup", { name: "tests/test_io.py" });
     await user.click(screen.getByRole("radio", { name: /^Broken/ }));
-    expect(screen.getAllByRole("region").map((f) => f.getAttribute("aria-label"))).toEqual(["tests/test_broken.py"]);
+    expect(filesShown()).toEqual(["tests/test_broken.py"]);
     await user.click(screen.getByRole("radio", { name: /^All/ }));
     await user.type(screen.getByRole("searchbox", { name: "Filter tests by name" }), "SCALE");
-    expect(screen.getAllByRole("region").map((f) => f.getAttribute("aria-label"))).toEqual(["tests/test_area.py"]);
+    expect(filesShown()).toEqual(["tests/test_area.py"]);
     expect(screen.getByRole("button", { name: /test_scale/ })).toBeTruthy();
     expect(screen.queryByRole("button", { name: /test_total/ })).toBeNull();
     await user.clear(screen.getByRole("searchbox", { name: "Filter tests by name" }));
     await user.type(screen.getByRole("searchbox", { name: "Filter tests by name" }), "test_io");
-    expect(screen.getAllByRole("region").map((f) => f.getAttribute("aria-label"))).toEqual(["tests/test_io.py"]);
+    expect(filesShown()).toEqual(["tests/test_io.py"]);
     await user.type(screen.getByRole("searchbox", { name: "Filter tests by name" }), "x");
     expect(screen.getByText("No test or file name here contains “test_iox”.")).toBeTruthy();
   });
@@ -409,9 +488,9 @@ describe("Tests screen", () => {
   it("shows only failed or never-run tests when asked", async () => {
     const user = userEvent.setup();
     setup();
-    await screen.findByRole("region", { name: "tests/test_io.py" });
+    await screen.findByRole("rowgroup", { name: "tests/test_io.py" });
     await user.click(screen.getByRole("radio", { name: /^Failed/ }));
-    expect(screen.queryByRole("region", { name: "tests/test_io.py" })).toBeNull();
+    expect(screen.queryByRole("rowgroup", { name: "tests/test_io.py" })).toBeNull();
     expect(screen.getByRole("button", { name: /test_scale/ })).toBeTruthy();
     expect(screen.queryByRole("button", { name: /test_total/ })).toBeNull();
     await user.click(screen.getByRole("radio", { name: /^Not run/ }));
@@ -423,11 +502,11 @@ describe("Tests screen", () => {
     const user = userEvent.setup();
     const scale = "pytest:tests/test_area.py::TestShape::test_scale[2]";
     const { seen } = setup(undefined, { flaky: [scale] });
-    await screen.findByRole("region", { name: "tests/test_io.py" });
+    await screen.findByRole("rowgroup", { name: "tests/test_io.py" });
     expect(await screen.findByRole("button", { name: /test_scale.*Flaky/ })).toBeTruthy();
     expect(screen.queryByRole("button", { name: /test_total.*Flaky/ })).toBeNull();
     await user.click(screen.getByRole("radio", { name: /^Flaky/ }));
-    expect(screen.queryByRole("region", { name: "tests/test_io.py" })).toBeNull();
+    expect(screen.queryByRole("rowgroup", { name: "tests/test_io.py" })).toBeNull();
     // A name that matches no flaky test blames the filter, not the flaky list.
     const filter = screen.getByRole("searchbox", { name: "Filter tests by name" });
     await user.type(filter, "nomatch");
@@ -458,7 +537,7 @@ describe("Tests screen", () => {
   it("says when no test is flaky, when a test has not run, and when its runs fail to load", async () => {
     const user = userEvent.setup();
     setup();
-    await screen.findByRole("region", { name: "tests/test_io.py" });
+    await screen.findByRole("rowgroup", { name: "tests/test_io.py" });
     await user.click(screen.getByRole("radio", { name: /^Flaky/ }));
     expect(await screen.findByText("No flaky tests: none has passed and failed on the same code.")).toBeTruthy();
     await user.click(screen.getByRole("radio", { name: /^All/ }));
@@ -475,7 +554,7 @@ describe("Tests screen", () => {
   it("does not say no test is flaky while the flaky list loads or when it fails to load", async () => {
     const user = userEvent.setup();
     setup(undefined, { flakyError: true });
-    await screen.findByRole("region", { name: "tests/test_io.py" });
+    await screen.findByRole("rowgroup", { name: "tests/test_io.py" });
     await user.click(screen.getByRole("radio", { name: /^Flaky/ }));
     expect((await screen.findByRole("alert")).textContent).toContain("Could not load the flaky tests. no such symbol");
     expect(screen.queryByText(/No flaky tests/)).toBeNull();
@@ -484,7 +563,7 @@ describe("Tests screen", () => {
   it("retries a test job that failed", async () => {
     const user = userEvent.setup();
     const { posts } = setup(undefined, { jobFails: true });
-    await screen.findByRole("region", { name: "tests/test_area.py" });
+    await screen.findByRole("rowgroup", { name: "tests/test_area.py" });
     await user.click(screen.getByRole("button", { name: "Find tests" }));
     expect((await screen.findByRole("alert")).textContent).toContain("The test discovery failed: pytest crashed");
     await user.click(screen.getByRole("button", { name: "Retry the test discovery" }));
@@ -508,7 +587,7 @@ describe("Tests screen", () => {
   it("shows a later run's failure over an earlier cancelled discovery", async () => {
     const user = userEvent.setup();
     setup(undefined, { jobFails: "mixed" });
-    await screen.findByRole("region", { name: "tests/test_area.py" });
+    await screen.findByRole("rowgroup", { name: "tests/test_area.py" });
     await user.click(screen.getByRole("button", { name: "Find tests" }));
     await screen.findByRole("button", { name: "Retry the test discovery" });
     await user.click(screen.getByRole("button", { name: "Run all tests" }));
@@ -520,7 +599,7 @@ describe("Tests screen", () => {
   it("retries a test job that was cancelled", async () => {
     const user = userEvent.setup();
     const { posts } = setup(undefined, { jobFails: "cancelled" });
-    await screen.findByRole("region", { name: "tests/test_area.py" });
+    await screen.findByRole("rowgroup", { name: "tests/test_area.py" });
     await user.click(screen.getByRole("button", { name: "Run all tests" }));
     await user.click(await screen.findByRole("button", { name: "Retry the test run" }));
     await waitFor(() => expect(posts("/jobs/j1/retry")).toHaveLength(1));
@@ -530,7 +609,7 @@ describe("Tests screen", () => {
   it("retries a test's own run from its inspector when it was cancelled", async () => {
     const user = userEvent.setup();
     const { posts } = setup(undefined, { jobFails: "cancelled" });
-    await screen.findByRole("region", { name: "tests/test_area.py" });
+    await screen.findByRole("rowgroup", { name: "tests/test_area.py" });
     await user.click(screen.getByRole("button", { name: /test_scale/ }));
     const inspector = screen.getByRole("complementary", { name: "Inspector" });
     await user.click(within(inspector).getByRole("button", { name: "Run this test" }));
@@ -543,7 +622,7 @@ describe("Tests screen", () => {
   it("finds tests, runs all, runs only the failed ones, and runs one from its inspector", async () => {
     const user = userEvent.setup();
     const { posts, seen } = setup();
-    await screen.findByRole("region", { name: "tests/test_area.py" });
+    await screen.findByRole("rowgroup", { name: "tests/test_area.py" });
     await user.click(screen.getByRole("button", { name: "Find tests" }));
     await waitFor(() => expect(posts("/tests/discover")).toHaveLength(1));
     await waitFor(() =>
@@ -641,10 +720,10 @@ describe("Tests screen", () => {
   it("lists the lines no test reaches, by file and function, under a folder, page by page", async () => {
     const user = userEvent.setup();
     const { seen, history } = setup();
-    await screen.findByRole("region", { name: "tests/test_area.py" });
+    await screen.findByRole("rowgroup", { name: "tests/test_area.py" });
     await user.click(screen.getByRole("radio", { name: "Unreached lines" }));
     const panel = await screen.findByRole("region", { name: "Unreached lines" });
-    expect(screen.queryByRole("region", { name: "tests/test_area.py" })).toBeNull();
+    expect(screen.queryByRole("rowgroup", { name: "tests/test_area.py" })).toBeNull();
     expect(
       await within(panel).findByText("15 of 22 lines reached in 3 measured files in the project · 2 with lines left"),
     ).toBeTruthy();
@@ -690,10 +769,10 @@ describe("Tests screen", () => {
   it("maps tests to the functions they test, lit on hover and recoloured live as results arrive", async () => {
     const user = userEvent.setup();
     const { seen, history, client } = setup();
-    await screen.findByRole("region", { name: "tests/test_area.py" });
+    await screen.findByRole("rowgroup", { name: "tests/test_area.py" });
     await user.click(screen.getByRole("radio", { name: "Map" }));
     const map = await screen.findByRole("region", { name: "Test map" });
-    expect(screen.queryByRole("region", { name: "tests/test_area.py" })).toBeNull();
+    expect(screen.queryByRole("rowgroup", { name: "tests/test_area.py" })).toBeNull();
     expect(
       (await within(map).findByText(/3 of 4 functions in the project · 2 linked tests · 1 untested/)).textContent,
     ).toContain("showing the first ones");
@@ -797,10 +876,10 @@ describe("Tests screen", () => {
   it("lists coverage gaps with the tested share, under a folder, page by page", async () => {
     const user = userEvent.setup();
     const { seen, history } = setup();
-    await screen.findByRole("region", { name: "tests/test_area.py" });
+    await screen.findByRole("rowgroup", { name: "tests/test_area.py" });
     await user.click(screen.getByRole("radio", { name: "Coverage gaps" }));
     const gaps = await screen.findByRole("region", { name: "Coverage gaps" });
-    expect(screen.queryByRole("region", { name: "tests/test_area.py" })).toBeNull();
+    expect(screen.queryByRole("rowgroup", { name: "tests/test_area.py" })).toBeNull();
     expect(
       (await within(gaps).findByText(/1 of 3 functions in the project have a linked test · 2 untested/)).textContent,
     ).toBeTruthy();
@@ -943,7 +1022,7 @@ describe("Tests screen", () => {
   it("says why a run could not start", async () => {
     const user = userEvent.setup();
     setup("Trust this workspace first.");
-    await screen.findByRole("region", { name: "tests/test_area.py" });
+    await screen.findByRole("rowgroup", { name: "tests/test_area.py" });
     await user.click(screen.getByRole("button", { name: "Run all tests" }));
     expect((await screen.findByRole("alert")).textContent).toMatch(
       /Could not start the test run\..*Trust this workspace/,

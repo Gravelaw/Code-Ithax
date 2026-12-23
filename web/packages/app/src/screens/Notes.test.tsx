@@ -1,7 +1,7 @@
 import { createApiClient } from "@codeithax/api-client";
 import { ApiContext } from "@codeithax/ui-core/api.tsx";
 import { noteMatches } from "@codeithax/ui-core/views/Notes.tsx";
-import { type Note, parseTags, SymbolNotes } from "@codeithax/ui-core/views/notes/NoteParts.tsx";
+import { type Note, parseTags, plainLine, SymbolNotes, symbolName } from "@codeithax/ui-core/views/notes/NoteParts.tsx";
 import { focusManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory } from "@tanstack/react-router";
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
@@ -161,6 +161,24 @@ function app(start: Note[], path = "/notes") {
 afterEach(() => {
   cleanup();
   localStorage.clear();
+});
+
+describe("note lines", () => {
+  it("shows a note's first line without its Markdown marks, and leaves names and sums alone", () => {
+    expect(plainLine("## **Why** it _waits_ on `lock`\nmore")).toBe("Why it _waits_ on lock");
+    expect(plainLine("- see [the ADR](docs/a.md) and *this*")).toBe("see the ADR and this");
+    expect(plainLine("__init__ calls a * b * c in **kwargs")).toBe("__init__ calls a * b * c in **kwargs");
+    expect(plainLine("Returns x**2 + y**2, not `a**b**c`")).toBe("Returns x**2 + y**2, not a**b**c");
+    expect(plainLine("handlers[name](event) is **called `f[i](x)` twice**")).toBe(
+      "handlers[name](event) is called f[i](x) twice",
+    );
+  });
+
+  it("names a file's own code by the file", () => {
+    expect(symbolName("py:src/app/impact.py:<module>")).toBe("impact.py");
+    expect(symbolName("py:app/a.py:Shape.area")).toBe("Shape.area");
+    expect(symbolName("cpp:a.cc:ns::f")).toBe("ns::f");
+  });
 });
 
 describe("notes", () => {

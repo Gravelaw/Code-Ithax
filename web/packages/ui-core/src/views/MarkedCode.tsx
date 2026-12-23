@@ -73,8 +73,24 @@ export function useLineMarks(ws: string, id: string, s: SymbolDetail | undefined
     }
   });
   const file = s ? unreached.data?.items.find((f) => f.path === s.path) : undefined;
-  const missed = new Set((file?.missing ?? []).filter((l) => s && l >= s.start_line && l <= s.end_line));
+  // Linked tests that were never measured may well run these lines, so nothing is called not covered yet.
+  const unmeasured = measured.length === 0 && (tests.data === undefined || tests.data.length > 0);
+  const missed = new Set(
+    unmeasured ? [] : (file?.missing ?? []).filter((l) => s && l >= s.start_line && l <= s.end_line),
+  );
   return { tests, measured, marks: lineMarks(covered, failing, missed) };
+}
+
+const TAB = 4; // tab-size in reading.css
+
+/** A wrapped line goes on past its own indentation, so the code keeps its shape: by two characters, or to the
+ * next tab stop when tabs indent it, because the browser counts tab stops from the padding. */
+function hang(text: string) {
+  const indent = text.match(/^\s*/)?.[0] ?? "";
+  let at = 0;
+  for (const c of indent) at += c === "\t" ? TAB - (at % TAB) : 1;
+  at += indent.includes("\t") ? TAB - (at % TAB) : 2;
+  return { paddingLeft: `${at}ch`, textIndent: `-${at}ch` };
 }
 
 /** Numbered source lines with a coverage mark beside each, and whatever `aside` puts after a line. */
@@ -126,7 +142,7 @@ export function MarkedLines({
             <span className="cx-reading-no" aria-hidden="true">
               {line}
             </span>
-            <code className="cx-reading-text">
+            <code className="cx-reading-text" style={scroll ? undefined : hang(text)}>
               {!text ? (
                 " "
               ) : onName ? (

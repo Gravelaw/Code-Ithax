@@ -1,4 +1,4 @@
-/* Tests (Screens.md "Tests"): the actions row, then one section per file. */
+/* Tests (Screens.md "Tests"): the actions row, the views, the filters, then one table. */
 .cx-tests-actions {
   display: flex;
   flex-wrap: wrap;
@@ -6,14 +6,54 @@
   align-items: center;
   margin: var(--space-3) 0;
 }
-.cx-tests-file {
-  margin-top: var(--space-4);
+/* The name filter and the result filter, which narrow the list only. */
+.cx-tests-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  align-items: center;
+  margin-bottom: var(--space-4);
 }
-.cx-tests-table caption {
+.cx-tests-filters > * {
+  margin: 0;
+}
+.cx-tests-table th {
+  white-space: nowrap;
+}
+/* A file's row: its name folds and unfolds its tests. */
+.cx-tests-table .cx-tests-file th {
+  padding: var(--space-3) 0 var(--space-1);
+}
+.cx-tests-fold {
+  white-space: normal;
+  padding: var(--space-1) var(--space-2) var(--space-1) 0;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: none;
+  color: var(--text);
+  font: inherit;
   font-size: var(--type-label-size);
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
 }
+.cx-tests-fold:hover {
+  background: var(--hover);
+}
+.cx-tests-failed {
+  color: var(--fail);
+}
+/* One width per column for the whole table; the test's name takes what is left and wraps. */
 .cx-tests-table td:first-child {
-  width: 55%;
+  width: 50%;
+  overflow-wrap: anywhere;
+}
+.cx-tests-table .cx-link {
+  text-align: left;
+}
+.cx-tests-table .cx-status-text,
+.cx-tests-table td:nth-child(n + 4) {
+  white-space: nowrap;
 }
 .cx-tests-table tr.cx-tests-chosen td {
   background: var(--accent-soft);
@@ -27,8 +67,8 @@
   font-size: var(--type-meta-size);
 }
 .cx-tests-filter {
+  flex: 1 1 16rem;
   max-width: 24rem;
-  margin-top: var(--space-3);
 }
 .cx-seg-count {
   color: var(--text-faint);

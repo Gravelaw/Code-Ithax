@@ -2,11 +2,12 @@ import "@codeithax/ui-core/fonts.css";
 import "@codeithax/ui-core/tokens.css";
 import "@codeithax/ui-core/base.css";
 import "@codeithax/ui-core/panel/panel.css";
+import "@codeithax/ui-core/views/styles.ts";
 import { createApiClient } from "@codeithax/api-client";
 import { ApiContext } from "@codeithax/ui-core/api.tsx";
 import { onHostMessage } from "@codeithax/ui-core/panel/follow.ts";
 import { PanelRoot } from "@codeithax/ui-core/panel/PanelRoot.tsx";
-import { makeRouteTree } from "@codeithax/ui-core/routes.tsx";
+import { FALLBACKS, makeRouteTree } from "@codeithax/ui-core/routes.tsx";
 import { applyTheme } from "@codeithax/ui-core/theme.ts";
 import { useChosenWorkspace } from "@codeithax/ui-core/workspace.ts";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -42,6 +43,7 @@ function Root() {
 
 const router = createRouter({
   routeTree: makeRouteTree(Root),
+  ...FALLBACKS,
   history: createMemoryHistory({ initialEntries: [asked?.startsWith("/") ? asked : "/explorer?view=split"] }),
 });
 
