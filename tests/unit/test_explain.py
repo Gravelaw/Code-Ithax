@@ -11,6 +11,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
+import httpx
 import pygit2
 import pytest
 from fastapi.testclient import TestClient
@@ -18,8 +19,11 @@ from fastapi.testclient import TestClient
 from codeithax.api.app import create_app
 from codeithax.core import llm_config
 from codeithax.core.errors import CodeIthaxError
+from codeithax.core.policy import set_policy
 from codeithax.core.trust import set_trusted
 from codeithax.llm import client as llm_client
+from codeithax.mcp.lean import unpack
+from codeithax.mcp.server import RemoteBackend, build_mcp
 from codeithax.services import blocks, explain
 from codeithax.services.core import Services
 from conftest import make_venv
@@ -477,3 +481,88 @@ def test_checks_asked_for_in_the_same_instant_still_have_an_order(monkeypatch: p
     assert explain.stamp(stored) == "2027-01-01T00:00:00.000001+00:00" > stored
     assert explain.verdict("TypeError", {"status": "returned", "value": {"type": "Generator"}}) == "ruled_out"
     assert explain.verdict("TypeError", {"status": "returned", "value": {"type": "Generator", "lazy": True}}) is None
+
+
+async def test_an_agent_explains_an_error_under_the_folder_policy(tmp_path: Path, services: Services) -> None:
+    wid = _open(services, tmp_path)
+    root = tmp_path / "py_small"
+    err = services.trace_error(wid, TRACE)["id"]
+    remote = RemoteBackend(BASE, TOKEN)
+    await remote.client.aclose()
+    remote.client = httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=create_app(services, TOKEN, PORT)),
+        base_url=BASE,
+        headers={"Authorization": f"Bearer {TOKEN}"},
+    )
+    mcp = build_mcp(remote)  # as `codeithax mcp` runs it: every call goes over REST
+
+    async def tool(name: str, **args: Any) -> dict[str, Any]:
+        res = await mcp.call_tool(name, {"workspace": wid, "error_id": err, **args})
+        sc = getattr(res, "structuredContent", None)
+        out = sc.get("result", sc) if sc else unpack(json.loads(res.content[0].text))  # type: ignore[union-attr]
+        assert isinstance(out, dict), res
+        return out
+
+    def refused(code: str, hypotheses: Any, approval: str | None = None, error: str = err) -> None:
+        with pytest.raises(CodeIthaxError) as e:
+            services.agent_save_explanation(wid, error, hypotheses, approval)
+        assert e.value.code == code
+
+    try:
+        ctx = await tool("get_error_context")  # no model set up, and no approval to read
+        assert ctx["type"] == "TypeError" and "hunter22" not in json.dumps(ctx) and "'case'" in ctx["how_to_answer"]
+        sid = "py:pkg/app.py:total_area"
+        assert sid in [s["symbol_id"] for s in ctx["suspects"]]
+        given = [
+            {"title": "A radius is text", "why": "It is passed on as it came.", "symbol_id": sid,
+             "check": "call it", "case": {"args": [["1"]]}},
+            {"why": "Or the caller is wrong."},
+        ]  # fmt: skip
+        for bad in ([], [{}], [{"title": " "}], [{"title": "x"}] * 9, ["x"], [{"title": "x", "symbol_id": "py:no:f"}],
+                    [{"title": "x", "symbol_id": [sid]}], [{"title": "x" * 201}], [{"why": "x" * 2001}],
+                    [{"title": "x", "check": "x" * 2001}], [{"title": "x", "check": 1}], [{"title": "x", "note": "y"}],
+                    [{"title": "x", "case": {"args": []}}], [{"title": "x", "symbol_id": sid, "case": [1]}],
+                    [{"title": "x", "symbol_id": sid, "case": {"arg": [1]}}]):  # fmt: skip
+            refused("bad_request", bad)
+        refused("not_found", given, error="missing")
+        assert services.list_approvals(wid)["items"] == []  # the user is never asked about what cannot be saved
+
+        asked = await tool("save_explanation", hypotheses=given)
+        assert asked["state"] == "pending" and services.error_hypotheses(wid, err)["items"] == []
+        aid = asked["approval_id"]
+        refused("bad_request", given[:1], aid)  # an approval is for the causes the user saw
+        services.decide_approval(wid, aid, "allow")
+        seq = services.bus.seq
+        saved = await tool("save_explanation", hypotheses=given, approval_id=aid)
+        assert (saved["state"], saved["hypotheses"]) == ("saved", 2)
+        assert [e.data["error"] for e in services.bus.since(seq) or [] if e.type == "error.explained"] == [err]
+        items = services.error_hypotheses(wid, err)["items"]
+        assert [(h["title"], h["symbol_id"], h["status"], h["suggestion"]) for h in items] == [
+            ("A radius is text", sid, "pending", True),
+            ("Or the caller is wrong.", None, "pending", True),
+        ]
+        assert items[0]["case"] and items[0]["batch"] == saved["batch"]
+        refused("not_approved", given, aid)  # used once
+        set_policy(root, "save_explanation", "deny")
+        refused("policy_denied", given)
+    finally:
+        await remote.client.aclose()
+
+
+def test_an_approval_is_given_back_when_an_agents_explanation_was_not_saved(
+    tmp_path: Path, services: Services, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    wid = _open(services, tmp_path)
+    err = services.trace_error(wid, TRACE)["id"]
+    given = [{"title": "A guess"}]
+    aid = services.agent_save_explanation(wid, err, given)["approval_id"]
+    services.decide_approval(wid, aid, "allow")
+
+    def full(*a: Any) -> None:
+        raise OSError("disk full")
+
+    with monkeypatch.context() as m:
+        m.setattr(explain, "save", full)
+        with pytest.raises(OSError):
+            services.agent_save_explanation(wid, err, given, aid)
+    assert services.agent_save_explanation(wid, err, given, aid)["state"] == "saved"

@@ -15,6 +15,16 @@ def home() -> Path:
     return Path(env).expanduser() if env else Path.home() / ".codeithax"
 
 
+def keep_out_of_git(folder: Path, *names: str) -> None:
+    """List files that hold credentials in the ``.gitignore`` beside them, so that git leaves them out also when
+    ``folder`` is inside a repository, such as a home folder kept in git. Lines already there stay."""
+    path = folder / ".gitignore"
+    text = path.read_text("utf-8") if path.exists() else ""
+    if missing := [n for n in names if n not in text.splitlines()]:
+        gap = "" if not text or text.endswith("\n") else "\n"
+        path.write_text(text + gap + "".join(f"{n}\n" for n in missing), "utf-8")
+
+
 def workspace_key(root: Path) -> str:
     real = os.path.normcase(str(root.resolve()))
     return hashlib.sha256(real.encode("utf-8")).hexdigest()[:16]

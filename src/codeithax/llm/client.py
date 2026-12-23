@@ -11,7 +11,8 @@ from typing import Any
 
 import httpx
 
-from codeithax.core.llm_config import LlmConfig
+from codeithax.core.llm_config import PROVIDERS, LlmConfig
+from codeithax.core.logging import redact
 
 TIMEOUT_S = 180.0  # the least time an answer may take
 TOKENS_PER_S = 20  # a slow model's rate: an answer of max_tokens may take max_tokens / 20 s more
@@ -52,6 +53,26 @@ def request(cfg: LlmConfig, key: str | None, system: str, user: str) -> tuple[di
     return headers, body
 
 
+def models(provider: str, key: str, transport: httpx.BaseTransport | None = None) -> list[str]:
+    """The models a hosted provider's key may use, as the provider orders them: which also shows it works."""
+    headers = {"authorization": f"Bearer {key}"}
+    params = {}
+    if provider == "anthropic":
+        headers = {"x-api-key": key, "anthropic-version": ANTHROPIC_VERSION}
+        params = {"limit": "1000"}  # the most a page holds; 20 unless asked
+    url = PROVIDERS[provider].split("/v1/")[0] + "/v1/models"
+    try:
+        with httpx.Client(timeout=30.0, transport=transport) as client:
+            r = client.get(url, headers=headers, params=params)
+        if not r.is_success:
+            raise LlmError(_why(r, key))
+        return [str(m["id"]) for m in r.json()["data"]]
+    except httpx.HTTPError as e:
+        raise LlmError(f"the request failed: {type(e).__name__}") from e
+    except (ValueError, KeyError, TypeError) as e:
+        raise LlmError("the list of models was not in the expected shape") from e
+
+
 def read_timeout(cfg: LlmConfig) -> float:
     """How long to wait for a whole answer: the server sends nothing until it is written, so the wait
     grows with max_tokens. A cancel ends it sooner."""
@@ -73,14 +94,17 @@ def text_of(cfg: LlmConfig, data: Any) -> str:
     return text
 
 
-def _why(r: httpx.Response) -> str:
+def _why(r: httpx.Response, key: str | None) -> str:
+    """What the provider says is wrong. It may quote the key it was sent: that is taken out of the whole message
+    before it is cut, so no piece of it is left."""
     try:
         data = r.json()
         err = data.get("error", data) if isinstance(data, dict) else data
         msg = err.get("message") if isinstance(err, dict) else err
     except ValueError:
         msg = r.text
-    return f"HTTP {r.status_code}: {str(msg)[:300]}"
+    text = str(msg)
+    return f"HTTP {r.status_code}: {redact(text.replace(key, '[redacted]') if key else text)[:300]}"
 
 
 def complete(
@@ -121,7 +145,7 @@ def complete(
         raise LlmError(f"the request failed: {type(e).__name__}") from e
     r: httpx.Response = box["response"]
     if not r.is_success:
-        raise LlmError(_why(r))
+        raise LlmError(_why(r, key))
     try:
         return text_of(cfg, r.json())
     except ValueError as e:

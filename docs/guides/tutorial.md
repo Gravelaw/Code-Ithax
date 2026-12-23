@@ -142,8 +142,9 @@ Code-Ithax matches each line of the traceback to a function in the index:
   one is `apply_discount`, which raised the error at `rate = DISCOUNTS[code]`.
 
 Failing tests sharpen the ranking, because they show which code ran when things went wrong. If you set up
-a language model with `codeithax llm set`, **Possible causes** can explain the error too. That is the only
-step that sends code off your machine, and only when you ask.
+a language model with `codeithax llm setup`, **Possible causes** can explain the error too. That is the only
+step that sends code off your machine, and only when you ask. If you use a coding agent such as Claude Code,
+the same place has words to paste into it, so it explains the error on your plan with that agent.
 
 ## 7. Leave a note
 

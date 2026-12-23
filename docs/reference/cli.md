@@ -78,13 +78,14 @@ set the LLM that writes summaries, or store an API key in the OS keychain
 
 | Argument | What it does |
 |---|---|
-| `action` | key: read a key from standard input One of: `set`, `clear`, `show`, `key`. |
+| `action` | setup: answer a few questions; key: read a key from standard input One of: `setup`, `set`, `clear`, `show`, `key`. |
 | `--route` `ROUTE` | a provider with an API key, or a local server One of: `api_key`, `local`. |
 | `--provider` `PROVIDER` | api_key: whose API One of: `anthropic`, `openai`. |
 | `--model` `MODEL` | the model name the provider or server knows |
 | `--base-url` `BASE_URL` | local: an OpenAI-compatible server on this machine |
 | `--max-tokens` `MAX_TOKENS` | longest answer, in tokens Default: `4096`. |
 | `--delete` | with key: remove the stored key |
+| `--file` | with key: keep it in a user-only file, not the keychain |
 
 ## `codeithax policy`
 
@@ -94,4 +95,4 @@ set what agents over MCP may do in a folder: allow, ask or deny (default ask; ru
 |---|---|
 | `folder` | the project folder |
 | `choice` | omit to show One of: `allow`, `ask`, `deny`, `default`. |
-| `--tool` `TOOL` | the gated tool (default run_tests) One of: `run_tests`, `add_note`, `run_block`, `save_summary`. Default: `run_tests`. |
+| `--tool` `TOOL` | the gated tool (default run_tests) One of: `run_tests`, `add_note`, `run_block`, `save_summary`, `save_explanation`. Default: `run_tests`. |

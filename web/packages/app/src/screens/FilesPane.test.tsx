@@ -219,7 +219,7 @@ function setup(at: string, opts: { lateWorkspaces?: boolean; marks?: boolean } =
         return { error_id: "e1", path: [], gaps: [], nodes: [], edges: [], truncated: false };
       if (p === "/api/v1/ws/w1/errors/e1/suspects") return { error_id: "e1", failing_tests: 0, items: [] };
       if (p === "/api/v1/ws/w1/errors/e1/hypotheses") return { error_id: "e1", items: [] };
-      if (p === "/api/v1/llm") return { route: null, cli: "codeithax llm set" };
+      if (p === "/api/v1/llm") return { route: null, cli: "codeithax llm setup" };
       if (p === "/api/v1/ws/w1/history/uncommitted")
         return {
           head: null,

@@ -1015,6 +1015,27 @@ class HypothesisOut(BaseModel):
     checked_at: str | None = None  # when that check was asked for; an inconclusive run changes none of these
 
 
+class ErrorContextOut(BaseModel):
+    """What an explanation is written from, as the model set by `codeithax llm` gets it (ADR-76)."""
+
+    error_id: str
+    type: str | None
+    message: str
+    causes: list[str]
+    lang: str | None
+    path: list[dict[str, Any]]  # the frames, outermost first: name, file, line, symbol_id, library
+    suspects: list[dict[str, Any]]  # the top five: symbol_id, score, reasons, code, latest_change
+    how_to_answer: str
+
+
+class AgentExplanationOut(BaseModel):
+    state: Literal["saved", "pending"]
+    batch: str | None = None  # when saved: this explanation's hypotheses
+    hypotheses: int | None = None
+    approval_id: str | None = None  # when pending: call again with it once the user allows it
+    detail: str | None = None
+
+
 class CheckJobOut(BaseModel):
     job_id: str  # a `hypothesis.check` job; its result's verdict is confirmed, ruled_out or inconclusive
 
