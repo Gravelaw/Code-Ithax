@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { useMatch, useNavigate } from "@tanstack/react-router";
-import { type ReactNode, useEffect, useSyncExternalStore } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import { must, useApi } from "../../api.tsx";
 import type { FileItem } from "../../model.ts";
 import { FileTree } from "../explorer/FileTree.tsx";
@@ -226,40 +226,50 @@ export function useFilesSide(
     if (!keepPlace) return () => setPlace(screen, undefined);
   }, [keepPlace, screen]);
   useScrollTo(s.scrollTo, Boolean(ws && files.data));
-  if (!ws || !files.data) return undefined;
-  return {
-    label: "Files",
-    tools: <SyncToggle />,
-    content: (
-      <FileTree
-        ws={ws}
-        files={files.data}
-        filters={opts.filters}
-        expanded={s.expanded}
-        onExpandedChange={setExpanded}
-        // The screen's own pick only: a symbol another screen revealed is not picked here.
-        selected={opts.selected}
-        reveal={sync ? s.symbol : undefined}
-        onExpand={openClass}
-        onSelectSymbol={(id) =>
-          opts.onSymbol ? opts.onSymbol(id) : navigate({ to: "/explorer", search: { symbol: id } })
-        }
-        selectedPath={
-          opts.within === undefined
-            ? s.places[screen]
-            : opts.within
-              ? { path: opts.within, folder: !files.data.some((f) => f.path === opts.within) }
+  // The tree is drawn again only when what it shows changed, not each time its screen is: a hover on the
+  // Overview draws the screen, and hundreds of rows with it made the pointer lag (NFR-04).
+  const { filters, selected, within, onSymbol } = opts;
+  const now = useRef({ onPath, onSymbol, within });
+  useLayoutEffect(() => {
+    now.current = { onPath, onSymbol, within };
+  });
+  const place = s.places[screen];
+  const picks = Boolean(onPath) || keepPlace;
+  const [expanded, shown] = [s.expanded, sync ? s.symbol : undefined];
+  const selectedPath = useMemo(() => {
+    if (within === undefined) return place;
+    return within ? { path: within, folder: !files.data?.some((f) => f.path === within) } : undefined;
+  }, [within, place, files.data]);
+  const content = useMemo(
+    () =>
+      ws &&
+      files.data && (
+        <FileTree
+          ws={ws}
+          files={files.data}
+          filters={filters}
+          expanded={expanded}
+          onExpandedChange={setExpanded}
+          // The screen's own pick only: a symbol another screen revealed is not picked here.
+          selected={selected}
+          reveal={shown}
+          onExpand={openClass}
+          onSelectSymbol={(id) => {
+            if (now.current.onSymbol) now.current.onSymbol(id);
+            else void navigate({ to: "/explorer", search: { symbol: id } });
+          }}
+          selectedPath={selectedPath}
+          onSelectPath={
+            picks
+              ? (path, folder) => {
+                  if (now.current.within === undefined) setPlace(screen, { path, folder });
+                  now.current.onPath?.({ path, folder });
+                }
               : undefined
-        }
-        onSelectPath={
-          onPath || keepPlace
-            ? (path, folder) => {
-                if (opts.within === undefined) setPlace(screen, { path, folder });
-                onPath?.({ path, folder });
-              }
-            : undefined
-        }
-      />
-    ),
-  };
+          }
+        />
+      ),
+    [ws, files.data, filters, expanded, selected, shown, selectedPath, picks, screen, navigate],
+  );
+  return content ? { label: "Files", tools: <SyncToggle />, content } : undefined;
 }

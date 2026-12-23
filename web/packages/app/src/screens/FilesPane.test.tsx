@@ -1,4 +1,5 @@
 import { createApiClient } from "@codeithax/api-client";
+import { treeDraws } from "@codeithax/ui-core/views/explorer/FileTree.tsx";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory } from "@tanstack/react-router";
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
@@ -274,6 +275,17 @@ describe("the Files pane on other screens", () => {
     box.focus();
     await user.keyboard("{Enter}");
     expect(await screen.findByRole("button", { name: "model.py 1 file · 3 symbols" })).toBeTruthy();
+  });
+
+  it("on Overview, pointing at a box does not draw the files again (NFR-04)", async () => {
+    const user = userEvent.setup();
+    setup("/overview");
+    const box = await screen.findByRole("button", { name: /^app\/api / });
+    await screen.findByRole("treegrid", { name: "Files" });
+    const before = treeDraws.count;
+    await user.hover(box);
+    await waitFor(() => expect(document.querySelectorAll(".cx-mod-edge-sel")).toHaveLength(1));
+    expect(treeDraws.count).toBe(before);
   });
 
   it("on Overview, a folder picked in Files opens here, and a file opens its folder with it picked", async () => {

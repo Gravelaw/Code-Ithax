@@ -4,8 +4,14 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory } from "@tanstack/react-router";
 import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, onTestFinished } from "vitest";
 import { App } from "../App.tsx";
+import { withMotion } from "../frames.ts";
+
+/** Gives an element a place on the page, which jsdom does not lay out. */
+const placed = (el: Element | null | undefined, left: number, top: number, width: number, height: number) => {
+  if (el) el.getBoundingClientRect = () => new DOMRect(left, top, width, height);
+};
 
 function setup(
   opts: {
@@ -399,6 +405,86 @@ describe("overview", () => {
     await waitFor(() => expect(lastModules()).toEqual(["app", "folder"]));
     expect(await screen.findByRole("button", { name: "api 2 files · 9 symbols" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: /^← Back/ })).toBeNull();
+  });
+
+  it("grows an opened folder out of its box, and going back shrinks it into that box again (ADR-98)", async () => {
+    const user = userEvent.setup();
+    const { slides } = withMotion();
+    // Every drawing is 1000 wide at (300, 200), and app/api's box a quarter of that at (500, 260).
+    const rect = Element.prototype.getBoundingClientRect;
+    Element.prototype.getBoundingClientRect = function (this: Element) {
+      if (this.matches("figure, figure > svg, .cx-ghost")) return new DOMRect(300, 200, 1000, 600);
+      if (this.matches('[data-box="app/api"]')) return new DOMRect(500, 260, 250, 50);
+      return rect.call(this);
+    };
+    onTestFinished(() => {
+      Element.prototype.getBoundingClientRect = rect;
+    });
+    const IN_BOX = "translate(200px, 60px) scale(0.25)";
+    setup({ at: "/overview?path=app&level=folder" });
+    await user.dblClick(await screen.findByRole("button", { name: "api 2 files · 9 symbols" }));
+    await screen.findByRole("button", { name: "routes.py 2 files · 9 symbols" });
+    const grown = slides.filter((s) => s.el.matches("figure > svg")).at(-1);
+    expect([grown?.frames[0]?.transform, grown?.frames.at(-1)?.transform, grown?.ms]).toEqual([IN_BOX, "none", 350]);
+    // The folders stay as a picture that takes no clicks and is not read out, and fade away.
+    const ghost = document.querySelector<HTMLElement>(".cx-ghost");
+    expect([ghost?.inert, ghost?.getAttribute("aria-hidden")]).toEqual([true, "true"]);
+    act(() => slides.find((s) => s.el === ghost)?.done());
+    expect(document.querySelector(".cx-ghost")).toBeNull();
+
+    await user.click(screen.getByRole("button", { name: "← Back to folders" }));
+    await screen.findByRole("button", { name: "api 2 files · 9 symbols" });
+    const files = document.querySelector(".cx-ghost");
+    const shrunk = slides.find((s) => s.el === files);
+    expect([shrunk?.frames.at(-1)?.transform, shrunk?.ms]).toEqual([IN_BOX, 350]);
+    // Another screen leaves no picture behind, also in mid-move.
+    await user.click(screen.getByRole("link", { name: "Flows" }));
+    await waitFor(() => expect(document.querySelector(".cx-ghost")).toBeNull());
+  });
+
+  it("opens a folder at once, with no picture of the last drawing, when motion is off", async () => {
+    const user = userEvent.setup();
+    setup({ at: "/overview?path=app&level=folder" });
+    await user.dblClick(await screen.findByRole("button", { name: "api 2 files · 9 symbols" }));
+    expect(document.querySelector(".cx-ghost")).toBeNull();
+  });
+
+  it("glides the boxes that are left to their new places when one is hidden (ADR-98)", async () => {
+    const user = userEvent.setup();
+    const { frame } = withMotion();
+    setup();
+    const core = await screen.findByRole("button", { name: "app/core 2 files · 9 symbols" });
+    const spot = () => ["x", "y"].map((a) => Number(core.closest("foreignObject")?.getAttribute(a)));
+    const before = spot();
+    await user.click(screen.getByRole("button", { name: "Hide app/api" }));
+    expect(spot()).toEqual(before);
+    frame(175);
+    const half = spot();
+    frame(175);
+    const after = spot();
+    expect(after).not.toEqual(before);
+    expect(half).toEqual(before.map((b, i) => (b + (after[i] ?? 0)) / 2));
+  });
+
+  it("keeps the point under the pointer in place while the drawing zooms, and the middle for the buttons", async () => {
+    const user = userEvent.setup();
+    setup({ busy: true });
+    await screen.findByRole("button", { name: "hub 2 files · 9 symbols" });
+    const figure = screen.getByRole("figure", { name: "Dependencies between folders" });
+    placed(figure, 100, 50, 400, 300);
+    Object.defineProperty(figure, "clientWidth", { configurable: true, value: 400 });
+    Object.defineProperty(figure, "clientHeight", { configurable: true, value: 300 });
+    [figure.scrollLeft, figure.scrollTop] = [100, 60];
+    // Pointer at (60, 40) of the pane, so at (160, 100) of the drawing: 125% puts that at (200, 125).
+    act(() => {
+      figure.dispatchEvent(
+        new WheelEvent("wheel", { deltaY: -100, ctrlKey: true, bubbles: true, clientX: 160, clientY: 90 }),
+      );
+    });
+    expect([figure.scrollLeft, figure.scrollTop]).toEqual([140, 85]);
+    // Back to 100% by its button: the middle, (340, 235) of the drawing, goes to (272, 188).
+    await user.click(screen.getByRole("button", { name: /back to 100%$/ }));
+    expect([figure.scrollLeft, figure.scrollTop].map(Math.round)).toEqual([72, 38]);
   });
 
   it("goes back from a folder a link opened to all the project's folders", async () => {

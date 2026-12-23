@@ -3790,6 +3790,10 @@ helper in `benchmarks/` with any other name. Ruled out: reading `asv.conf.json` 
      stylesheet.
   4. A pane that folds takes its new size at once and then slides (a transform, with `clip-path` for what it uncovers), so a large drawing is laid out once.
   5. Words that say something is loading wait 300 ms.
+  6. In a graph React draws each frame of a move, so lines stay on their boxes, and a change in mid-move starts from
+     where the boxes are. Above 400 moving parts, or 300 boxes for a zoom, it jumps (NFR-04).
+  7. A drawing that is left stays on top as a picture that takes no clicks and is not read out, for the length of the
+     move, because its own part of the page is gone at once.
 - Consequences: the page carries whether the last input was a key (`data-input` on `<html>`). Views read the
   durations from the page, so a view without the stylesheets, such as a test, never animates.
 - Rules out: an animation library; the browser's document-wide view transitions, which take no clicks while they run;

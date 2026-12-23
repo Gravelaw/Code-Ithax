@@ -5,6 +5,7 @@ import type { FileItem } from "@codeithax/ui-core/model.ts";
 import { buildCallTree, pruneCalls } from "@codeithax/ui-core/views/explorer/CallTree.tsx";
 import { buildTree, filterOutline } from "@codeithax/ui-core/views/explorer/FileTree.tsx";
 import { NO_FILTERS } from "@codeithax/ui-core/views/explorer/FocusFilters.tsx";
+import { scrollFor } from "@codeithax/ui-core/views/explorer/FocusGraph.tsx";
 import { changeWords, HISTORY_LIMIT, localDate } from "@codeithax/ui-core/views/explorer/History.tsx";
 import { showCommand } from "@codeithax/ui-core/views/explorer/OpenInEditor.tsx";
 import { References } from "@codeithax/ui-core/views/explorer/References.tsx";
@@ -19,6 +20,7 @@ import { act, cleanup, render, screen, waitFor, within } from "@testing-library/
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { App } from "../../App.tsx";
+import { withMotion } from "../../frames.ts";
 import { filter } from "./filterBar.ts";
 import { openTab } from "./inspectorTabs.ts";
 
@@ -301,7 +303,7 @@ function setup(path = "/explorer", opts: Options = {}) {
                     { ...node("py:main.py:Cli.stop", "stop", "main.py", 1, "method"), parent: "py:main.py:Cli" },
                   ]
                 : []),
-            ],
+            ].filter((node, i) => i === 0 || node.id !== root), // the symbol in focus once
             edges: [
               ...(opts.foldCase
                 ? [
@@ -2176,6 +2178,50 @@ describe("focus graph", () => {
     const back = again.closest("figure") as HTMLElement;
     expect(within(back).getByRole("button", { name: "Collapse main.py (1 symbol)" })).toBeTruthy();
     expect(within(back).getByRole("button", { name: /run in main.py/ })).toBeTruthy();
+  });
+
+  it("keeps the picture while the symbol picked in it loads, and glides what both show to its new place (ADR-98)", async () => {
+    const user = userEvent.setup();
+    const { frame } = withMotion();
+    setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area&zoom=file");
+    const graph = await screen.findByRole("figure", { name: /Focus graph/ });
+    const area = within(graph).getByRole("button", { name: "function area in app/area.py" });
+    const x = () => Number(area.closest("foreignObject")?.getAttribute("x"));
+    const right = x();
+    await user.click(area);
+    await within(graph).findByRole("button", { name: "function area in app/area.py (in focus)" });
+    expect(graph.isConnected && area.isConnected).toBe(true); // the same drawing, never an empty pane between
+    expect(x()).toBe(right);
+    frame(175);
+    const half = x();
+    frame(175);
+    expect(x()).toBeLessThan(right); // from the callees' column to the middle
+    expect(half).toBe((right + x()) / 2);
+  });
+
+  it("scrolls the graph only when the symbol in focus is out of view, and then to its middle", () => {
+    expect(scrollFor(100, 400, 150, 200)).toBe(100);
+    expect(scrollFor(100, 400, 450, 200)).toBe(350);
+    expect(scrollFor(500, 400, 20, 200)).toBe(0);
+  });
+
+  it("slides the panes when picking a symbol opens a folded inspector (ADR-98)", async () => {
+    const user = userEvent.setup();
+    const { slides } = withMotion();
+    setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area&zoom=file");
+    const graph = await screen.findByRole("figure", { name: /Focus graph/ });
+    const inspector = document.querySelector(".cx-inspector") as HTMLElement;
+    inspector.getBoundingClientRect = () => {
+      const width = inspector.classList.contains("cx-pane-collapsed") ? 44 : 360;
+      return new DOMRect(1440 - width, 0, width, 800);
+    };
+    await user.click(screen.getByRole("button", { name: "Hide inspector" }));
+    slides.length = 0;
+    await user.click(within(graph).getByRole("button", { name: "function area in app/area.py" }));
+    await screen.findByRole("button", { name: "Hide inspector" });
+    expect(slides.filter((s) => s.el === inspector).map((s) => s.frames[0]?.transform)).toEqual([
+      "translate(316px, 0px)",
+    ]);
   });
 
   it("draws callers left and callees right, in file boxes, with a table view, and refocuses on click", async () => {
