@@ -213,6 +213,18 @@ def test_an_edit_that_is_not_committed_makes_a_suspect_changed(proj: tuple[Servi
     index_workspace(ws.root, ws.store)
     assert {i["path"] for i in history.uncommitted(ws)["items"]} == {"app/calc.py", "app/other.py"}
     assert {i["path"] for i in history.uncommitted(ws, only={"app/other.py"})["items"]} == {"app/other.py"}
+    # Module code is no function's: the module is the suspect that changed.
+    script = calc.parent / "script.py"
+    script.write_text("X = 1\nprint(X)\n")
+    repo.index.add_all()
+    repo.create_commit("HEAD", who, who, "second", repo.index.write_tree(), [repo.head.target])
+    script.write_text("X = 0\nprint(1 / X)\n")
+    index_workspace(ws.root, ws.store)
+    trace = f'Traceback (most recent call last):\n  File "{script}", line 2, in <module>\n    print(1 / X)\n'
+    err = services.trace_error(wid, trace + "ZeroDivisionError: division by zero\n")
+    assert changed() == {
+        "py:app/script.py:<module>": "code outside its functions and classes changed since the last commit"
+    }
 
 
 def test_suspects_of_an_unknown_error_and_bad_limits(proj: tuple[Services, str, Path]) -> None:

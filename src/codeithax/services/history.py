@@ -540,12 +540,14 @@ def graph_changes(
 
     was, now_ = side(before, renamed), side(after, {})
     own |= found.keys()
+    ours = _in_modules(set(old) | set(new), vias)
 
     def outside(k: tuple[str, str, str], e: FileEdge) -> bool:
         if not k[2].startswith("?") or e.kind in ("imports", "inherits"):
             return False
-        # `from b import helper as h`: the name it has there counts as well as the one used here.
-        return own.isdisjoint({_last(e.name), _last(e.via or "")})
+        # `from b import helper as h`: the name it has there counts as well as the one used here, and so does
+        # its module, which may be a file that was not compared.
+        return own.isdisjoint({_last(e.name), _last(e.via or "")}) and (_lang(e.source), e.via) not in ours
 
     def row(k: tuple[str, str, str], e: FileEdge) -> dict[str, Any]:
         target = None if k[2].startswith("?") else k[2]
@@ -577,6 +579,19 @@ def _lang(sid: str) -> str:
 def _last(name: str) -> str:
     """The last part of a dotted or C++ name."""
     return name.rpartition(".")[2].rpartition("::")[2]
+
+
+def _in_modules(paths: set[str], vias: set[tuple[str, str]]) -> set[tuple[str, str]]:
+    """The (language, import binding module.name) pairs whose module is one of these files, or several."""
+    adapters = default_adapters()
+    langs = {p: ad.lang_id for p in paths if (ad := adapter_for(Path(p).name, adapters))}
+    out: set[tuple[str, str]] = set()
+    for lang in {lang for lang, _ in vias} & MODULE_SPACES.keys():
+        files = sorted(p for p, one in langs.items() if one in MODULE_SPACES[lang])
+        entries = [(p, n, n) for n, p in enumerate(files)]
+        names = ModuleIndex(entries, MODULE_NAMERS[lang], python=lang == "py").by_name
+        out |= {(one, via) for one, via in vias if one == lang and via.rpartition(".")[0] in names}
+    return out
 
 
 def _through_imports(

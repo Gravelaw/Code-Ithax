@@ -69,7 +69,8 @@ def edits(ws: Workspace, error_id: str) -> dict[str, str]:
     with ws.store.snapshot():
         err = ws.store.get_error(error_id)
         distance, writers = _candidates(ws, err["frames"] if err else [])
-        paths = {sym.path for sid in {*distance, *writers} if (sym := ws.store.get_symbol(sid))}
+        symbols = [sym for sid in {*distance, *writers} if (sym := ws.store.get_symbol(sid))]
+    paths = {sym.path for sym in symbols}
     if not paths:
         return {}
     try:
@@ -79,7 +80,12 @@ def edits(ws: Workspace, error_id: str) -> dict[str, str]:
     if found["head"] is None:
         return {}
     # Only these files are compared, so "added" may also be moved here from another.
-    return {
+    modules = {
+        sym.id: "code outside its functions and classes changed since the last commit"
+        for sym in symbols
+        if sym.kind == "module" and sym.path in found["elsewhere"]
+    }
+    return modules | {
         i["symbol_id"]: "not in this file at the last commit"
         if i["change"] == "added"
         else "changed since the last commit"

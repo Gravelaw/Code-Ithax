@@ -1,5 +1,5 @@
 """Module clusters for the overview (ADPT-01, ADR-43): computed on request, per sub-project, only when
-that sub-project's files, links, symbol names or pins changed since they were stored. The user's renames
+that sub-project's files, links or pins changed since they were stored. The user's renames
 and pins live in state.db (ADR-47) and are applied here."""
 
 from __future__ import annotations
@@ -44,7 +44,6 @@ def ensure(store: Store) -> list[ClusterRow]:
             subs = store.file_subprojects()
             links = store.file_links(KINDS, Confidence.LOW)
             stored = store.clusters()
-            names = store.symbol_names_by_file()
             overrides = store.cluster_overrides()
             files: dict[str, list[str]] = {}
             for path, sub in sorted(subs.items()):
@@ -61,10 +60,7 @@ def ensure(store: Store) -> list[ClusterRow]:
             for o in overrides:
                 if o.pinned:
                     pins.setdefault(o.subproject, []).append(Cluster(o.id, o.subproject, "", "", o.members))
-            keys = {
-                sub: input_key(paths, sub_links, {p: names.get(p, ()) for p in paths}, pins.get(sub, ()))
-                for sub, (paths, sub_links) in inputs.items()
-            }
+            keys = {sub: input_key(paths, sub_links, pins.get(sub, ())) for sub, (paths, sub_links) in inputs.items()}
             current = {
                 sub
                 for sub in inputs
@@ -80,7 +76,7 @@ def ensure(store: Store) -> list[ClusterRow]:
             previous = [Cluster(c.id, c.subproject, c.name, c.folder, c.members) for c in old]
             rows = [
                 ClusterRow(c.id, sub, c.name, c.folder, c.members, keys[sub])
-                for c in cluster_files(sub, paths, sub_links, names, previous, taken, pins.get(sub, ()))
+                for c in cluster_files(sub, paths, sub_links, previous, taken, pins.get(sub, ()))
             ]
             store.replace_clusters(sub, rows)
             out += rows

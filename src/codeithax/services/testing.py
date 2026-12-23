@@ -9,6 +9,7 @@ frameworks run in the workspace folder (ADR-32); the JavaScript ones also in pro
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import asdict, astuple, dataclass
 from pathlib import Path
@@ -346,7 +347,15 @@ def coverage(ws: Workspace, ctx: JobContext, test_ids: list[str] | None) -> dict
         }
         if not plan and not built and (known[PYTEST] is None or _not_installed(known)):
             raise _nothing_runs(known)
-    opts = RunOptions(timeout_s=load_test_timeout(ws.root), cancelled=ctx.cancelled)
+    known_tests = Counter(t.framework for t in stored.values())
+    expected, done = sum(len(chosen) or known_tests[n] for n, chosen in plan.items()), 0
+
+    def finished() -> None:
+        nonlocal done
+        done += 1
+        ctx.progress(min(done / max(expected, 1), 0.99), f"{done} tests measured")
+
+    opts = RunOptions(timeout_s=load_test_timeout(ws.root), cancelled=ctx.cancelled, on_test=finished)
     errors: dict[str, str] = {"build": built} if built else {}
     measured = links = calls = 0
     executable: dict[str, set[int]] = {}  # statement lines per file, joined across this job's frameworks
@@ -364,13 +373,13 @@ def coverage(ws: Workspace, ctx: JobContext, test_ids: list[str] | None) -> dict
             batch = fw.adapter.batch_coverage(fw.project, chosen, opts)
             if batch is None:  # one run per test
                 batch = {}
-                for i, case in enumerate(chosen or mine):
+                for case in chosen or mine:
                     if ctx.cancelled():
                         break
                     one = fw.adapter.run_with_coverage(fw.project, case, opts)
                     if one is not None:
                         batch[case.id] = one
-                    ctx.progress(min((i + 1) / max(len(chosen or mine), 1), 0.99), f"{i + 1} tests measured")
+                    finished()
             disk = _on_disk(ws.root, {p for data in batch.values() for p in data})
             for tid, data in batch.items():
                 if f"{name}:{tid}" not in stored:  # collected since the last discovery: not a known test

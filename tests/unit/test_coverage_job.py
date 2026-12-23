@@ -132,6 +132,26 @@ def test_coverage_is_stored_per_test_and_symbol(project: Path, services: Service
     assert e.value.code == "not_found"
 
 
+def test_measuring_says_how_many_tests_are_done_as_each_finishes(
+    project: Path, services: Services, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    wid = str(services.open_workspace(project)["id"])
+    services.jobs.wait(services.start_index(wid)["job_id"], timeout=60)
+    _done(services, wid, services.start_test_discovery(wid)["job_id"])
+    said: list[tuple[float, str]] = []
+    publish = services.bus.publish
+
+    def spy(kind: str, workspace: str | None, **data: object) -> object:
+        if kind == "job.progress":
+            said.append((round(float(str(data["progress"])), 2), str(data["detail"])))
+        return publish(kind, workspace, **data)
+
+    monkeypatch.setattr(services.bus, "publish", spy)
+    _done(services, wid, services.start_test_coverage(wid)["job_id"])
+    # Two Jest tests, each run alone, then pytest's two in one run: one count over both frameworks.
+    assert said == [(n / 4 if n < 4 else 0.99, f"{n} tests measured") for n in (1, 2, 3, 4)]
+
+
 def test_coverage_routes(project: Path, services: Services) -> None:
     from fastapi.testclient import TestClient
 

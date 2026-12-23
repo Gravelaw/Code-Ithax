@@ -125,6 +125,32 @@ def test_what_was_deleted_since_is_the_projects_own_under_any_name(tmp_path: Pat
     assert (got["added"], got["outside"]) == ([], 1)  # len
 
 
+def test_a_name_from_a_file_that_was_not_compared_is_the_projects_own(tmp_path: Path, services: Services) -> None:
+    r = Repo(tmp_path)
+    r.commit("first", {"a.py": "def f():\n    pass\n", "b.py": "def helper():\n    return 1\n"})
+    r.commit(
+        "second", {"a.py": "from b import helper\nfrom lib import other\n\n\ndef f():\n    helper()\n    other()\n"}
+    )
+    r.commit("third", {"a.py": "def f():\n    pass\n", "b.py": "x = 1\n"})
+    wid = _index(services, tmp_path)
+    older = services.graph_changes(wid, "HEAD~2", "HEAD~1")
+    assert ("calls", "helper") in {(e["kind"], e["name"]) for e in older["added"]}
+    assert older["outside"] == 1  # other
+    one = services.graph_changes(wid, path_prefix="a.py")
+    assert ("calls", "helper") in {(e["kind"], e["name"]) for e in one["removed"]}
+    assert one["outside"] == 1
+
+
+def test_a_default_export_under_another_name_is_the_projects_own(tmp_path: Path, services: Services) -> None:
+    r = Repo(tmp_path)
+    r.commit("first", {"a.js": "export function f() {}\n", "b.js": "export default function helper() {}\n"})
+    calls = "import h from './b';\nimport o from 'lib';\nexport function f() { h(); o(); }\n"
+    r.commit("second", {"a.js": calls})
+    got = services.graph_changes(_index(services, tmp_path), "HEAD~1", "HEAD")
+    assert ("calls", "h") in {(e["kind"], e["name"]) for e in got["added"]}
+    assert got["outside"] == 1  # o
+
+
 def test_uses_of_names_outside_the_project_are_counted_and_left_out(tmp_path: Path, services: Services) -> None:
     r = Repo(tmp_path)
     first = "import os\n\n\ndef f(o):\n    return gone() + len(o)\n"

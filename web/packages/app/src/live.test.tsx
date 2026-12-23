@@ -95,7 +95,7 @@ describe("live updates", () => {
     const s = sockets[0] as FakeSocket;
     s.emit({ seq: 2, type: "job.created", workspace: "w1", data: { id: "j1", type: "index", started_by: "system" } });
     s.emit({ seq: 3, type: "job.progress", workspace: "w1", data: { id: "j1", progress: 0.42 } });
-    expect(screen.getAllByText(/Indexing 42%/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/Indexing 42% because files changed/).length).toBeGreaterThan(0);
     const before = requests.filter((u) => u.pathname.endsWith("/files")).length;
     s.emit({ seq: 4, type: "job.done", workspace: "w1", data: { id: "j1", type: "index" } });
     expect(screen.queryByText(/Indexing 42%/)).toBeNull();
@@ -152,7 +152,7 @@ describe("live updates", () => {
       workspace: "w1",
       data: { id: "p7", progress: 0.3 },
     });
-    await waitFor(() => expect(footer.textContent).toContain("Checking calls with Jedi 30% because files changed"));
+    await waitFor(() => expect(footer.textContent).toContain("Checking calls with Jedi 30% after indexing"));
   });
 
   it("does not bring back a job that ended while the job list was loading", async () => {

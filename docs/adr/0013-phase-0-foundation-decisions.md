@@ -1236,6 +1236,14 @@ history is slow, so it cannot be redone on every request, and it must not run th
   `state.db`; they come in a later change that keeps each one with the member files it was made for and
   applies it to the cluster that overlaps them most, so they survive a rebuild. Rules out: Leiden and igraph (GPL),
   clusters that span sub-projects, and computing clusters during an index pass.
+- Addendum (2026-12-23, the staff-level journey): on this repository the words named clusters "use", "use 2" and
+  "file 2", and 36 of its 73 clusters held one file, mostly an `__init__.py` with no links. Now a cluster is named by the
+  deepest folder that holds more than half of its code (tests and samples aside; not a mere `src` or `lib`) and
+  the file with the most link weight inside the cluster: "services: core.py". A file with no links joins the
+  group with the most files in its folder, or in the nearest folder above it that has any; only files with no
+  such folder below the root are still grouped by folder. This repository has 26 clusters then. Symbol names no longer
+  take part, so a rename of symbols alone computes nothing again; the digest starts with a rules number, so
+  stored clusters are computed again once. The user's own names and pins are kept as before (ADR-47).
 
 ## ADR-44 Health counts: what counts as an import cycle and as unused code
 
@@ -1787,7 +1795,8 @@ helper in `benchmarks/` with any other name. Ruled out: reading `asv.conf.json` 
   (the `suspects` table stays empty), and LLM input to the score (TRACE-06 explains, it does not rank).
 - Addendum (2026-12-23, edits not committed): `changed` also holds for a symbol whose code differs from HEAD's
   (HIST-02's comparison, of the candidates' files only), and that reason is the one given: before, an edit
-  counted only once a coverage run or a commit had seen it. A folder without git gives no such reason.
+  counted only once a coverage run or a commit had seen it. A folder without git gives no such reason. A module
+  counts when nothing but the code outside its functions and classes changed; with both, only they are named.
 
 ## ADR-53 An error's path is drawn from its frames, joined by call edges or by calls only the trace shows
 
@@ -1973,7 +1982,8 @@ helper in `benchmarks/` with any other name. Ruled out: reading `asv.conf.json` 
   never resolves across languages. This replaces the first addendum's path matching. Bare specifiers
   that tsconfig paths or workspace packages map to project files are not followed here.
 - Addendum 3 (2026-12-23, names outside the project): a call, read, reference or write whose name (its last part)
-  no indexed symbol and nothing the compared versions of the files define has is counted in `outside` and left out of the lists
+  no indexed symbol and nothing the compared versions of the files define has, and that is imported from no
+  file of either version, is counted in `outside` and left out of the lists
   and `total`, unless `include_outside` is set. Imports and bases stay: a new library or base says something
   about the project. A library's name that the project has too (`json.loads` beside its own `loads`) stays as well.
 
