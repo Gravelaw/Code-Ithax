@@ -410,43 +410,47 @@ def upgrade_with_pyright(
     files = python_files(store, None)
     with lock:
         indexed = set(store.indexed_paths())
-    failures = 0
-    for i, path in enumerate(files):
-        if cancelled and cancelled():
-            report.cancelled = True
-            break
-        try:
-            with lease() as client:
-                report.server = Path(client.argv[0]).name
-                one = _ask_file(root, store, lock, client, path, indexed, None, cancelled)
-                client.shut(root / path)
-        except lsp.LspError as e:
-            failures += 1
-            if failures == MAX_FAILURES:
-                raise
-            log.warning("the language server failed on %s: %s", path, e)
-            report.skipped += 1
-            continue
-        failures = 0
-        if one.cancelled:
-            report.cancelled = True
-            break
-        if one.changed:
-            report.skipped += 1
-            continue
-        if one.sites:
-            report.files += 1
-        report.calls += one.calls
-        report.reads += one.sites - one.calls
-        report.looked += one.looked
-        report.confirmed += one.confirmed
-        report.confirmed_reads += one.confirmed_reads
-        report.disputed += one.disputed
-        if progress and i % 5 == 0:
-            progress((i + 1) / len(files), f"Checked {i + 1} of {len(files)} files")
-    if report.confirmed or report.confirmed_reads or report.disputed:
-        with lock:
-            store.relink_tests()  # confirmed and disputed calls change what tests reach
+    failures, failed = 0, None
+    try:
+        for i, path in enumerate(files):
+            if cancelled and cancelled():
+                report.cancelled = True
+                break
+            try:
+                with lease() as client:
+                    report.server = Path(client.argv[0]).name
+                    one = _ask_file(root, store, lock, client, path, indexed, None, cancelled)
+                    client.shut(root / path)
+            except lsp.LspError as e:
+                failures, failed = failures + 1, e
+                if failures == MAX_FAILURES:
+                    raise
+                log.warning("the language server failed on %s: %s", path, e)
+                report.skipped += 1
+                continue
+            if one.cancelled:
+                report.cancelled = True
+                break
+            if one.changed:
+                report.skipped += 1
+                continue
+            if one.sites:  # the server answered: a file with nothing to ask says nothing about it
+                failures = 0
+                report.files += 1
+            report.calls += one.calls
+            report.reads += one.sites - one.calls
+            report.looked += one.looked
+            report.confirmed += one.confirmed
+            report.confirmed_reads += one.confirmed_reads
+            report.disputed += one.disputed
+            if progress and i % 5 == 0:
+                progress((i + 1) / len(files), f"Checked {i + 1} of {len(files)} files")
+        if failed is not None and not report.files and not report.cancelled:
+            raise failed  # it never answered: an error, not a check
+    finally:  # what was recorded before a failure stays, so what tests reach follows it
+        if report.confirmed or report.confirmed_reads or report.disputed:
+            with lock:
+                store.relink_tests()
     return report
 
 

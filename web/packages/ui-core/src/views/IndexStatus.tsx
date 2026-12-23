@@ -124,7 +124,8 @@ function PythonCheck(props: {
   const { ws, tool } = props;
   const run = useJobRun(ws, props.start, `${tool} check`);
   const live = useLiveJob(ws, props.type);
-  const done = run.job?.state === "done" ? (run.job.result as Record<string, unknown> | null) : undefined;
+  const ended = run.job?.state === "done" || run.job?.state === "cancelled"; // one stopped keeps what it found
+  const done = ended ? (run.job?.result as Record<string, unknown> | null | undefined) : undefined;
   return (
     <>
       <p className="cx-reading">{props.children}</p>

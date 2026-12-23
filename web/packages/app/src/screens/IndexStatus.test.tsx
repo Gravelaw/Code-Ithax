@@ -39,7 +39,7 @@ function setup(
   opts: {
     startStatus?: number;
     jobStatus?: number;
-    pyright?: "ok" | "untrusted";
+    pyright?: "ok" | "untrusted" | "stopped";
     precise?: boolean;
     preciseStatus?: number;
     preciseFails?: boolean;
@@ -82,11 +82,13 @@ function setup(
             : { state: "done", result: { files: 3, calls: 40, confirmed: 31 } }
           : { state: "running", progress: 0.5 };
       if (url.pathname === "/api/v1/ws/w1/precise/pyright")
-        return opts.pyright === "ok"
+        return opts.pyright !== "untrusted"
           ? { job_id: "r1" }
           : { code: "untrusted_workspace", detail: "not trusted", command: "codeithax trust /src/shapes" };
       if (url.pathname === "/api/v1/ws/w1/jobs/r1")
-        return { state: "done", result: { files: 3, calls: 40, reads: 0, confirmed: 36, disputed: 2, skipped: 0 } };
+        return opts.pyright === "stopped"
+          ? { state: "cancelled", result: { files: 1, calls: 9, reads: 0, confirmed: 7, cancelled: true } }
+          : { state: "done", result: { files: 3, calls: 40, reads: 0, confirmed: 36, disputed: 2, skipped: 0 } };
       if (url.pathname === "/api/v1/ws/w1/jobs/p1/retry") return { job_id: "p2", retry_of: "p1" };
       if (url.pathname === "/api/v1/ws/w1/jobs/p2")
         return { state: "done", result: { files: 3, calls: 40, confirmed: 31 } };
@@ -111,7 +113,7 @@ function setup(
       : url.pathname.endsWith("/precise")
         ? (opts.preciseStatus ?? 200)
         : url.pathname.endsWith("/pyright")
-          ? opts.pyright === "ok"
+          ? opts.pyright !== "untrusted"
             ? 200
             : 403
           : url.pathname.includes("/jobs/")
@@ -282,6 +284,16 @@ describe("Pyright check", () => {
     expect(requests.some((r) => r.method === "POST" && r.url.endsWith("/ws/w1/precise/pyright"))).toBe(true);
     expect((await within(inspector).findByRole("status", {}, { timeout: 3000 })).textContent).toBe(
       "Pyright confirmed 36 of 40 calls in 3 files; 2 disputed calls are hidden unless Show disputed calls is on.",
+    );
+  });
+
+  it("says what a check that was stopped had confirmed", async () => {
+    const user = userEvent.setup();
+    setup({ pyright: "stopped" });
+    const inspector = await screen.findByRole("complementary", { name: "Inspector" });
+    await user.click(await within(inspector).findByRole("button", { name: "Check Python calls with Pyright" }));
+    expect((await within(inspector).findByRole("status", {}, { timeout: 3000 })).textContent).toBe(
+      "The check was stopped. Pyright confirmed 7 of 9 calls in 1 file.",
     );
   });
 
