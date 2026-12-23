@@ -13,7 +13,7 @@ import { StyleLabel, StylePanel, useNodeStyles } from "../styles/NodeStyles.tsx"
 import { highlight, langOf } from "../syntax.ts";
 import { StatusDot, testName } from "../testRow.tsx";
 import { noTestsText, useTestsFound } from "../testsFound.ts";
-import { num } from "../words.ts";
+import { num, plural } from "../words.ts";
 import { CallSuggestions } from "./CallSuggestions.tsx";
 import { CallTree } from "./CallTree.tsx";
 import { DisputedNote, hiddenCalls } from "./disputed.tsx";
@@ -290,7 +290,7 @@ function FailingBanner({ ws, id, onOpen }: { ws: string; id: string; onOpen: () 
   if (failing === 0) return null;
   return (
     <p className="cx-attention">
-      <span>{failing === 1 ? "1 linked test" : `${failing} linked tests`} failed on the last run.</span>
+      <span>{plural(failing, "linked test")} failed on the last run.</span>
       <button type="button" className="cx-button cx-ghost" onClick={onOpen}>
         Show tests
       </button>

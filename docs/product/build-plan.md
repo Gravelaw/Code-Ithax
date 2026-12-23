@@ -731,7 +731,7 @@ A plain `[ ]` is not started. A pull request that finishes or advances a task up
 
 - [ ] *In progress.* Accessibility audit (WCAG 2.1 AA) and the list-based graph alternative (table views beside the Overview and Focus graphs). Automated audit and keyboard pass done (#328, `docs/reviews/accessibility-2026-12.md`). 400% zoom and reflow done (`scripts/reflow_check.mjs`). Open: screen reader runs by a person
 
-- [ ] *In progress.* Design and frontend review of the application, and its fixes. Review done (`docs/reviews/design-frontend-2026-12.md`). Tasks 1 to 9 of the Design and frontend review lane done
+- [x] Design and frontend review of the application, and its fixes. Done: #351, #357, #364, #368, #372, #375, #376, #378; report in `docs/reviews/design-frontend-2026-12.md`
 
 - [x] Security review of the sandbox, token flow, MCP approval paths and LLM data handling (redaction, what is sent). Done: #301, #303, #306, #308; report in `docs/security/review-2026-12.md`
 

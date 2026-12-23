@@ -11,7 +11,7 @@ import { ANCHOR, type Note, type NoteFilters, NoteView, plainLine, symbolName, u
 import { Panes } from "./Panes.tsx";
 import { Segmented } from "./Segmented.tsx";
 import { When } from "./time.tsx";
-import { plural } from "./words.ts";
+import { num, plural } from "./words.ts";
 
 const route = getRouteApi("/notes");
 
@@ -128,7 +128,7 @@ function Sharing({ ws }: { ws: string }) {
       )}
       {r && (
         <p className="cx-faint" role="status">
-          Read {r.read ?? 0}, wrote {r.written ?? 0}, deleted {r.deleted ?? 0} whose file was removed
+          Read {num(r.read ?? 0)}, wrote {num(r.written ?? 0)}, deleted {num(r.deleted ?? 0)} whose file was removed
           {r.skipped ? `, left ${plural(r.skipped, "file that is not a note", "files that are not notes")}` : ""}.
         </p>
       )}

@@ -4,7 +4,7 @@ import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { must, useApi } from "../../api.tsx";
 import { KindTag } from "../explorer/KindTag.tsx";
-import { plural } from "../words.ts";
+import { num, plural } from "../words.ts";
 
 type Concept = components["schemas"]["ConceptDetailOut"];
 type Decision = { status: "approved" | "hidden"; meaning: string; aliases: string[] };
@@ -103,7 +103,7 @@ export function ConceptPanel(props: {
                   {r.term}
                 </button>
                 <span className="cx-faint">
-                  {[r.uses > 0 && `uses it ${r.uses}×`, r.used_by > 0 && `used by it ${r.used_by}×`]
+                  {[r.uses > 0 && `uses it ${num(r.uses)}×`, r.used_by > 0 && `used by it ${num(r.used_by)}×`]
                     .filter(Boolean)
                     .join(" · ")}
                 </span>
