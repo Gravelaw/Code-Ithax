@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { layout, mergeEdges } from "./layout.ts";
+import { BOX, layout, mergeEdges } from "./layout.ts";
 
 const node = (id: string) => ({ id, files: 1, symbols: 1, external_in: 0, external_out: 0 });
 
@@ -35,6 +35,26 @@ describe("module graph layout", () => {
     );
     expect(links.filter((l) => l.back).map((l) => `${l.src}>${l.dst}`)).toEqual(["b>a"]);
     expect(placed.find((p) => p.id === "b")?.rank).toBe(1);
+  });
+
+  it("lays out tests and fixtures under the code, which starts in the first column", () => {
+    const uses = (src: string, dst: string) => ({ src, dst, kind: "calls", count: 1 });
+    const drawn = layout(
+      [{ ...node("a_tests"), aside: true }, node("api"), { ...node("fixtures"), aside: true }, node("store")],
+      [uses("a_tests", "api"), uses("a_tests", "fixtures"), uses("api", "store"), uses("a_tests", "gone")],
+    );
+    const at = Object.fromEntries(drawn.placed.map((p) => [p.id, [p.rank, p.y]]));
+    const under = drawn.asideAt as number;
+    expect(under).toBe(BOX.h + BOX.bandGap);
+    expect(at).toEqual({ api: [0, 0], store: [1, 0], a_tests: [0, under], fixtures: [1, under] });
+    expect(drawn.links.map((l) => `${l.src}>${l.dst}`).sort()).toEqual([
+      "a_tests>api",
+      "a_tests>fixtures",
+      "api>store",
+    ]);
+    expect(drawn.height).toBe(under + BOX.h);
+    // Only tests (a tests folder opened): nothing to put them under.
+    expect(layout([{ ...node("t"), aside: true }], []).asideAt).toBeUndefined();
   });
 
   it("merges kinds between the same pair and drops self-links", () => {

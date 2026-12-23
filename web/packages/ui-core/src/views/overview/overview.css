@@ -84,6 +84,10 @@
   color: var(--text-faint);
   font-size: var(--type-meta-size);
 }
+.cx-mod-band {
+  fill: var(--text-muted);
+  font-size: var(--type-meta-size);
+}
 .cx-mod-edge {
   fill: none;
   stroke: var(--edge);

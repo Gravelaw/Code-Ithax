@@ -5,7 +5,7 @@ import { must, useApi } from "../../api.tsx";
 import { DependencyTable } from "../overview/DependencyTable.tsx";
 import { folderFilesKey } from "../overview/key.ts";
 import { fitLabel } from "../overview/label.ts";
-import { BOX, layout } from "../overview/layout.ts";
+import { ASIDE, BOX, layout } from "../overview/layout.ts";
 import { LinkHead, linkPath } from "../overview/links.tsx";
 import { ScrollCanvas } from "../ScrollCanvas.tsx";
 import { num, plural } from "../words.ts";
@@ -66,6 +66,11 @@ export function ProjectLevel({ ws, path, onOpen }: { ws: string; path: string; o
               <LinkHead id="cx-level-arrow" />
             </defs>
             <g transform={`translate(${PAD} ${PAD})`}>
+              {drawn.asideAt !== undefined && (
+                <text x={0} y={drawn.asideAt - 16} className="cx-mod-band">
+                  {ASIDE}
+                </text>
+              )}
               {drawn.links.map((l) => {
                 const a = at.get(l.src);
                 const b = at.get(l.dst);

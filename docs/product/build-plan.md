@@ -496,7 +496,8 @@ graph lane (concepts, guided exploring), keep their own lists.
 4. Beginner: Reading mode links the names it shows and steps to the next function, as the Code tab does
    (done, this PR, NAV-02); the search box finds files by their path, as its hint
    says (done, this PR, NAV-01); the Overview offers a place to start
-   when the README links to no code (done, this PR, ADR-89), and opens on the code before fixtures (VIEW-01, ADR-80); the Run tab
+   when the README links to no code (done, this PR, ADR-89), and opens on the project's own code, with
+   tests, generated files and fixtures under it (done, this PR, VIEW-01); the Run tab
    names a function's parameters instead of asking for a JSON array (done, this PR, RUN-01). Short labels say what they
    mean (done, this PR, VIEW-06): kind tags, confidence levels, and the tools that find edges.
 5. Senior: done (this PR): Vitest, Jest and Mocha tests in a subfolder project (`web/`) are found, or the

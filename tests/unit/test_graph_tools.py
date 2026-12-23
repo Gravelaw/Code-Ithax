@@ -141,6 +141,28 @@ def test_module_graph_by_folder(graph: tuple[Services, str]) -> None:
     assert ("tools", "lib", "calls") not in {(e["src"], e["dst"], e["kind"]) for e in sure["edges"]}
 
 
+def test_module_graph_says_what_is_not_the_projects_own_code(graph: tuple[Services, str]) -> None:
+    services, wid = graph
+    root = services.workspaces.get(wid).root
+    for rel, text in {
+        "tests/test_save.py": "def test_save():\n    pass\n",
+        "tests/fixtures/shop/cart.py": "def total():\n    return 1\n",
+        "app/test_main.py": "def test_main():\n    pass\n",
+    }.items():
+        (root / rel).parent.mkdir(parents=True, exist_ok=True)
+        (root / rel).write_text(text)
+    index_workspace(root, services.workspaces.get(wid).store)
+
+    def aside(level: str) -> list[str]:
+        nodes = services.module_graph(wid, level=level)["nodes"]
+        assert all(n.get("aside", True) is True for n in nodes)  # left out, not False
+        return [n["id"] for n in nodes if "aside" in n]
+
+    # app/ holds a test beside its code, so the folder is still the project's own.
+    assert aside("folder") == ["tests", "tests/fixtures/shop"]
+    assert aside("file") == ["app/test_main.py", "tests/fixtures/shop/cart.py", "tests/test_save.py"]
+
+
 def test_module_graph_by_file_under_a_prefix(graph: tuple[Services, str]) -> None:
     services, wid = graph
     out = services.module_graph(wid, path_prefix="app/", level="file")

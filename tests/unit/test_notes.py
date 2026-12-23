@@ -507,6 +507,19 @@ def test_sharing_says_when_git_ignores_the_notes_folder(
         ("notes/note.json/", False),  # for a folder of that name
         ("!\n\\\n[\n# notes\n\\#x\n\nnotes  ", True),  # lines that say nothing, then trailing spaces
         ("*.json\n!note.json", False),
+        ("\ufeff.codeithax/", True),  # a byte order mark is not part of the line
+        ("**/**/.codeithax/", True),
+        (".codeithax/**/**/notes/", True),
+        (".codeithax/***/note.json", True),
+        ("[[:alpha:]]ote.json", True),
+        ("[[:digit:]]ote.json", False),
+        ("[\\n]ote.json", True),
+        ("n[a-\\z]te.json", True),
+        ("[n\\]]ote.json", True),
+        ("[!\\]]ote.json", True),
+        (".codeithax[/]notes", False),
+        ("/.code**/ithax/notes", True),  # git reads the plain start by itself
+        ("/.cod?**/ithax/notes", False),
     ],
 )
 def test_ignore_lines_are_read_as_git_reads_them(tmp_path: Path, lines: str, ignored: bool) -> None:

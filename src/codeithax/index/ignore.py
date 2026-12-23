@@ -90,7 +90,35 @@ class IgnoreRules:
         return self.match(rel, is_dir)
 
 
-_GLOB = re.compile(r"\\(.)|(/?)\*\*(/|$)|\*+|\?|\[([!^]?)(\]?[^\]]*)\]|(.)", re.S)
+_IN_CLASS = r"\\.|\[:\w*:\]|[^\]\\]"
+_GLOB = re.compile(rf"\\(.)|(/?)\*{{2,}}(/|$)|\*+|\?|\[([!^]?)((?:\]|{_IN_CLASS})(?:{_IN_CLASS})*)\]|(.)", re.S)
+_CLASSES = {  # `[[:alpha:]]`, in ASCII as git reads them
+    "alnum": "0-9A-Za-z",
+    "alpha": "A-Za-z",
+    "blank": r" \t",
+    "cntrl": r"\x00-\x1f\x7f",
+    "digit": "0-9",
+    "graph": "!-~",
+    "lower": "a-z",
+    "print": " -~",
+    "punct": r"!-/:-@\[-`{-~",
+    "space": r"\s",
+    "upper": "A-Z",
+    "xdigit": "0-9A-Fa-f",
+}
+
+
+def _one_of(chars: str) -> str:
+    """What stands between the brackets of `[a-z]`, for `re`: an escaped character is that character."""
+
+    def item(m: re.Match[str]) -> str:
+        if m[1] is not None:
+            if m[1] not in _CLASSES:
+                raise re.error(f"no class {m[1]}")
+            return _CLASSES[m[1]]
+        return "-" if m[0] == "-" else re.escape(m[2] or m[0])
+
+    return re.sub(r"\[:(\w*):\]|\\(.)|.", item, chars, flags=re.S)
 
 
 def _rule(line: str) -> tuple[bool, bool, re.Pattern[str]] | None:
@@ -104,19 +132,23 @@ def _rule(line: str) -> tuple[bool, bool, re.Pattern[str]] | None:
     if not body or re.search(r"(?<!\\)(\\\\)*\\$", body):  # nothing, or an escape of nothing
         return None
 
+    anchored, body = "/" in body, body.removeprefix("/")
+    # Git compares the plain start of a line with a slash by itself, so `a**/b` there means `a` then `**/b`.
+    first = len(re.split(r"[*?\[\\]", body, maxsplit=1)[0]) if anchored else 0
+
     def part(m: re.Match[str]) -> str:
         escaped, before, after, negated, chars, plain = m.groups()
         if escaped is not None or plain is not None:
             return re.escape(escaped or plain)
-        if after is not None and (before or m.start() == 0):
-            return before + ("(?:.*/)?" if after else ".+")  # `a/**/b`, `**/b`, and what is inside `a/**`
+        if after is not None and (before or m.start() in (0, first) or m.string[m.start() - 1] == "/"):
+            return before + ("(?:.*/)?" if after else ".*")  # `a/**/b`, `**/b`, and what is inside `a/**`
         if chars is not None:
-            return f"[{'^/' if negated else ''}{chars.replace('[', chr(92) + '[')}]"
-        # Else one star, or two that are not a whole part (`a**/b`).
+            return f"(?!/)[{'^' if negated else ''}{_one_of(chars)}]"
+        # Else one star, or two that are not a whole part (`?a**/b`).
         return "[^/]" if m[0] == "?" else f"{before or ''}[^/]*{after or ''}"
 
     try:
-        found = re.compile(("" if "/" in body else "(?:.*/)?") + _GLOB.sub(part, body.removeprefix("/")), re.S)
+        found = re.compile(("" if anchored else "(?:.*/)?") + _GLOB.sub(part, body), re.S)
     except re.error:
         return None
     return keep, text.endswith("/"), found
@@ -132,7 +164,7 @@ def gitignored(top: Path, rel: str) -> bool:
     files: list[list[tuple[bool, bool, re.Pattern[str]]]] = []  # from the top folder down to the one looked in
     for i in range(1, len(parts) + 1):
         try:
-            text = top.joinpath(*parts[: i - 1], ".gitignore").read_text("utf-8", "replace")
+            text = top.joinpath(*parts[: i - 1], ".gitignore").read_text("utf-8-sig", "replace")
         except OSError:
             text = ""
         files.append([rule for line in text.split("\n") if (rule := _rule(line)) is not None])

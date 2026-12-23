@@ -4360,6 +4360,10 @@
       },
       "ModuleNodeOut": {
         "properties": {
+          "aside": {
+            "default": false,
+            "type": "boolean"
+          },
           "cluster": {
             "anyOf": [
               {

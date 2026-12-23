@@ -1092,6 +1092,9 @@ class Services:
         that leave the prefix are counted on their node as ``external_out``/``external_in``. With more
         than ``limit`` nodes, the ones with the most symbols are kept and ``truncated`` is set.
 
+        A node is ``aside`` when it holds only tests, generated files and sample projects, which the
+        Overview draws under the project's own code.
+
         File and folder nodes carry the ``cluster`` they are in as last computed (a folder: the one most
         of its files are in); cluster nodes, ids ``cluster:<id>``, carry its ``name`` and ``folder``.
         ``cluster`` keeps only the files of that cluster.
@@ -1120,7 +1123,7 @@ class Services:
             return path if level == "file" else (path.rsplit("/", 1)[0] if "/" in path else ".")
 
         with store.snapshot():
-            sizes = store.symbol_counts()
+            sizes, aside = store.symbol_counts(), store.aside_files()
             links = store.file_links(self.GRAPH_KINDS, floor, include_disputed)
             over = overlays.compute(self.workspaces.get(wid), overlay, sizes) if overlay is not None else None
         nodes: dict[str, dict[str, Any]] = {}
@@ -1128,14 +1131,18 @@ class Services:
         for path, n in sizes.items():
             if (key := node(path)) is not None:
                 entry = nodes.setdefault(
-                    key, {"id": key, "files": 0, "symbols": 0, "external_out": 0, "external_in": 0}
+                    key,
+                    {"id": key, "files": 0, "symbols": 0, "external_out": 0, "external_in": 0, "aside": True},
                 )
+                entry["aside"] = entry["aside"] and path in aside
                 entry["files"] += 1
                 entry["symbols"] += n
                 if path in where:
                     votes.setdefault(key, Counter())[where[path]] += 1
         named = {f"cluster:{c.id}": c for c in rows}
         for key, entry in nodes.items():
+            if not entry["aside"]:
+                del entry["aside"]  # said only where it is so: an agent pays for every field
             if level == "cluster":
                 entry["name"], entry["folder"] = named[key].name, named[key].folder
             elif key in votes:
