@@ -84,21 +84,90 @@ def _fits_end(routes: list[tuple[int, list[str]]], paths: list[list[str]]) -> bo
     )
 
 
-def wanted_requests(c: sqlite3.Connection) -> set[Link]:
+Router = tuple[int, str]  # files.id, routers.name
+_ADDRESSES = 16  # of one router; more is no program's doing
+
+
+class _Routers:
+    """Where the routers of the index are served (ADR-92), from the files that make and mount them."""
+
+    def __init__(self, c: sqlite3.Connection) -> None:
+        self.own = {(int(f), str(n)): str(p) for f, n, p in c.execute("SELECT file_id, name, prefix FROM idx.routers")}
+        refs = """SELECT router_ref FROM idx.entry_points WHERE router_ref IS NOT NULL
+                  UNION SELECT router_ref FROM idx.mounts UNION SELECT parent_ref FROM idx.mounts"""
+        self.bound = {
+            int(ref): (int(f), "<module>" if q == "urlpatterns" else str(q))
+            for ref, f, q in c.execute(
+                f"""SELECT r.id, y.file_id, q.s FROM idx.refs r JOIN idx.symbols y ON y.sid=r.dst
+                    JOIN idx.strs q ON q.id=y.qualname_sid WHERE r.how<>'name' AND r.id IN ({refs})"""
+            )
+        }
+        self.mounts: dict[Router, list[tuple[Router | None, str | None, bool]]] = {}
+        for f, name, ref, parent, parent_ref, prefix, replaces in c.execute(  # a test's app serves that test only
+            """SELECT m.file_id, m.router, m.router_ref, m.parent, m.parent_ref, m.prefix, m.replaces FROM idx.mounts m
+               JOIN idx.files f ON f.id=m.file_id AND NOT f.is_test_file"""
+        ):
+            if router := self.router(f, name, ref):
+                to = (self.router(f, parent, parent_ref), prefix, bool(replaces))
+                self.mounts.setdefault(router, []).append(to)
+        self.known: dict[Router, list[str]] = {}
+
+    def router(self, file_id: int, name: str | None, ref: int | None) -> Router | None:
+        return (int(file_id), str(name)) if name is not None else self.bound.get(ref or 0)
+
+    def prefixes(self, router: Router | None) -> list[str]:
+        """The paths before a router's routes: one for each place it is served at. One that is served nowhere that
+        the index knows, or only exported (`module.exports = router`), has its own prefix alone."""
+        if router is None:
+            return [""]
+        if router not in self.known:
+            self.known[router] = []  # served below itself: no path
+            own = self.own.get(router, "")
+            out = {
+                _join(above, prefix or "" if replaces and prefix is not None else _join(prefix or "", own))
+                for parent, prefix, replaces in self.mounts.get(router, ())
+                if prefix is not None or parent is None or parent[1] != "<module>" or parent in self.mounts
+                for above in self.prefixes(parent)
+            }
+            self.known[router] = sorted(out)[:_ADDRESSES] or [own]
+        return self.known[router]
+
+
+def _join(before: str, after: str) -> str:
+    return after[after.index(UNREAD) :] if UNREAD in after else before + after
+
+
+def served_routes(c: sqlite3.Connection) -> list[tuple[int, str]]:
+    """The handler and the address, `GET /api/users/{id}`, of every route outside tests, one for each place its router
+    is served at. The entry points are brought in line with them."""
+    routers = _Routers(c)
+    out: list[tuple[int, str]] = []
+    changed: list[tuple[str, int]] = []
+    for rowid, f, name, ref, written, framework, detail, sid, test in c.execute(
+        """SELECT ep.rowid, ep.file_id, ep.router, ep.router_ref, ep.written, ep.framework, ep.detail,
+                  COALESCE(ep.sid, r.dst),
+                  f.is_test_file FROM idx.entry_points ep JOIN idx.files f ON f.id=ep.file_id
+           LEFT JOIN idx.refs r ON r.id=ep.ref_id WHERE ep.kind='route'"""
+    ):
+        head, space, path = str(written).partition(" ") if framework != "django" else ("", "", str(written))
+        served = [head + space + _join(p, path) for p in routers.prefixes(routers.router(f, name, ref))]
+        served = [s + UNREAD if s.endswith(" ") else s for s in served]  # FastAPI takes "" only below a prefix
+        if (now := ", ".join(served)) != detail:
+            changed.append((now, rowid))
+        if sid is not None and not test:
+            out += [(int(sid), s) for s in served]
+    c.executemany("UPDATE idx.entry_points SET detail=? WHERE rowid=?", changed)
+    return out
+
+
+def wanted_requests(c: sqlite3.Connection, served: list[tuple[int, str]]) -> set[Link]:
     """Every link from a request to the handler of its route that the index implies now."""
     asked = c.execute(
         "SELECT q.ref_id, q.method, q.path FROM idx.requests q JOIN idx.refs r ON r.id=q.ref_id"
     ).fetchall()
     if not asked:
         return set()
-    routes = []
-    for sid, detail in c.execute(  # not a test's: it answers that test's own client
-        """SELECT COALESCE(ep.sid, r.dst), ep.detail FROM idx.entry_points ep
-           JOIN idx.files f ON f.id=ep.file_id AND NOT f.is_test_file
-           LEFT JOIN idx.refs r ON r.id=ep.ref_id WHERE ep.kind='route'"""
-    ):
-        if sid is not None and (route := _route(str(detail))):
-            routes.append((int(sid), *route))
+    routes = [(sid, *route) for sid, detail in served if (route := _route(detail))]
     out: set[Link] = set()
     best: dict[tuple[str, str], int | None] = {}
     for ref_id, method, path in asked:

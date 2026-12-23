@@ -20,10 +20,10 @@ from typing import Any, ClassVar, NamedTuple
 
 from codeithax.core.errors import CodeIthaxError
 from codeithax.core.ids import make_id
-from codeithax.core.models import Confidence, EdgeKind, FileFacts, Resolver, SymbolKind
+from codeithax.core.models import Confidence, EdgeKind, FileFacts, Resolver, Router, SymbolKind
 from codeithax.store.db import open_reader, open_workspace_db
 from codeithax.store.query import run_query
-from codeithax.store.routes import wanted_requests
+from codeithax.store.routes import served_routes, wanted_requests
 from codeithax.store.test_links import wanted_links
 
 _WORD = re.compile(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+|\d+")
@@ -693,6 +693,8 @@ class Store:
             (file_id, int(Resolver.NAMING), int(Resolver.TREESITTER), int(Resolver.ROUTE)),
         )
         c.execute("DELETE FROM idx.entry_points WHERE file_id=?", (file_id,))
+        c.execute("DELETE FROM idx.routers WHERE file_id=?", (file_id,))
+        c.execute("DELETE FROM idx.mounts WHERE file_id=?", (file_id,))
         c.execute("DELETE FROM idx.refs WHERE file_id=?", (file_id,))
         c.execute("DELETE FROM idx.imports WHERE file_id=?", (file_id,))
         c.execute("DELETE FROM idx.cpp_usings WHERE file_id=?", (file_id,))
@@ -876,6 +878,7 @@ class Store:
                 self._unresolve(c, f"how='name' AND name_sid IN ({marks})", tuple(chunk))
 
             ref_at: dict[tuple[int, int], int] = {}  # (line, col) -> refs.id, for entry points (ADR-51)
+            named_at: dict[tuple[int, int, str], int] = {}  # and with its name, for routers (ADR-92)
             for r in facts.references:
                 src = new_sids.get(r.src_qualname)
                 if src is None:
@@ -903,6 +906,7 @@ class Store:
                     ),
                 )
                 ref_at.setdefault((r.line, r.col), int(cur.lastrowid or 0))
+                named_at.setdefault((r.line, r.col, r.name), int(cur.lastrowid or 0))
                 if r.request:
                     c.execute(
                         "INSERT INTO idx.requests(ref_id, method, path) VALUES (?,?,?)", (cur.lastrowid, *r.request)
@@ -929,15 +933,29 @@ class Store:
                 "INSERT INTO idx.cpp_usings(file_id, scope) VALUES (?,?)",
                 [(file_id, scope) for scope in sorted(set(facts.using_scopes))],
             )
+
+            def router(at: Router | None) -> tuple[str | None, int | None]:
+                return (at, None) if at is None or isinstance(at, str) else (None, named_at.get(at))
+
+            c.executemany(
+                "INSERT INTO idx.routers(file_id, name, prefix) VALUES (?,?,?)",
+                [(file_id, name, prefix) for name, prefix in facts.routers.items()],
+            )
+            c.executemany(
+                """INSERT INTO idx.mounts(file_id, router, router_ref, parent, parent_ref, prefix, replaces)
+                   VALUES (?,?,?,?,?,?,?)""",
+                [(file_id, *router(m.router), *router(m.on), m.prefix, int(m.replaces)) for m in facts.mounts],
+            )
             # An entry names its symbol, or the reference to its handler; one the file left out is dropped.
             entries = [
                 (file_id, new_sids.get(e.target) if e.target else None, ref_at.get((e.line, e.ref_col or 0))
-                 if e.ref_col is not None else None, e.kind, e.framework, e.detail, e.line)
+                 if e.ref_col is not None else None, e.kind, e.framework, e.detail, e.line,
+                 e.written if e.kind == "route" else None, *router(e.router))
                 for e in facts.entries
             ]  # fmt: skip
             c.executemany(
-                """INSERT INTO idx.entry_points(file_id, sid, ref_id, kind, framework, detail, line)
-                   VALUES (?,?,?,?,?,?,?)""",
+                """INSERT INTO idx.entry_points(file_id, sid, ref_id, kind, framework, detail, line,
+                   written, router, router_ref) VALUES (?,?,?,?,?,?,?,?,?,?)""",
                 [e for e in entries if e[1] is not None or e[2] is not None],
             )
             self._refresh_edges(c)
@@ -1432,7 +1450,7 @@ class Store:
     def _link_requests(self, c: sqlite3.Connection) -> None:
         """Bring the ``calls`` edges from web requests to route handlers in line with the index as it is now
         (``store.routes``). Only what changed is written, so an unchanged link keeps its edge."""
-        want = wanted_requests(c)
+        want = wanted_requests(c, served_routes(c))
         rows = c.execute(
             f"""SELECT ev.rowid, ev.ref_id, e.dst FROM idx.edge_evidence ev INDEXED BY edge_evidence_route
                 CROSS JOIN idx.edges e WHERE e.id=ev.edge_id AND ev.resolver={int(Resolver.ROUTE)}

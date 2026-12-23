@@ -3594,7 +3594,7 @@ helper in `benchmarks/` with any other name. Ruled out: reading `asv.conf.json` 
   extension, whose routes are not read, three to the page that takes every path, and one works out its last
   segment. Matching takes about 30 ms a pass here.
   A prefix given in another file (`include_router(prefix=)`, `register_blueprint`, Django's `include`, Express's
-  `app.use`) or a client's own base path (`baseURL`) is not known, so those requests have no link.
+  `app.use`) is read since ADR-92. A client's own base path (`baseURL`) is not known, so those requests have no link.
 - Rules out: matching the end of a path when the whole does not fit (`/items` is in many routers); guessing
   between two servers; a new edge kind, which every reader of the graph would have to learn; and, for now, requests
   in Python, whose tests already reach handlers through coverage and runtime calls.
@@ -3624,3 +3624,33 @@ helper in `benchmarks/` with any other name. Ruled out: reading `asv.conf.json` 
   changed since, and nothing says so.
 - Rules out: documents as nodes of the graph or steps of Explore, whose reading paths are made of code; a guess at
   what a name with two owners means; and sending documents to a model.
+
+## ADR-92 A route has the prefixes that other files give its router
+
+- Status: accepted (2026-12-23). Extends ADR-90.
+- Problem: most web projects declare their routes in one file and say in another where they are served:
+  `app.include_router(users.router, prefix="/api/users")`. The index knew such a route as `GET /{id}`. The request
+  `/api/users/7` got no link, a request to `/7` could get a wrong one, and Flows showed an address nobody can call.
+- Decision:
+  1. Adapters add two facts (index version 56). A file's routers with the prefix each is made with (`routers`), and
+     its mounts (`mounts`): which router is served below which, and the prefix given there. Read are FastAPI's
+     `include_router` and `mount`, Flask's `register_blueprint`, Django's `path(..., include(...))` with a module, its
+     name, a list or a named list, and Express's `use` with a router, `require("./users")` or `module.exports`.
+  2. A route names its router, and a mount its two: one made in the file by its name, one of another file by the
+     reference that leads to it. So the resolver that binds every other name binds routers too, and nothing here
+     follows imports. A router found by its name alone is not taken.
+  3. At the end of every pass the prefixes are joined from the route outwards (`store/routes.py`) and
+     `entry_points.detail` gets the whole address, so requests, Flows, Impact and `v_entry_points` agree, and a changed
+     prefix moves the routes of files that did not change. In Flask a prefix at the registration stands for the
+     blueprint's own one. A router served at two places has both addresses. One that no file serves keeps its own
+     prefix alone, as before; so does one that only a test serves.
+  4. A prefix is text, or a constant that the file sets once (in Python one in capitals, in JavaScript a `const`).
+     Any other (`settings.API_V1`) shows as `…` and its routes get no request. In Express `use(name, users)` may name
+     a path or a middleware; unless the file defines it as a function it is taken for a path that is not read.
+  5. `include("users.urls")` is an import of that module: Django loads it by its name.
+- Consequences: a project whose prefixes come from settings has no more links than before, and loses those that only
+  fitted because the prefix was missing. Routers in a loop (`for r in routers: app.include_router(r)`), made by a
+  call, or served by a function that is given both, keep their own prefix alone. Express routes with an inline
+  handler still have no symbol to lead to.
+- Rules out: running the application to ask for its routes, which needs its environment and a trusted workspace;
+  and reading settings, whose value depends on where the program runs.
