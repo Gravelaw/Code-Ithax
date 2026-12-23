@@ -278,3 +278,43 @@ def test_a_call_means_the_function_and_not_its_module(services: Services, tmp_pa
     assert headings("deploy.py:deploy") == ["A"]
     assert headings("deploy.py:<module>") == headings("index.py:<module>") == []
     assert headings("index.py:run") == ["To run", "A", "Pruning"]  # a whole word: not in "Pruning"
+
+
+def test_restructuredtext_has_no_fences() -> None:
+    text = "Title\n=====\n\n``a_a``\n\nSub\n~~~\n\n``b_b``\n\nLonger\n~~~~~~\n\n``c_c``\n\nBack\n````\n\n``d_d``\n"
+    assert [(m.name, m.heading) for m in read_names("a.rst", text)] == [
+        ("a_a", "Title"), ("b_b", "Sub"), ("c_c", "Longer"), ("d_d", "Back"),
+    ]  # fmt: skip
+    assert [m.name for m in read_names("a.md", text)] == ["a_a", "c_c"]
+
+
+def test_sections_of_one_title_and_names_with_an_acronym(
+    services: Services, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "app.py").write_text(
+        "class HTTPServer:\n    def __init__(self): ...\nclass Plain:\n    def __init__(self): ...\n"
+        "class README: ...\ndef load_all(): ...\n"
+    )
+    log = "# 2\n\n## Fixed\n\n- `load_all` is faster\n\n# 1\n\n## Fixed\n\n- `load_all` ends\n\n"
+    log += "`HTTPServer`, `Plain`, `README`, `Plain.__init__`, `__init__`\n"
+    (tmp_path / "CHANGELOG.md").write_text(log)
+    (tmp_path / "other").mkdir()
+    (tmp_path / "other/app.py").write_text("def load_all(): ...\n")
+    (tmp_path / "other/README.md").write_text("`other.app.load_all`\n\n" * 3)
+    wid = str(services.open_workspace(tmp_path)["id"])
+    services.jobs.wait(services.start_index(wid)["job_id"], timeout=60)
+    names = ("HTTPServer", "Plain", "README", "Plain.__init__", "load_all")
+    assert [services.symbol_docs(wid, f"py:app.py:{n}")["total"] for n in names] == [1, 0, 0, 1, 0]  # two load_all
+    (tmp_path / "other/app.py").write_text("")
+    services.jobs.wait(services.start_index(wid)["job_id"], timeout=60)
+    fits = doc_links._fits
+    asked: list[str] = []
+
+    def seen(m: Any, s: Any) -> bool:
+        asked.append(s.qualname)
+        return fits(m, s)
+
+    monkeypatch.setattr(doc_links, "_fits", seen)
+    found = services.symbol_docs(wid, "py:app.py:load_all")
+    assert [d["text"] for d in found["items"]] == ["- `load_all` is faster", "- `load_all` ends"]
+    assert set(asked) == {"load_all"}  # and no constructor

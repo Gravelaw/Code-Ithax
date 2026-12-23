@@ -54,6 +54,7 @@ class Mention:
     path: str
     line: int
     heading: str
+    section: int  # the line of its heading: a change log has many a "Fixed"
     text: str  # the paragraph, list item or table row that has the name
     name: str  # `store/repo.py`, `Store.replace` or `replace`
     inside: str = ""  # `Store` in `store/repo.py:Store`
@@ -128,17 +129,17 @@ def _last(name: str) -> str:
 def read_names(rel: str, text: str) -> list[Mention]:
     """Every name a document sets as code, and every file of the project it links to, in order."""
     lines = [line.rstrip() for line in text.splitlines()]
-    kinds = _kinds(lines)
+    kinds = _kinds(lines, fences=not rel.lower().endswith(".rst"))
     out: list[Mention] = []
-    heading = ""
+    heading, section = "", 0
     for i, line in enumerate(lines):
         if kinds[i] in (_END, _CODE_LINE):
             continue
         if kinds[i] == _TITLE:
-            heading = _title(line)
+            heading, section = _title(line), i + 1
         found = [(m.start(), n) for m in _CODE.finditer(line) if (n := _name(m[2]))]
         found += [(m.start(), n) for m in _LINK.finditer(line) if (n := _target(rel, m[1]))]
-        out += [Mention(rel, i + 1, heading, _passage(lines, kinds, i, column), *n) for column, n in found]
+        out += [Mention(rel, i + 1, heading, section, _passage(lines, kinds, i, column), *n) for column, n in found]
         if len(out) >= MAX_NAMES:
             break
     return out
@@ -148,11 +149,12 @@ def read_names(rel: str, text: str) -> list[Mention]:
 _TEXT, _BEGIN, _TABLE, _TITLE, _END, _CODE_LINE = range(6)  # _BEGIN: a list item; _END: blank, or a heading's underline
 
 
-def _kinds(lines: list[str]) -> list[int]:
+def _kinds(lines: list[str], fences: bool) -> list[int]:
+    """``fences``: whether the format has fenced examples. In reStructuredText `~~~~` underlines a heading."""
     out: list[int] = []
     fence = ""
     for i, line in enumerate(lines):
-        mark = _fence(line)
+        mark = _fence(line) if fences else ""
         if fence:
             if mark.startswith(fence) and line.endswith(mark):  # `line` has no space at its end
                 fence = ""
@@ -265,7 +267,12 @@ def _fits(m: Mention, s: SymbolRow) -> bool:
     if m.linked or not _ends(_dotted(s), m.name, "."):
         return False
     # A bare name must look like code: `go()`, `go_on`, `goOn`.
-    return "." in m.name or m.called or "_" in m.name.strip("_") or bool(re.search(r"[a-z][A-Z]", m.name))
+    return "." in m.name or m.called or "_" in m.name.strip("_") or _capitals_inside(m.name)
+
+
+def _capitals_inside(name: str) -> bool:
+    """`goOn` and `HTTPServer`, not `Store` or `README`."""
+    return any(map(str.isupper, name[1:])) and any(map(str.islower, name))
 
 
 def _same_cpp(symbol: SymbolRow, other: SymbolRow) -> bool:
@@ -290,13 +297,18 @@ def docs_for(ws: Workspace, index: DocIndex, symbol: SymbolRow, limit: int) -> d
             s
             for name in {symbol.name, own, "__init__"}  # a package is called by its folder's name
             for s in ws.store.symbols_called(name)
-            if s.id != symbol.id and not _same_cpp(symbol, s)
+            if s.id != symbol.id
+            and not _same_cpp(symbol, s)
+            and (name != "__init__" or name in (symbol.name, own) or s.kind == "module")  # not every constructor
         ]
         rivals = named if symbol.path in aside else [s for s in named if s.path not in aside]
-        hits = [m for m in hits if not any(_fits(m, s) for s in rivals)]
-    sections: dict[tuple[str, str], Mention] = {}
+        # Asked once for each way to write the name, however many passages write it so.
+        ways = {(m.name, m.inside, m.called, m.linked): m for m in hits}
+        clear = {way for way, m in ways.items() if not any(_fits(m, s) for s in rivals)}
+        hits = [m for m in hits if (m.name, m.inside, m.called, m.linked) in clear]
+    sections: dict[tuple[str, int], Mention] = {}
     for m in sorted(hits, key=lambda m: (m.path, m.line)):
-        sections.setdefault((m.path, m.heading), m)
+        sections.setdefault((m.path, m.section), m)
     name = re.compile(rf"(?<!\w)(?:{re.escape(own)}|{re.escape(file)})(?!\w)")
     ranked = sorted(sections.values(), key=lambda m: (not name.search(m.heading), m.path, m.line))
     return {

@@ -76,7 +76,11 @@ def _fits_end(routes: list[tuple[int, list[str]]], paths: list[list[str]]) -> bo
     """Whether a route that spells out a segment fits the end of a request: its own prefix may be missing."""
     ends = [route[1:] if route[0] == UNREAD else route for _, route in routes]
     return any(
-        _fits(end, p[-len(end) :]) for end in ends for p in paths if end and _written(end)[0] and len(end) < len(p)
+        _fits(end, p[start:])  # only one that takes the rest fits more segments than it has
+        for end in ends
+        if end and _written(end)[0]
+        for p in paths
+        for start in range(1, len(p) - len(end) + 1)
     )
 
 
