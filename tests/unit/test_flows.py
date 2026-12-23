@@ -545,13 +545,17 @@ def test_a_property_read_through_another_value_in_an_argument_is_found_by_jedi(t
         "def test_set(s: S):\n    call(s.size)\n\n\n"
         "class Far(Lib):\n    @Lib.size.setter\n    def size(self, value):\n        pass\n\n\n"
         "def test_far(f: Far):\n    call(f.size, f.fetch)\n"
+        "\n\nclass TestSet(B):\n    @B.size.setter\n    def size(self, value):\n        pass\n\n"
+        "    def test_own(self):\n        call(self.size)\n\n\n"
+        "class TestFar(Lib):\n    @Lib.size.setter\n    def size(self, value):\n        pass\n\n"
+        "    def test_lib(self):\n        call(self.size)\n"
     )
     services, wid = _open(tmp_path, {"m.py": code})
     try:
         ws = services.workspaces.get(wid)
         upgrade_calls(ws.root, ws.store, threading.Lock())
         passed = {}
-        for entry in ("test_go", "TestSub.test_it", "test_set", "test_far"):
+        for entry in ("test_go", "TestSub.test_it", "test_set", "test_far", "TestSet.test_own", "TestFar.test_lib"):
             flow = services.trace_flow(wid, entry_id=f"py:m.py:{entry}")["flows"][0]
             passed[entry] = {_short(e["dst"]): e["passed"] for e in flow["edges"]}
         assert passed == {
@@ -559,6 +563,8 @@ def test_a_property_read_through_another_value_in_an_argument_is_found_by_jedi(t
             "TestSub.test_it": {"m.py:B.size": False, "m.py:B.fetch": True},
             "test_set": {"m.py:B.size": False},  # S only sets it: reading runs B's
             "test_far": {},  # its getter is not in the project
+            "TestSet.test_own": {"m.py:B.size": False},
+            "TestFar.test_lib": {},
         }
     finally:
         services.close()
@@ -695,6 +701,13 @@ def rebound(sub, others):
 def made(sub):
     sub.add_parser("made").set_defaults(fn=app().run)  # starts at another call: `app` is no command
     sub.add_parser("made").set_defaults(fn=tools[0].run)
+    k = sub.add_parser("kept")
+    made[k] = 1
+    k.prog, made[k] = "k", 2
+    k.set_defaults(func=index)
+    self.p = sub.add_parser("lost")
+    self.p, x = other(), 1
+    self.p.set_defaults(func=index)
 """
     assert [
         (e.kind, e.framework, e.detail, e.line, e.ref_col) for e in PythonAdapter().extract("m.py", src).entries
@@ -706,6 +719,7 @@ def made(sub):
         ("cli", "argparse", "f", 34, 28),
         ("cli", "argparse", "g", 36, 24),
         ("cli", "argparse", "k", 46, 25),
+        ("cli", "argparse", "kept", 53, 24),  # a key or an attribute in a target binds nothing
     ]
     assert PythonAdapter().extract("m.py", src.replace(b"import argparse", b"import other")).entries == []
 
