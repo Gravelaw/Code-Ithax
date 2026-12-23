@@ -221,11 +221,19 @@ export const fake = {
   configChanged: null as null | ((section: string) => void),
   panels: [] as FakePanel[],
   selected: null as null | (() => void),
+  models: [] as FakeModel[],
+  /** What the person types in an input box; undefined: they close it. */
+  typed: "" as string | undefined,
+  /** The progress shown last: its title, and a way to press its Cancel. */
+  progress: null as null | { title: string; token: { isCancellationRequested: boolean } },
   /** Each quick pick shown (its items' labels and placeholder) and the index the fake user picks. */
   quickPicks: [] as { labels: string[]; placeHolder?: string }[],
   pickAt: 0 as number | undefined,
   reset(): void {
     this.quickPicks = [];
+    this.models = [];
+    this.typed = "";
+    this.progress = null;
     this.pickAt = 0;
     this.panels = [];
     this.selected = null;
@@ -296,7 +304,42 @@ export const comments = {
     return c;
   },
 };
+/** A chat model of VS Code's: what it was sent, and what it answers (in parts) or throws. */
+export class FakeModel {
+  sent: string[] = [];
+  maxInputTokens = 1000;
+  tokens = 10;
+  answer: () => string[] = () => ["an ", "answer"];
+  constructor(
+    readonly id: string,
+    readonly name: string,
+    readonly vendor = "copilot",
+  ) {}
+  async countTokens(): Promise<number> {
+    return this.tokens;
+  }
+  async sendRequest(messages: { text: string }[]) {
+    this.sent.push(...messages.map((m) => m.text));
+    const parts = this.answer();
+    return {
+      text: (async function* () {
+        yield* parts;
+      })(),
+    };
+  }
+}
+export class LanguageModelError extends Error {
+  constructor(
+    message: string,
+    readonly code: string,
+  ) {
+    super(message);
+  }
+}
+export const LanguageModelChatMessage = { User: (text: string) => ({ text }) };
+export const ProgressLocation = { Notification: 15 };
 export const lm = {
+  selectChatModels: async () => fake.models,
   registerMcpServerDefinitionProvider: (_id: string, provider: NonNullable<typeof fake.mcpProvider>) => {
     fake.mcpProvider = provider;
     return { dispose() {} };
@@ -330,6 +373,7 @@ export const workspace = {
 };
 export const env = {
   clipboard: {
+    readText: async () => fake.clipboard,
     writeText: async (text: string) => {
       fake.clipboard = text;
     },
@@ -363,6 +407,11 @@ export const window = {
   showQuickPick: async <T extends { label: string }>(items: T[], options?: { placeHolder?: string }) => {
     fake.quickPicks.push({ labels: items.map((i) => i.label), placeHolder: options?.placeHolder });
     return fake.pickAt === undefined ? undefined : items[fake.pickAt];
+  },
+  showInputBox: async () => fake.typed,
+  withProgress: async <T>(options: { title: string }, work: (progress: unknown, token: unknown) => Promise<T>) => {
+    fake.progress = { title: options.title, token: { isCancellationRequested: false } };
+    return work({}, fake.progress.token);
   },
   showInformationMessage: async (message: string) => {
     fake.infos.push(message);

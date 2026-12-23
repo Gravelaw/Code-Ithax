@@ -1842,6 +1842,66 @@ class Services:
 
         return self._submit_llm(ws, "explain", error_id, run, "user")
 
+    # What an editor's own model is asked and answers (ADR-97): VS Code's extension gets the prompt, sends it
+    # through the editor's Language Model API on the user's plan, and gives the answer back.
+
+    _EDITOR_TRUST = "sends this workspace's code to the model you picked in your editor"
+
+    @staticmethod
+    def _editor_author(model: str) -> str:
+        name = " ".join(model.split())[:100]
+        if not name:
+            raise CodeIthaxError("bad_request", "model is the name of the model that answered")
+        return f"vscode:{name}"
+
+    def explain_prompt(self, wid: str, error_id: str) -> dict[str, Any]:
+        """The system and user text ``explain_error`` would send, for the editor's model."""
+        ws = self.workspaces.get(wid)
+        ws.require_trust("An error explanation", self._EDITOR_TRUST)
+        edited = suspects.edits(ws, error_id)
+        with ws.store.snapshot():
+            system, user = explain.prompt(explain.context(ws, error_id, edited))
+        return {"system": system, "user": user}
+
+    def explain_answer(self, wid: str, error_id: str, answer: str, model: str) -> dict[str, Any]:
+        """Store what the editor's model answered about an error as suggestions, read as any model's answer is."""
+        ws = self.workspaces.get(wid)
+        author = self._editor_author(model)
+        edited = suspects.edits(ws, error_id)
+        with ws.store.snapshot():
+            shown = suspects.suspects(ws, error_id, edited, explain.TOP_SUSPECTS)["items"]
+            items = explain.parse(answer, {s["symbol_id"] for s in shown})
+            if not items:
+                raise CodeIthaxError("bad_request", "the model gave no hypotheses")
+            explain.checkable(ws, items)
+        batch = explain.save(ws, error_id, items, author, "subscription")
+        if batch is None:
+            raise CodeIthaxError("not_found", f"no error {error_id}")
+        self.bus.publish("error.explained", ws.id, error=error_id, batch=batch)
+        return {"batch": batch, "hypotheses": len(items)}
+
+    def summary_prompt(self, wid: str, path: str = "") -> dict[str, Any]:
+        """The system and user text ``start_summary`` would send, for the editor's model, with the hashes of
+        what it was written from, which the answer brings back."""
+        ws = self.workspaces.get(wid)
+        ws.require_trust("A summary", self._EDITOR_TRUST)
+        with ws.store.snapshot():
+            context = summaries.context(ws, path)
+        summaries.check_doc(ws, context["path"])
+        system, user = summaries.prompt(context)
+        return {"system": system, "user": user, **{k: context[k] for k in ("path", "source_hash", "doc_hash")}}
+
+    def summary_answer(
+        self, wid: str, path: str, answer: str, model: str, source_hash: str, doc_hash: str | None
+    ) -> dict[str, Any]:
+        """Keep the summary the editor's model wrote as a draft for the user to review."""
+        ws = self.workspaces.get(wid)
+        author = self._editor_author(model)
+        text = summaries.unwrap(answer)[: summaries.MAX_MARKDOWN]
+        draft = summaries.save(ws, path, text, author, "subscription", (source_hash, doc_hash))
+        self.bus.publish("summary.updated", ws.id, summaries=[draft["id"]])
+        return draft
+
     def error_context(self, wid: str, error_id: str) -> dict[str, Any]:
         """What an explanation of an error is written from (MCP get_error_context, ADR-96): the redacted
         error, its path and the top suspects with their code and latest change, and how to answer."""

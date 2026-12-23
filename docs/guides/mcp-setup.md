@@ -130,6 +130,9 @@ counts on your plan with it:
 - "Use code-ithax to write a README for the folder `src/api`: read get_summary_context, then save it with
   save_summary." The draft waits on the **Summaries** screen.
 
+In VS Code with GitHub Copilot, two commands do the same on your Copilot plan: **Explain an error** and
+**Write a README draft** (press F1 and type Code-Ithax).
+
 Both screens have these words ready to copy, with the ID and folder filled in. Code-Ithax never sees your
 sign-in to the agent.
 
