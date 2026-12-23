@@ -89,10 +89,6 @@ class GitSource(Protocol):
         ``rev`` names no commit. ``rev`` is checked with ``check_rev`` first."""
         ...
 
-    def ignored(self, path: Path) -> bool:
-        """Whether the repository's ignore rules leave out ``path`` (absolute; it need not exist)."""
-        ...
-
     def close(self) -> None: ...
 
 
@@ -244,9 +240,6 @@ class _Pygit2:
                     out[f"{base}{entry.name}/"] = ""
         return out
 
-    def ignored(self, path: Path) -> bool:
-        return bool(self.repo.path_is_ignored(path.relative_to(self.workdir).as_posix()))
-
     def close(self) -> None:
         self.repo.free()
 
@@ -337,10 +330,6 @@ class _GitProgram:
                 raise HistoryError(f"git {args[0]} failed: {res.stderr.decode('utf-8', 'replace').strip()[-500:]}")
             return None
         return res.stdout
-
-    def ignored(self, path: Path) -> bool:
-        # Exit code 1 (not ignored) and an error both give None.
-        return self._run(["check-ignore", "--quiet", "--no-index", "--", str(path)], check=False) is not None
 
     def head(self) -> str | None:
         out = self._run(["rev-parse", "--verify", "--quiet", "HEAD^{commit}"], check=False)

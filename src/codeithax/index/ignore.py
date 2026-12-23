@@ -87,3 +87,22 @@ class IgnoreRules:
             if self.match("/".join(parts[:i]), is_dir=True):
                 return True
         return self.match(rel, is_dir)
+
+
+def gitignored(top: Path, rel: str) -> bool:
+    """Whether the `.gitignore` files of the repository at ``top`` leave the file ``rel`` out. As git reads
+    them: a deeper file overrides a shallower one, and nothing under an ignored folder comes back. They
+    alone decide, as they do for everyone with a copy: a person's own exclude files are not read."""
+    parts = rel.split("/")
+    specs: list[pathspec.PathSpec[Any]] = []  # of the folders from the top down to the one looked in
+    for i in range(1, len(parts) + 1):
+        try:
+            lines = top.joinpath(*parts[: i - 1], ".gitignore").read_text("utf-8", "replace").splitlines()
+        except OSError:
+            lines = []
+        specs.append(pathspec.GitIgnoreSpec.from_lines(lines))
+        name = "" if i == len(parts) else "/"
+        hits = [spec.check_file("/".join(parts[depth:i]) + name).include for depth, spec in enumerate(specs)]
+        if next((hit for hit in reversed(hits) if hit is not None), False):
+            return True
+    return False

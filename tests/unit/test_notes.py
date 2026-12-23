@@ -468,15 +468,25 @@ def test_sharing_says_when_git_ignores_the_notes_folder(
     wid = str(services.open_workspace(root)["id"])
     if by == "pygit2":  # no repository yet: nothing to say
         assert "ignored" not in services.notes_sharing(wid)
-    pygit2.init_repository(str(tmp_path))  # the workspace is a folder of the repository
+    repo = pygit2.init_repository(str(tmp_path))  # the workspace is a folder of the repository
+    # What a person ignores on their own machine says nothing about the others.
+    Path(repo.path, "info").mkdir(exist_ok=True)
+    Path(repo.path, "info", "exclude").write_text(".codeithax/\n")
     assert "ignored" not in services.notes_sharing(wid)
     (tmp_path / ".gitignore").write_text(".codeithax/\n")
     assert services.notes_sharing(wid) == {"enabled": False, "ignored": True}
     assert services.set_notes_sharing(wid, True)["ignored"] is True
-    # What the Notes screen says to write instead.
-    (tmp_path / ".gitignore").write_text(".codeithax/*\n!.codeithax/notes/\n")
-    (root / ".gitignore").write_text(".codeithax/*\n!.codeithax/notes/\n")
+    # What the Notes screen says to write, but in the wrong file: the folder above still leaves it all out.
+    advice = ".codeithax/*\n!.codeithax/notes/\n"
+    (root / ".gitignore").write_text(advice)
+    assert services.notes_sharing(wid) == {"enabled": True, "ignored": True}
+    (tmp_path / ".gitignore").write_text(advice)
     assert services.notes_sharing(wid) == {"enabled": True}
+    (root / ".gitignore").write_text("notes/*.json\n")  # the deeper file has the last word
+    assert services.notes_sharing(wid) == {"enabled": True}  # `notes/*.json` holds a slash: this folder's own
+    (root / ".codeithax").mkdir(exist_ok=True)
+    (root / ".codeithax" / ".gitignore").write_text("notes/*.json\n")
+    assert services.notes_sharing(wid) == {"enabled": True, "ignored": True}
 
 
 def test_notes_sharing_over_rest(tmp_path: Path, services: Services) -> None:

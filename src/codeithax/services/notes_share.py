@@ -16,10 +16,10 @@ import re
 from pathlib import Path
 from typing import Any
 
-import pygit2
-
 from codeithax.core.logging import get_logger
 from codeithax.history.source import HistoryError, open_source
+from codeithax.history.walker import folder_prefix
+from codeithax.index.ignore import gitignored
 from codeithax.services import repo_files
 from codeithax.services.notes import MAX_BODY
 from codeithax.services.workspaces import Workspace
@@ -40,15 +40,15 @@ def enabled(ws: Workspace) -> bool:
 
 
 def ignored(ws: Workspace) -> bool:
-    """Whether git leaves the notes folder out, so a shared note would never reach anyone else. The
-    repository's own rules decide; a person's global ignore file is not read. False outside git."""
+    """Whether the repository's `.gitignore` files leave the notes folder out, so a shared note would never
+    reach anyone else. False outside git."""
     try:
         source = open_source(ws.root)
     except HistoryError:
         return False
     try:
-        return source.ignored(ws.root.resolve() / FOLDER / "note.json")
-    except (ValueError, pygit2.GitError):  # the folder is not under the repository's working folder
+        return gitignored(source.workdir, f"{folder_prefix(ws.root, source)}{FOLDER.as_posix()}/note.json")
+    except HistoryError:
         return False
     finally:
         source.close()

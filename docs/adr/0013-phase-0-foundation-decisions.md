@@ -1406,8 +1406,9 @@ helper in `benchmarks/` with any other name. Ruled out: reading `asv.conf.json` 
 - Addendum (senior and principal journeys, 2026-12): `GET` and `PUT /notes/sharing` say `ignored` when
   the repository's ignore rules leave `.codeithax/notes` out (many projects ignore `.codeithax/` whole), and
   the Notes screen says so and how to change `.gitignore`: until then shared notes were written where nobody
-  else would get them, silently. Code-Ithax only asks git (ADR-38's read-only source) and never edits
-  `.gitignore`. A person's own global ignore file is not read.
+  else would get them, silently. The `.gitignore` files from the repository's top folder down decide, read by
+  Code-Ithax itself, so the answer is the same for SHA-1 and SHA-256 repositories; it never edits them. A person's own
+  exclude files (global, or `.git/info/exclude`) are not read, since nobody else has them.
 
 
 
