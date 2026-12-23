@@ -34,15 +34,19 @@ MAX_DOCS = 3000
 MAX_BYTES = 2_000_000
 KEEP_SECONDS = 5.0  # how long the list of documents stands before the folders are walked again
 EXCERPT = 400
+MAX_HEADING = 300
+MAX_NAMES = 50_000  # of one document
 
-_FENCE = re.compile(r"^\s{0,3}(?:>\s?)*(`{3,}|~{3,})")
+# Every pattern here runs over whole lines, which may be megabytes long: none may backtrack over a run.
+_FENCE = re.compile(r"\s*(?:>\s?)*(?:(?:[-*+]|\d+[.)])\s+)?(`{3,}|~{3,})")
 _CODE = re.compile(r"(?<!`)(``?)(?!`)([^`\n]+?)\1(?!`)")
 _LINK = re.compile(r"\]\(\s*<?([^)\s>#?]+)")
-_HEADING = re.compile(r"^\s{0,3}#{1,6}\s+(.+?)\s*#*$")
+_HEADING = re.compile(r"^\s{0,3}#{1,6}\s")
+_ROW = re.compile(r"\s*\|")
 _UNDERLINE = re.compile(r"^([=\-~^\"'`#*+.])\1{2,}\s*$")
 _ITEM = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s")
-# A path, a dotted name, or both joined by `:` or `::`, and maybe a call's brackets.
-_NAME = re.compile(r"((?:[\w@.-]+/)*[\w@.-]+)(?:::?([A-Za-z_$][\w$.]*))?(\(.*\))?")
+# A path, a dotted name (in C++ joined by `::`), or both joined by `:` or `::`, and maybe a call's brackets.
+_NAME = re.compile(r"((?:[\w@.-]+/)*[\w@.-]+)(?:(::?)([A-Za-z_$][\w$.]*(?:::[A-Za-z_][\w.]*)*))?(\(.*\))?")
 
 
 @dataclass(slots=True)
@@ -123,35 +127,51 @@ def _last(name: str) -> str:
 
 def read_names(rel: str, text: str) -> list[Mention]:
     """Every name a document sets as code, and every file of the project it links to, in order."""
-    lines = text.splitlines()
+    lines = [line.rstrip() for line in text.splitlines()]
     out: list[Mention] = []
     heading, fence = "", ""
     for i, line in enumerate(lines):
-        if m := _FENCE.match(line):
-            if not fence:
-                fence = m[1]
-            elif m[1].startswith(fence):
+        mark = _fence(line)
+        if fence:
+            if mark.startswith(fence) and line.endswith(mark):  # `line` has no space at its end
                 fence = ""
             continue
-        if fence:
+        if mark:
+            fence = mark
             continue
         if m := _HEADING.match(line):
-            heading = _plain(m[1])
+            title = line[m.end() : m.end() + MAX_HEADING].strip()
+            bare = title.rstrip("#")  # `## Title ##`, but `# C#`
+            heading = _plain(bare if bare != bare.rstrip() else title)
         elif line.strip() and i + 1 < len(lines) and _UNDERLINE.match(lines[i + 1]) and not _ITEM.match(line):
-            heading = _plain(line)
+            heading = _plain(line[:MAX_HEADING])
         found = [(m.start(), n) for m in _CODE.finditer(line) if (n := _name(m[2]))]
         found += [(m.start(), n) for m in _LINK.finditer(line) if (n := _target(rel, m[1]))]
         out += [Mention(rel, i + 1, heading, _passage(lines, i, column), *n) for column, n in found]
+        if len(out) >= MAX_NAMES:
+            break
     return out
 
 
+def _fence(line: str) -> str:
+    """The mark of a line that opens or closes a fenced example, else "". A line that begins with code between
+    three backticks opens none."""
+    m = _FENCE.match(line)
+    return m[1] if m and (m[1][0] == "~" or line.find("`", m.end()) < 0) else ""
+
+
 def _plain(text: str) -> str:
-    return re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", text).replace("`", "").replace("**", "").strip()
+    return re.sub(r"\[([^\[\]]*)\]\([^()]*\)", r"\1", text).replace("`", "").replace("**", "").strip()
 
 
 def _name(code: str) -> tuple[str, str, bool, bool] | None:
     m = _NAME.fullmatch(code.strip())
-    return (m[1].removeprefix("./"), m[2] or "", bool(m[3]), False) if m else None
+    if m is None:
+        return None
+    name, joint, inside = m[1].removeprefix("./"), m[2], (m[3] or "").replace("::", ".")
+    if joint == "::" and "/" not in name and "." not in name:  # `Store::replace`, no file
+        name, inside = f"{name}.{inside}", ""
+    return name, inside, bool(m[4]), False
 
 
 def _target(rel: str, link: str) -> tuple[str, str, bool, bool] | None:
@@ -166,23 +186,23 @@ def _passage(lines: list[str], at: int, column: int) -> str:
     """The paragraph, list item or table row around a name, on one line, cut to ``EXCERPT`` around the name."""
 
     def ends(i: int) -> bool:
-        return not lines[i].strip() or bool(_FENCE.match(lines[i]) or _HEADING.match(lines[i]))
+        return not lines[i] or bool(_fence(lines[i]) or _HEADING.match(lines[i]))
 
     if _HEADING.match(lines[at]):  # what the section says first, not its title again
-        after = next((i for i in range(at + 1, len(lines)) if lines[i].strip()), at)
+        after = next((i for i in range(at + 1, min(at + 5, len(lines))) if lines[i]), at)
         if not ends(after):
             at, column = after, 0
     first = last = at
-    if not lines[at].lstrip().startswith("|") and not _HEADING.match(lines[at]):
+    if not _ROW.match(lines[at]) and not _HEADING.match(lines[at]):
         # No further than the excerpt can show: a generated paragraph may hold thousands of names.
         size = 0
         while size < 2 * EXCERPT and first > 0 and not _ITEM.match(lines[first]) and not ends(first - 1):
             first -= 1
-            size += len(lines[first].strip()) + 1
+            size += len(lines[first]) + 1
         size = 0
         while size < 2 * EXCERPT and last + 1 < len(lines) and not _ITEM.match(lines[last + 1]) and not ends(last + 1):
             last += 1
-            size += len(lines[last].strip()) + 1
+            size += len(lines[last]) + 1
     near = lines[at][max(0, column - 2 * EXCERPT) : column] + "\0" + lines[at][column : column + 2 * EXCERPT]
     marked = [*(x[-EXCERPT:] for x in lines[first:at]), near, *(x[:EXCERPT] for x in lines[at + 1 : last + 1])]
     before, _, rest = " ".join(" ".join(marked).split()).partition("\0")
@@ -197,7 +217,11 @@ def _passage(lines: list[str], at: int, column: int) -> str:
 def _dotted(s: SymbolRow) -> str:
     """`codeithax.store.repo.Store.replace`, from the path and the name in the file."""
     stem = posixpath.splitext(s.path)[0].removesuffix("/__init__").replace("/", ".")
-    return stem if s.kind == "module" else f"{stem}.{s.qualname}"
+    return stem if s.kind == "module" else f"{stem}.{_qualname(s)}"
+
+
+def _qualname(s: SymbolRow) -> str:
+    return s.qualname.replace("::", ".")
 
 
 def _ends(whole: str, tail: str, sep: str) -> bool:
@@ -208,7 +232,7 @@ def _fits(m: Mention, s: SymbolRow) -> bool:
     """Whether a name in a document can mean this symbol."""
     file = m.name == s.path if m.linked else _ends(s.path, m.name, "/")
     if m.inside:  # `store/repo.py:Store.replace`
-        return file and s.kind != "module" and _ends(s.qualname, m.inside, ".")
+        return file and s.kind != "module" and _ends(_qualname(s), m.inside, ".")
     if s.kind == "module" and file:
         return True
     if m.linked or not _ends(_dotted(s), m.name, "."):
@@ -229,7 +253,12 @@ def docs_for(ws: Workspace, index: DocIndex, symbol: SymbolRow, limit: int) -> d
         # What another symbol may be called too is left out. A name means the project's own code before a test,
         # a sample or a generated file of that name.
         aside = ws.store.aside_files()
-        named = [s for s in ws.store.symbols_called(symbol.name) if s.id != symbol.id]
+        named = [
+            s
+            for name in {symbol.name, own, "__init__"}  # a package is called by its folder's name
+            for s in ws.store.symbols_called(name)
+            if s.id != symbol.id and not ("::" in s.qualname and s.qualname == symbol.qualname)  # C++: an overload
+        ]
         rivals = named if symbol.path in aside else [s for s in named if s.path not in aside]
         hits = [m for m in hits if not any(_fits(m, s) for s in rivals)]
     sections: dict[tuple[str, str], Mention] = {}

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import time
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -168,3 +169,69 @@ def test_a_paragraph_of_thousands_of_names_is_read_around_each() -> None:
     assert "`name_9999` and word `name_10000` and word `name_10001`" in middle
     (one,) = [m for m in read_names("row.md", "| " + "x " * 5000 + "`a_b` " + "y " * 5000) if m.name == "a_b"]
     assert "x `a_b` y" in one.text and len(one.text) <= EXCERPT + 4
+
+
+@pytest.mark.parametrize(
+    "line",
+    ["# a" + " " * 500_000 + "b", "# a" + "#" * 500_000 + "b", "# " + "[" * 500_000, "](" * 250_000, "> " * 250_000,
+     "a " + "`" * 500_000 + "a", "``x" * 90_000,
+     "- " + " " * 500_000 + "x", "`a" + "/" * 500_000 + "!`", "`" + "a:" * 250_000 + "`", "`a" + "(" * 500_000 + "`",
+     "=" * 500_000 + "x", " " * 500_000 + "x", "1" * 500_000],
+)  # fmt: skip
+def test_no_line_takes_long_to_read(line: str) -> None:
+    start = time.monotonic()
+    (m,) = [m for m in read_names("a.md", f"{line}\n\n# End ##\n\nSee `go_on`.\n") if m.name == "go_on"]
+    assert (m.heading, m.text) == ("End", "See `go_on`.")
+    assert time.monotonic() - start < 5  # hours when a pattern backtracks
+
+
+def test_fenced_examples_are_left_out_and_nothing_else() -> None:
+    text = (
+        "```inline_one``` starts a line, `after_it` counts.\n\n"
+        "```md\n```py\n`in_example`\n```\n\n`after_example`\n\n"
+        "1. Step:\n\n    ```sh\n    `in_list`\n    ```\n\n- ~~~\n  `in_item`\n  ~~~\n\n"
+        "`the_end` of # C#\n\n# C#\n\n`in_c`\n"
+    )
+    names = read_names("a.md", text)
+    assert [m.name for m in names] == ["after_it", "after_example", "the_end", "in_c"]
+    assert names[-1].heading == "C#"
+
+
+def test_cpp_members_are_named_with_colons(services: Services, tmp_path: Path) -> None:
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src/store.cpp").write_text(
+        "namespace ns {\nclass Store {\n public:\n  void put(int a) {}\n  void put(char* a) {}\n"
+        "  void drop() {}\n};\n}\n"
+    )
+    (tmp_path / "a.md").write_text(
+        "# One\n\n`Store::drop`\n\n# Two\n\n`ns::Store::drop()`\n\n# Three\n\n`Store.drop`\n\n"
+        "# Four\n\n`src/store.cpp:Store::drop`\n\n# Five\n\n`Other::drop`\n\n# Six\n\n`Store::put`\n"
+    )
+    wid = str(services.open_workspace(tmp_path)["id"])
+    services.jobs.wait(services.start_index(wid)["job_id"], timeout=60)
+    ids = {
+        i["id"] for i in services.search_symbols(wid, "drop")["items"] + services.search_symbols(wid, "put")["items"]
+    }
+    found = {i: [d["heading"] for d in services.symbol_docs(wid, i)["items"]] for i in ids}
+    assert sorted(found.values()) == [["One", "Two", "Three", "Four"], ["Six"], ["Six"]]
+
+
+def test_a_package_is_called_by_its_folders_name(services: Services, tmp_path: Path) -> None:
+    for rel, text in {
+        "pkg/util/__init__.py": "",
+        "pkg/only/__init__.py": "",
+        "other/pkg/util.py": "",
+        "lib/pkg.py": "def util(): ...\n",
+        "a.md": "`pkg.util` and `pkg.only`, `lib.pkg.util`\n",
+    }.items():
+        (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / rel).write_text(text)
+    wid = str(services.open_workspace(tmp_path)["id"])
+    services.jobs.wait(services.start_index(wid)["job_id"], timeout=60)
+    ids = (
+        "pkg/util/__init__.py:<module>",
+        "pkg/only/__init__.py:<module>",
+        "other/pkg/util.py:<module>",
+        "lib/pkg.py:util",
+    )
+    assert [services.symbol_docs(wid, f"py:{i}")["total"] for i in ids] == [0, 1, 0, 1]
