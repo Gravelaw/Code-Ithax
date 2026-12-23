@@ -113,7 +113,7 @@ export function ReadingScreen() {
         <Link to="/explorer">Back to the Explorer</Link>
       </p>
     );
-  if (!s) return <p className="cx-empty cx-reading-empty">Loading.</p>;
+  if (!s) return <p className="cx-empty cx-reading-empty cx-wait">Loading.</p>;
 
   const starts = new Map([[s.id, s.start_line], ...s.children.map((c): [string, number] => [c.id, c.start_line])]);
   const inside = (anchor: string | null) => anchor === s.id || Boolean(anchor?.startsWith(`${s.id}.`));

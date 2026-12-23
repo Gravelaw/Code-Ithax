@@ -32,3 +32,24 @@ type LayoutState = { nav: NavPlace; setNav: (nav: NavPlace) => void };
 export const useLayout = create<LayoutState>()(
   persist((set) => ({ nav: "side", setNav: (nav) => set({ nav }) }), { name: "codeithax.layout" }),
 );
+
+type MotionState = { reduced: boolean; setReduced: (reduced: boolean) => void };
+
+/** Settings' Reduce motion: marks the page, and base.css then sets every duration to 0. */
+export function applyMotion(reduced: boolean, root: HTMLElement = document.documentElement): void {
+  if (reduced) root.dataset.motion = "off";
+  else delete root.dataset.motion;
+}
+
+export const useMotion = create<MotionState>()(
+  persist(
+    (set) => ({
+      reduced: false,
+      setReduced: (reduced) => {
+        applyMotion(reduced);
+        set({ reduced });
+      },
+    }),
+    { name: "codeithax.motion", onRehydrateStorage: () => (state) => state && applyMotion(state.reduced) },
+  ),
+);

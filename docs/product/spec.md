@@ -366,7 +366,7 @@ Users read code here for hours. The UI must keep strain low and focus high, and 
 | Chrome | Content leads. Few borders, soft dividers, a dimmer sidebar, text navigation with few icons. |
 | Type | Interface text 13 px, labels 12.5 px, meta text 12 px; nothing below 12 px. Reading text (notes, summaries) 15 px with 1.6 line height and at most 75 characters per line. Code 13.5 px. Numbers use tabular figures. |
 | Disclosure | Each view opens with the summary and what needs attention. Detail (relations, evidence, history) opens on request. The focus graph opens at depth 1. |
-| Motion | Only to show a change of state, 150 ms or less, and off when the OS asks for reduced motion. |
+| Motion | Only to show a change of state or place: 240 ms or less, and 350 ms for the boxes of a graph going to new places. Nothing moves after a key press but a graph. Off when the OS or Settings asks for reduced motion. |
 | Charts | One measure per axis, thin marks, direct labels, a table view for every chart. Category colours pass a colour-blind check. |
 
 ### Where the views appear

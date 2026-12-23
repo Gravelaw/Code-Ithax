@@ -615,7 +615,7 @@ export function TestsScreen() {
           Could not load the flaky tests. {flakyQuery.error.message}
         </p>
       )}
-      {flakyUnknown && !flakyQuery.isError && ws && <p className="cx-empty">Reading the flaky tests…</p>}
+      {flakyUnknown && !flakyQuery.isError && ws && <p className="cx-empty cx-wait">Reading the flaky tests…</p>}
       {tests.data && rows.length > 0 && groups.length === 0 && listed && !flakyUnknown && (
         <p className="cx-empty">
           {within.length === 0

@@ -1,4 +1,5 @@
 import { type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
+import { glidePanes } from "../motion.ts";
 
 const WIDTH_KEY = "codeithax.inspectorWidth";
 /** The inspector's default width (the `inspector-width` token) and the widest it is let go, as a share of
@@ -83,7 +84,7 @@ function WidenButton({ width, setWidth }: { width: number | null; setWidth: (px:
       type="button"
       className="cx-link cx-inspector-widen"
       aria-pressed={wide}
-      onClick={() => setWidth(wide ? null : window.innerWidth * INSPECTOR.wide)}
+      onClick={() => glidePanes(() => setWidth(wide ? null : window.innerWidth * INSPECTOR.wide))}
     >
       {wide ? "Narrow" : "Widen"}
     </button>
@@ -140,7 +141,7 @@ export function PaneToggle({
       title={words}
       aria-expanded={open}
       aria-controls={controls}
-      onClick={() => onOpen(!open)}
+      onClick={() => glidePanes(() => onOpen(!open))}
     >
       <PaneGlyph side={side} />
     </button>

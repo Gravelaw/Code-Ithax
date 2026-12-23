@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Button } from "react-aria-components";
 import { must, useApi } from "../api.tsx";
-import { type NavPlace, type ThemeChoice, useLayout, useTheme } from "../theme.ts";
+import { type NavPlace, type ThemeChoice, useLayout, useMotion, useTheme } from "../theme.ts";
 import { useWorkspace } from "../workspace.ts";
 import { SET_HINT, showCommand } from "./explorer/OpenInEditor.tsx";
 import { Panes } from "./Panes.tsx";
@@ -44,7 +44,7 @@ export function SettingsScreen() {
         ) : isSuccess ? (
           <p className="cx-empty">No workspace is open, so there are no workspace settings to set.</p>
         ) : (
-          <p className="cx-empty">Loading the workspace.</p>
+          <p className="cx-empty cx-wait">Loading the workspace.</p>
         )}
         <EditorSection />
         <ThemeSection />
@@ -62,7 +62,7 @@ function WorkspaceSettingsForm({ ws }: { ws: string }) {
       must((await api.GET("/api/v1/ws/{ws}/settings", { params: { path: { ws } } })).data) as WorkspaceSettings,
   });
   if (settings.isError) return <p className="cx-empty">Could not load the settings. {settings.error.message}</p>;
-  if (!settings.data) return <p className="cx-empty">Loading the settings.</p>;
+  if (!settings.data) return <p className="cx-empty cx-wait">Loading the settings.</p>;
   const s = settings.data;
   const save = async (body: { skip?: string[]; test_run_timeout_s?: number }) => {
     const out = must((await api.PUT("/api/v1/ws/{ws}/settings", { params: { path: { ws } }, body })).data);
@@ -251,6 +251,8 @@ function ThemeSection() {
   const setChoice = useTheme((s) => s.setChoice);
   const nav = useLayout((s) => s.nav);
   const setNav = useLayout((s) => s.setNav);
+  const reduced = useMotion((s) => s.reduced);
+  const setReduced = useMotion((s) => s.setReduced);
   return (
     <section className="cx-settings-section" aria-labelledby="set-theme">
       <h2 id="set-theme" className="cx-rel-head">
@@ -279,6 +281,16 @@ function ThemeSection() {
             {label}
           </label>
         ))}
+      </fieldset>
+      <fieldset className="cx-settings-radios">
+        <legend className="cx-faint">
+          Motion. Panes, menus and graph boxes glide to their new place. It is always off when your system asks for
+          reduced motion.
+        </legend>
+        <label className="cx-ws-check">
+          <input type="checkbox" checked={reduced} onChange={(e) => setReduced(e.target.checked)} />
+          Reduce motion
+        </label>
       </fieldset>
     </section>
   );

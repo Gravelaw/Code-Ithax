@@ -227,6 +227,7 @@
 }
 .cx-scrim {
   position: fixed;
+  z-index: 3; /* over the panes and the inspector's edge (motion.css, frame.css), under the agent requests */
   inset: 0;
   display: flex;
   justify-content: center;

@@ -85,7 +85,7 @@
 .cx-inspector-edge {
   grid-area: inspector;
   justify-self: start;
-  z-index: 1;
+  z-index: 2; /* over the inspector (motion.css) */
   width: 6px;
   margin-left: -3px; /* raw: half the handle's width, so it straddles the edge */
   cursor: col-resize;
@@ -235,6 +235,8 @@ abbr.cx-kind-tag {
   background: var(--soft);
 }
 .cx-seg-item {
+  position: relative;
+  isolation: isolate;
   padding: var(--space-1) var(--control-inset);
   border: 0;
   border-radius: var(--radius-md);
@@ -244,10 +246,17 @@ abbr.cx-kind-tag {
   font-size: var(--type-label-size);
   cursor: pointer;
 }
-.cx-seg-item[data-selected] {
+/* The picked choice's ground is a part of its own, which slides from the last choice to the next. */
+.cx-seg-thumb {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: var(--radius-md);
   background: var(--surface);
-  color: var(--text);
   box-shadow: var(--shadow-segment);
+}
+.cx-seg-item[data-selected] {
+  color: var(--text);
   font-weight: var(--type-label-weight);
 }
 .cx-seg-item[data-focus-visible] {

@@ -188,7 +188,7 @@ function SummaryReview({ ws, id }: { ws: string; id: string }) {
           : `Could not load this summary. ${one.error.message}`}
       </p>
     );
-  if (!s) return <p className="cx-faint">Reading the summary…</p>;
+  if (!s) return <p className="cx-faint cx-wait">Reading the summary…</p>;
   const text = draft ?? s.markdown ?? "";
   const isDraft = s.status === "draft";
   const busy = accept.isPending || discard.isPending;

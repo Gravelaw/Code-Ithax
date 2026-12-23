@@ -177,7 +177,7 @@ function SymbolChange(props: { ws: string; id: string; change?: Change; oldId?: 
       </form>
       <p className="cx-faint">HEAD, HEAD~N or a commit id; To left empty is the working folder.</p>
       {diff.isError && <p className="cx-empty">Could not compare. {diff.error.message}</p>}
-      {!listed && <p className="cx-empty">Loading.</p>}
+      {!listed && <p className="cx-empty cx-wait">Loading.</p>}
       {d && (
         <>
           <p className="cx-faint">

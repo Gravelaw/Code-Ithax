@@ -2,7 +2,18 @@ import { ApiError } from "@codeithax/api-client";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useState } from "react";
-import { Button, Menu, MenuItem, MenuTrigger, Popover, Tab, TabList, TabPanel, Tabs } from "react-aria-components";
+import {
+  Button,
+  Menu,
+  MenuItem,
+  MenuTrigger,
+  Popover,
+  SelectionIndicator,
+  Tab,
+  TabList,
+  TabPanel,
+  Tabs,
+} from "react-aria-components";
 import { must, useApi } from "../../api.tsx";
 import { type Edge, RELATIONS, type SymbolDetail } from "../../model.ts";
 import { useTrail } from "../../trail.ts";
@@ -193,7 +204,7 @@ function SourceView({ ws, symbol, onSelect }: { ws: string; symbol: SymbolDetail
       </>
     );
   }
-  if (!source.data) return <p className="cx-empty">Loading the source.</p>;
+  if (!source.data) return <p className="cx-empty cx-wait">Loading the source.</p>;
   const src = source.data;
   const toks = highlight(src.lines, langOf(symbol.path));
   const numbered = src.lines.map((text, i) => ({ n: src.start_line + i, text, toks: toks[i] }));
@@ -303,7 +314,7 @@ function LinkedTests({ ws, id, isTest }: { ws: string; id: string; isTest: boole
   const tests = useLinkedTests(ws, id);
   const found = useTestsFound(ws);
   if (tests.isError) return <p className="cx-empty">Could not load the tests. {tests.error.message}</p>;
-  if (!tests.data) return <p className="cx-empty">Loading the tests.</p>;
+  if (!tests.data) return <p className="cx-empty cx-wait">Loading the tests.</p>;
   if (tests.data.length === 0)
     return (
       <p className="cx-empty">
@@ -399,7 +410,7 @@ export function SymbolInspector({
       </p>
     );
   }
-  if (!detail.data) return <p className="cx-empty">Loading.</p>;
+  if (!detail.data) return <p className="cx-empty cx-wait">Loading.</p>;
   const s = detail.data;
   const [summary, more] = splitDocstring(s.docstring);
   // A Python, JavaScript or TypeScript function or method can be called on its own (RUN-01, ADR-57,
@@ -451,22 +462,27 @@ export function SymbolInspector({
         <div className="cx-tabrow">
           <TabList aria-label="Symbol views" className="cx-tablist">
             <Tab id="code" className="cx-tab">
+              <SelectionIndicator className="cx-tab-line" />
               Code
             </Tab>
             <Tab id="relations" className="cx-tab">
+              <SelectionIndicator className="cx-tab-line" />
               Relations
               <TabCount n={relationCount(s, filters)} />
             </Tab>
             <Tab id="tests" className="cx-tab">
+              <SelectionIndicator className="cx-tab-line" />
               Tests
               <TabCount n={linked.data?.length} />
             </Tab>
             <Tab id="notes" className="cx-tab">
+              <SelectionIndicator className="cx-tab-line" />
               Notes
               <TabCount n={notes.data?.total} />
             </Tab>
             {extra && (
               <Tab key={extra[0]} id={extra[0]} className="cx-tab">
+                <SelectionIndicator className="cx-tab-line" />
                 {extra[1]}
               </Tab>
             )}

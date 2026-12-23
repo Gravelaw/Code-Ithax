@@ -120,6 +120,17 @@ describe("shell", () => {
     expect(localStorage.getItem("codeithax.navOpen")).toBeNull();
   });
 
+  it("turns motion off from Settings, kept in the browser (NFR-16)", async () => {
+    const user = userEvent.setup();
+    renderApp(SERVER, "/settings");
+    const box = await screen.findByRole("checkbox", { name: "Reduce motion" });
+    await user.click(box);
+    expect(document.documentElement.dataset.motion).toBe("off");
+    expect(JSON.parse(localStorage.getItem("codeithax.motion") ?? "{}").state.reduced).toBe(true);
+    await user.click(box);
+    expect(document.documentElement.dataset.motion).toBeUndefined();
+  });
+
   it("lists the screens in a menu bar at the top when Settings says so, and back in the rail", async () => {
     const user = userEvent.setup();
     renderApp(SERVER, "/settings");

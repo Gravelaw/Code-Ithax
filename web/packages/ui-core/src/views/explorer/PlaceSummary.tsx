@@ -133,11 +133,13 @@ function FileSummary(props: { ws: string; file: FileItem | undefined; path: stri
       <h2 className="cx-focus-title cx-mono">{props.path}</h2>
       <p className="cx-faint">
         {props.file ? `${langName(props.file.lang)} · ` : ""}
-        {outline.data
-          ? plural(count, "symbol")
-          : outline.isError
-            ? "Could not load its symbols."
-            : "Loading its symbols."}
+        {outline.data ? (
+          plural(count, "symbol")
+        ) : outline.isError ? (
+          "Could not load its symbols."
+        ) : (
+          <span className="cx-wait">Loading its symbols.</span>
+        )}
         {props.file?.error && ` · ${props.file.error}`}
       </p>
       <div className="cx-place-actions">

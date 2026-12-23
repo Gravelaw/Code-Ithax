@@ -65,7 +65,26 @@ Two families, self-hosted: Inter (`--font-sans`) and JetBrains Mono (`--font-mon
 
 ## Motion
 
-Motion only shows a change of state: expand, collapse, open. `duration-fast` (100ms) for hover and press, `duration-base` (150ms) as the maximum. No looping animation, no spinners: use skeletons for loads under 1 second and `ProgressBar` with counts for longer jobs. Everything turns off when the OS asks for reduced motion.
+Motion answers one question: where did that go, or where did this come from? When nothing changed place or state, nothing moves (ADR-98 has the research).
+
+| What happens | What moves | Tokens |
+| --- | --- | --- |
+| Hover and press | Colour | `duration-fast`, `ease-enter` |
+| Another screen | The main pane and inspector fade in; the rail and Files stay still | `duration-fast`, `ease-enter` |
+| A tab or segment is picked | Its mark slides to it; the content changes at once | `duration-base`, `ease-move` |
+| A menu, popover, palette or section opens | It fades in, a menu from its button | `duration-base`, `ease-enter`; leaving `duration-fast`, `ease-exit` |
+| A pane folds or opens | The panes slide to their new places | `duration-move`, `ease-move` |
+| An agent request arrives | It rises into its corner | `duration-move`, `ease-enter` |
+| Boxes of a graph change place | They glide there with their lines | `duration-graph`, `ease-move` |
+| Something loads | Nothing for `delay-wait` (300ms), then the words fade in | `delay-wait`, `duration-fast` |
+
+Rules:
+
+- **Keys are instant.** After a key press only a graph's boxes move. People press keys often and fast, and a move would lag behind them.
+- **Only `opacity`, colour and `transform` change** (with `clip-path` for what a folding pane uncovers, and a graph's own drawing), so the page is laid out once, not on every frame.
+- **Nothing waits for motion.** A click during a move works, and the newest change wins.
+- **Never:** loops, spinners, bounce, one row after another, or a graph laid out again because the pointer moved over it. Live numbers change without moving. Use `ProgressBar` with counts for longer jobs.
+- **Reduced motion** (the system's, VS Code's, or Settings, Appearance) sets every duration to 0 in one place, `ui-core/src/base.css`. So every duration and easing in a stylesheet is a token; `tokens/usage.test.ts` checks it. CSS motion lives in `views/motion.css`, the rest in `ui-core/src/motion.ts`.
 
 ## Iconography
 

@@ -14,6 +14,7 @@ export type Tokens = {
   shadow: { tokens: Token<Themed>[] };
   layout: { tokens: Token<string>[] };
   duration: { tokens: Token<string>[] };
+  easing: { tokens: Token<string>[] };
   graph?: { tokens: Token<Record<string, string | number>>[] };
 };
 
@@ -24,9 +25,9 @@ function themed(t: Tokens, theme: keyof Themed): string[] {
 }
 
 export function toCss(t: Tokens): string {
-  const plain = [...t.spacing.tokens, ...t.radius.tokens, ...t.layout.tokens, ...t.duration.tokens].map((x) =>
-    decl(x.name, x.value),
-  );
+  const plain = [t.spacing, t.radius, t.layout, t.duration, t.easing]
+    .flatMap((g) => g.tokens)
+    .map((x) => decl(x.name, x.value));
   const fonts = Object.entries(t.type.families).map(([k, v]) => decl(`font-${k}`, v));
   const type = t.type.groups.flatMap((g) =>
     g.styles.flatMap((s) => [

@@ -85,7 +85,7 @@ export function OpenInEditor({ ws, target }: { ws: string; target: EditorTarget 
                 : "Could not get the editor links. Reload to try again."}
             </p>
           ) : !links.data ? (
-            <p className="cx-empty">Loading.</p>
+            <p className="cx-empty cx-wait">Loading.</p>
           ) : (
             <>
               <p className="cx-faint cx-mono">

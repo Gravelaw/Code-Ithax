@@ -50,6 +50,15 @@ function rawValues(text: string, path = "x.css"): string[] {
   return out;
 }
 
+/** Transitions and animations with a duration or easing that is not a token, or that name no property (`all`).
+ * Read as whole declarations, since a list of transitions takes a line each. */
+function rawMotion(text: string, path = "x.css"): string[] {
+  const code = text.replace(/\/\*[\s\S]*?\*\//g, (c) => c.replace(/[^\n]/g, " "));
+  return [...code.matchAll(/(?<![\w-])(?:transition|animation)[\w-]*\s*:\s*([^;}]*)/g)]
+    .filter((m) => /(?<![\w-])(?:\.?\d[\d.]*m?s|ease|linear|steps?|all)\b|cubic-/.test(m[1] ?? ""))
+    .map((m) => `${path}:${code.slice(0, m.index).split("\n").length}`);
+}
+
 describe("token usage", () => {
   it("finds raw values and lets marked ones through", () => {
     const css = [
@@ -69,6 +78,36 @@ describe("token usage", () => {
       "x.css:3  .c { padding: 0 10px; }",
       "x.css:8  .h { border-radius: 3px; }",
     ]);
+  });
+
+  it("finds raw durations and easings, also in a list over several lines", () => {
+    const css = [
+      ".a { transition: opacity 200ms; }",
+      ".b { transition: all var(--duration-fast); }",
+      ".c { transition: opacity var(--duration-fast) ease-in; }",
+      ".d { animation: cx-fade var(--duration-fast) var(--ease-enter) var(--delay-wait) backwards; }",
+      ".e { transition: /* 200ms */ opacity var(--duration-fast); }",
+      ".f {",
+      "  transition:",
+      "    opacity var(--duration-fast) var(--ease-enter),",
+      "    color .2s var(--ease-enter);",
+      "}",
+      ".g { transition: opacity var(--duration-fast) steps(4); }",
+    ].join("\n");
+    expect(rawMotion(css)).toEqual(["x.css:1", "x.css:2", "x.css:3", "x.css:7", "x.css:11"]);
+  });
+
+  it("uses tokens for every duration and easing in every stylesheet", () => {
+    expect(sheets.flatMap((s) => rawMotion(s.text, s.path))).toEqual([]);
+  });
+
+  it("lets words that say something is loading wait before they show (ADR-98)", () => {
+    const views = files.filter((f) => f.path.includes("/views/") && !f.path.includes(".test."));
+    const said = views.flatMap((f) =>
+      [...f.text.matchAll(/<\w+([^<>]*)>\s*(?:Loading|Reading the (?:summary|flaky))/g)].map((m) => [f.path, m[1]]),
+    );
+    expect(said.length).toBeGreaterThan(20);
+    expect(said.filter(([, attributes]) => !attributes?.includes("cx-wait"))).toEqual([]);
   });
 
   it("uses tokens for colour, type, radii and spacing in every stylesheet", () => {

@@ -44,7 +44,7 @@ export function ConceptPanel(props: {
     },
   });
   const failed = one.isError && <p className="cx-empty">Could not load this word. {one.error.message}</p>;
-  if (one.data === undefined) return failed || <p className="cx-faint">Loading.</p>;
+  if (one.data === undefined) return failed || <p className="cx-faint cx-wait">Loading.</p>;
   const c = one.data;
   return (
     <div className="cx-ask-panel">

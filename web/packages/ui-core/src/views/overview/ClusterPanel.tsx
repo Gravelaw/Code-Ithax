@@ -36,7 +36,7 @@ export function ClusterPanel({ ws, id, onRenamed }: { ws: string; id: string; on
       onRenamed(c.name);
     },
   });
-  if (all.isPending) return <p className="cx-empty">Loading this cluster…</p>;
+  if (all.isPending) return <p className="cx-empty cx-wait">Loading this cluster…</p>;
   if (all.isError) return <p className="cx-empty">Could not load the clusters. {all.error.message}</p>;
   if (!cluster) return <p className="cx-empty">This cluster is gone: the clusters were computed again.</p>;
   const trimmed = name.trim();
