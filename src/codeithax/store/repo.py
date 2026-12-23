@@ -1855,6 +1855,38 @@ class Store:
         )
         return [self._symbol(r) for r in rows]
 
+    def find_files(self, query: str, limit: int = 20) -> list[tuple[str, str, str]]:
+        """Files whose path has every word of the query in it, in any case, as (path, language, id of its
+        module symbol), best first: the file or the end of the path that the query names, then a file name
+        that starts with the last word, then one that has it, then a folder's; each with code before tests,
+        fixtures and generated files, and shorter paths first."""
+        terms = query.lower().split()
+        if not terms:
+            return []
+        rows: Sequence[sqlite3.Row] = self._read(
+            f"""SELECT p.s AS path, f.lang, i.s AS id,
+                       f.is_test_file OR f.is_generated OR '/' || p.s LIKE '%/fixtures/%' AS side
+                FROM idx.files f JOIN idx.strs p ON p.id=f.path_sid
+                JOIN idx.symbols m ON m.file_id=f.id AND m.kind={int(SymbolKind.MODULE)}
+                JOIN idx.strs i ON i.id=m.sid"""
+        )
+        # Matched here, not in SQL: SQLite's lower() folds ASCII only, and a long text is too many terms.
+        rows = [r for r in rows if all(t in r["path"].lower() for t in terms)]
+        whole, last = "/" + query.strip().lower().lstrip("/"), terms[-1]
+
+        def order(r: sqlite3.Row) -> tuple[int, bool, int, str]:
+            path = "/" + r["path"].lower()
+            name = path.rpartition("/")[2]
+            if path.endswith(whole):
+                rank = 0
+            elif name.startswith(last):
+                rank = 1
+            else:
+                rank = 2 if last in name else 3
+            return rank, bool(r["side"]), len(path), r["path"]
+
+        return [(r["path"], r["lang"], r["id"]) for r in sorted(rows, key=order)[:limit]]
+
     def match_word(
         self, forms: Sequence[str], prefix: bool, limit: int, side_first: bool = False
     ) -> list[tuple[SymbolRow, float, bool]]:

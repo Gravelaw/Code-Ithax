@@ -21,6 +21,8 @@
 .cx-reading-name,
 .cx-reading-summary,
 .cx-reading-body,
+.cx-reading-next,
+.cx-reading-said,
 .cx-reading-legend {
   max-width: 720px;
   margin-left: auto;
@@ -127,6 +129,13 @@
   gap: var(--space-4);
   align-items: center;
   font-size: var(--type-meta-size);
+}
+/* Where to read on: the functions it calls, then its neighbours in the file. */
+.cx-reading-next p {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+  align-items: baseline;
 }
 /* Too narrow for a margin: notes go under their line. */
 @media (max-width: 1280px) {

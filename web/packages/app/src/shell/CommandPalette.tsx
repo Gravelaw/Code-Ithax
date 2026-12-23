@@ -72,6 +72,19 @@ export function CommandPalette({ isOpen, onOpenChange }: { isOpen: boolean; onOp
       ).items,
   });
 
+  const foundFiles = useQuery({
+    queryKey: ["search", ws, text, "palette-files"],
+    enabled: isOpen && Boolean(ws) && text.length > 0,
+    queryFn: async () =>
+      must(
+        (
+          await api.GET("/api/v1/ws/{ws}/files/search", {
+            params: { path: { ws: ws ?? "" }, query: { q: text, limit: PALETTE_HITS } },
+          })
+        ).data,
+      ).items,
+  });
+
   const theme = (choice: ThemeChoice, label: string): Command => ({
     id: `theme-${choice}`,
     label,
@@ -113,7 +126,8 @@ export function CommandPalette({ isOpen, onOpenChange }: { isOpen: boolean; onOp
 
   const open = (id: string) => () => navigate({ to: "/explorer", search: { symbol: id } });
   // Only results of the query as typed, for this workspace: never an older query's while the new one runs.
-  const hits = asked.symbols && text.length > 0 && text === asked.text ? (found.data ?? []) : [];
+  const current = asked.symbols && text.length > 0 && text === asked.text;
+  const hits = current ? (found.data ?? []) : [];
   const symbols: Item[] = hits
     .filter((h) => h.kind !== "module")
     .slice(0, PALETTE_HITS)
@@ -123,10 +137,12 @@ export function CommandPalette({ isOpen, onOpenChange }: { isOpen: boolean; onOp
       detail: `${h.path} · ${h.kind.replaceAll("_", " ")}`,
       run: open(h.id),
     }));
-  const files: Item[] = hits
-    .filter((h) => h.kind === "module")
+  // By path first, then modules the symbol search found by a dotted name or their docstring; each once.
+  const paths = new Map((current ? (foundFiles.data ?? []) : []).map((f) => [f.symbol_id, f]));
+  for (const h of hits) if (h.kind === "module" && !paths.has(h.id)) paths.set(h.id, { ...h, symbol_id: h.id });
+  const files: Item[] = [...paths.values()]
     .slice(0, PALETTE_HITS)
-    .map((h) => ({ id: `file:${h.id}`, label: h.path, detail: h.lang, run: open(h.id) }));
+    .map((f) => ({ id: `file:${f.symbol_id}`, label: f.path, detail: f.lang, run: open(f.symbol_id) }));
   const needle = asked.text.toLocaleLowerCase();
   const matching: Item[] = asked.commands ? commands.filter((c) => c.label.toLocaleLowerCase().includes(needle)) : [];
   // Several words that name no command are more often a question: Ask answers it from the same index.
@@ -140,7 +156,8 @@ export function CommandPalette({ isOpen, onOpenChange }: { isOpen: boolean; onOp
     { id: "files", title: "Files", items: files },
     { id: "question", title: "Question", items: question },
   ].filter((g) => g.items.length > 0);
-  const searching = asked.symbols && asked.text.length > 0 && (found.isFetching || text !== asked.text);
+  const searching =
+    asked.symbols && asked.text.length > 0 && (found.isFetching || foundFiles.isFetching || text !== asked.text);
   const all = groups.flatMap((g) => g.items);
 
   const close = (next: boolean) => {
@@ -162,8 +179,8 @@ export function CommandPalette({ isOpen, onOpenChange }: { isOpen: boolean; onOp
                 <p className="cx-empty">
                   {searching
                     ? "Searching."
-                    : found.isError
-                      ? "Could not search the symbols. Commands still work."
+                    : found.isError || foundFiles.isError
+                      ? "Could not search the project. Commands still work."
                       : !ws && asked.symbols && asked.text
                         ? "No workspace is open, so only commands are found."
                         : "Nothing matches."}
@@ -189,6 +206,14 @@ export function CommandPalette({ isOpen, onOpenChange }: { isOpen: boolean; onOp
               )}
             </Menu>
           </Autocomplete>
+          {/* With nothing else to list, the list itself says that the search failed. */}
+          {current && !searching && all.length > 0 && (found.isError || foundFiles.isError) && (
+            <p className="cx-empty" role="status">
+              Could not search the project’s{" "}
+              {found.isError ? (foundFiles.isError ? "symbols or files" : "symbols") : "files"}, so they are missing
+              here.
+            </p>
+          )}
           <p className="cx-palette-keys" aria-hidden="true">
             <span>
               <kbd className="cx-kbd">↑</kbd> <kbd className="cx-kbd">↓</kbd> move

@@ -134,6 +134,8 @@ def test_search_symbol_and_edges(client: TestClient, services: Services, py_smal
     assert [i["id"] for i in classes["items"]] == ["py:pkg/geometry.py:Circle"]
     both = client.get(f"/api/v1/ws/{wid}/symbols", params={"q": "r", "kind": "function,method"}).json()
     assert {i["kind"] for i in both["items"]} == {"function", "method"}
+    files = client.get(f"/api/v1/ws/{wid}/files/search", params={"q": "geom", "limit": 1}).json()
+    assert files == {"items": [{"path": "pkg/geometry.py", "lang": "py", "symbol_id": "py:pkg/geometry.py:<module>"}]}
     repeated = client.get(f"/api/v1/ws/{wid}/symbols", params=[("q", "r"), ("kind", "function"), ("kind", "method")])
     assert repeated.json()["kind"] == ["function", "method"] and repeated.json()["items"] == both["items"]
     r = client.get(f"/api/v1/ws/{wid}/symbols", params={"q": "circle", "kind": "nope"})

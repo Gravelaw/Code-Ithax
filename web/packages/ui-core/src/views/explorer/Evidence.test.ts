@@ -17,6 +17,11 @@ describe("what an edge's confidence means", () => {
     ]);
   });
 
+  it("does not call a followed test link the code's own words", () => {
+    expect(means("high", "static")).toMatch(/confirmed it/);
+    expect(FOUND_BY.static).toBe("following the calls and uses the test makes");
+  });
+
   it("says medium follows the name but confirms nothing", () => {
     expect(means("medium", "treesitter")).toMatch(
       /through this file and its imports leads here, but nothing confirmed it/,

@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { ToggleButton } from "react-aria-components";
+import { KIND_TAG } from "../../model.ts";
 import { Segmented } from "./FocusGraph.tsx";
 import "./focus/focus.css";
 
@@ -48,9 +49,7 @@ export function EdgeLegend() {
         </div>
         <div className="cx-edge-legend-row">
           <dt className="cx-kind-tag">fn</dt>
-          <dd>
-            what it is: fn function or method, const constant, var variable, attr attribute, mod a whole file (module)
-          </dd>
+          <dd>what it is: {TAG_WORDS}</dd>
         </div>
         <div className="cx-edge-legend-row">
           <dt className="cx-kind-tag">Jedi</dt>
@@ -60,6 +59,16 @@ export function EdgeLegend() {
     </aside>
   );
 }
+
+/** Each short kind tag with the kinds it stands for; a tag that is its kind's whole name needs no words. */
+const TAG_WORDS = [...new Set(Object.values(KIND_TAG))]
+  .map((tag) => {
+    const kinds = Object.keys(KIND_TAG).filter((k) => KIND_TAG[k] === tag);
+    const words = kinds.map((k) => (k === "module" ? "a whole file (module)" : k.replace("_", " "))).join(" or ");
+    return words === tag ? "" : `${tag} ${words}`;
+  })
+  .filter(Boolean)
+  .join(", ");
 
 /** The Filters toggle's words: how many filters narrow the view, and whether disputed calls are shown,
  * so a hidden bar never hides what changes the graph. */

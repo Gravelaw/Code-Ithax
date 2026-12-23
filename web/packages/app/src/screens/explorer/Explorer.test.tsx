@@ -8,9 +8,9 @@ import { NO_FILTERS } from "@codeithax/ui-core/views/explorer/FocusFilters.tsx";
 import { changeWords, HISTORY_LIMIT, localDate } from "@codeithax/ui-core/views/explorer/History.tsx";
 import { showCommand } from "@codeithax/ui-core/views/explorer/OpenInEditor.tsx";
 import { References } from "@codeithax/ui-core/views/explorer/References.tsx";
+import { IDENT } from "@codeithax/ui-core/views/explorer/SourceNames.tsx";
 import {
   breakable,
-  IDENT,
   SUMMARY_SHOWN,
   splitDocstring,
   withCode,
