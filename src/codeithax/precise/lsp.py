@@ -60,13 +60,14 @@ def lang_of(path: str) -> str | None:
 
 
 def find_server(root: Path, lang: str) -> list[str]:
-    """The first server program of the language that is installed: the project's own, then on PATH."""
+    """The first server program of the language that is installed: the project's own (``node_modules`` or its
+    ``.venv``), then on PATH."""
+    scripts = "Scripts" if sys.platform == "win32" else "bin"
+    own = (str(root / "node_modules" / ".bin"), str(root / ".venv" / scripts))
     for argv in SERVERS[lang]:
-        found = shutil.which(argv[0], path=str(root / "node_modules" / ".bin")) or shutil.which(
-            argv[0], path=safe_env().get("PATH")
-        )
-        if found is not None:
-            return [found, *argv[1:]]
+        for path in (*own, safe_env().get("PATH")):
+            if (found := shutil.which(argv[0], path=path)) is not None:
+                return [found, *argv[1:]]
     names = " or ".join(argv[0] for argv in SERVERS[lang])
     raise LspMissing(f"{names} was not found: install it or add it to the project")
 
@@ -233,6 +234,14 @@ class LspClient:
         )
         self._opened[key] = version
         ready.wait(ready_s)
+
+    def shut(self, path: Path) -> None:
+        """Let the server forget a file that was opened, so a run over a whole project does not hold them all."""
+        key = uri(path)
+        if self._opened.pop(key, None) is not None:
+            self.notify("textDocument/didClose", {"textDocument": {"uri": key}})
+            with self._state:
+                self._checked.pop(_key(path), None)
 
     def definition(self, path: Path, line: int, character: int) -> list[tuple[Path, int, int]]:
         """Where the name at a 0-based position is defined: (file, 0-based line, UTF-16 character)."""

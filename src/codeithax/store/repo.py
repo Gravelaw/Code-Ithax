@@ -905,7 +905,8 @@ class Store:
                         held,
                     ),
                 )
-                ref_at.setdefault((r.line, r.col), int(cur.lastrowid or 0))
+                if r.kind != EdgeKind.IMPORTS:  # the handler `require("./h").list` is no module
+                    ref_at.setdefault((r.line, r.col), int(cur.lastrowid or 0))
                 named_at.setdefault((r.line, r.col, r.name), int(cur.lastrowid or 0))
                 if r.request:
                     c.execute(
@@ -2551,14 +2552,16 @@ class Store:
             "languages": [{"lang": str(r[0]), "files": int(r[1])} for r in langs],
         }
 
-    def has_evidence(self, resolver: Resolver) -> bool:
-        """Whether any edge holds evidence from this resolver (a SCIP index was applied, ADR-70)."""
+    def has_evidence(self, resolver: Resolver, lang: str = "", until: str | None = None) -> bool:
+        """Whether any edge holds evidence from this resolver (a SCIP index was applied, ADR-70), read in a file
+        of ``lang`` and recorded at ``until`` or before when they are given."""
         # Asked per file through edge_evidence_file (file_id, resolver), a lookup per file and never a scan
         # of every piece of evidence: precise evidence always names the file it was read in.
         found = self._read(
-            """SELECT 1 FROM idx.files f WHERE EXISTS (
-                 SELECT 1 FROM idx.edge_evidence e WHERE e.file_id=f.id AND e.resolver=?) LIMIT 1""",
-            (int(resolver),),
+            """SELECT 1 FROM idx.files f WHERE (? = '' OR f.lang = ?) AND EXISTS (
+                 SELECT 1 FROM idx.edge_evidence e WHERE e.file_id=f.id AND e.resolver=?
+                 AND (? IS NULL OR e.recorded_at <= ?)) LIMIT 1""",
+            (lang, lang, int(resolver), until, until),
         )
         return _first(found) is not None
 

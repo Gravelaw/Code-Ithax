@@ -14,7 +14,7 @@ from pathlib import Path
 
 from codeithax.core.models import CODE_TABLES
 
-INDEX_SCHEMA_VERSION = 56
+INDEX_SCHEMA_VERSION = 57
 # 2: imports table (Python import resolution); 3: files.mtime_ns, files.error;
 # 4: files.content_hash is the hash of the facts held, even for failed and skipped files; imports.id
 # 5: no table change. Since #16 the Python adapter extracts definitions and calls inside
@@ -121,6 +121,8 @@ INDEX_SCHEMA_VERSION = 56
 # 55: no table change. `nonlocal` stops at a function that binds the name in any way; Python files are read again.
 # 56: routers and mounts tables; entry_points gains written, router and router_ref (ADR-92). The Python and
 #     JavaScript adapters read which router serves which, so their files are read again.
+# 57: no table change. `mount(path=, app=)`, `use("/a", [users])` and `@imported.get("")` are read, and no handler is a
+#     module; Python and JavaScript files are read again.
 STATE_SCHEMA_VERSION = 20  # 2: index on test_runs(test_id), for each test's last result
 # 3: index on coverage_links(symbol_id), for the tests that cover one symbol (/tests/for)
 # 4: observed_calls, the calls seen during test runs (ADR-35)

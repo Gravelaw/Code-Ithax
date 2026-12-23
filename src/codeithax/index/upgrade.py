@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 import threading
 from collections.abc import Callable, Collection
+from contextlib import AbstractContextManager, suppress
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -298,6 +299,7 @@ def upgrade_with_scip(
 class LspReport:
     server: str = ""
     sites: int = 0  # calls and reads in the symbol
+    calls: int = 0  # of them, calls
     looked: int = 0  # sites the server answered for
     confirmed: int = 0  # calls
     confirmed_reads: int = 0
@@ -318,41 +320,140 @@ def upgrade_with_lsp(
     the other precise tiers do (ADR-72): LSP evidence at high confidence, a ref rebound when the server
     names another target, a low-confidence call edge all of whose sites in the file it looked at and
     none confirmed disputed. Nothing is recorded when the file changed since it was indexed."""
+    with lock:
+        indexed = set(store.indexed_paths())
+    report = _ask_file(root, store, lock, client, symbol.path, indexed, symbol, cancelled)
+    if report.confirmed or report.confirmed_reads or report.disputed:
+        with lock:
+            store.relink_tests()  # confirmed and disputed calls change what tests reach
+    return report
+
+
+def _ask_file(
+    root: Path,
+    store: Store,
+    lock: threading.Lock,
+    client: lsp.LspClient,
+    path: str,
+    indexed: Collection[str],
+    symbol: SymbolRow | None,
+    cancelled: Callable[[], bool] | None,
+) -> LspReport:
+    """The server's answers for a file's calls and reads, those inside ``symbol`` alone when one is given."""
     report = LspReport()
     with lock:
-        sites = store.precise_sites(symbol.path)
-        indexed = set(store.indexed_paths())
+        sites = store.precise_sites(path)
     try:
-        raw = (root / symbol.path).read_bytes()
+        raw = (root / path).read_bytes()
     except OSError:
         raw = None
     if sites is None or raw is None or hashlib.blake2b(raw, digest_size=16).digest() != sites[0]:
         report.changed = True
         return report
     content_hash, refs = sites
-    mine = [r for r in refs if symbol.start_line <= r[1] <= symbol.end_line]
+    mine = [r for r in refs if symbol is None or symbol.start_line <= r[1] <= symbol.end_line]
     report.sites = len(mine)
+    report.calls = sum(kind != EdgeKind.READS for *_, kind in mine)
+    if not mine:
+        return report
     asked = [lsp.Site(r, line, col, name, kind == EdgeKind.READS) for r, line, col, name, kind in mine]
-    found, checked = lsp.answers(client, root, symbol.path, raw, asked, indexed.__contains__, cancelled)
+    found, checked = lsp.answers(client, root, path, raw, asked, indexed.__contains__, cancelled)
     if cancelled and cancelled():
         report.cancelled = True
         return report
-    if symbol.lang == "cpp" and found:
+    if symbol is not None and symbol.lang == "cpp" and found:
         found = _definitions_kept(store, symbol, found)
-    for ref_id, path, line, name in list(found):
-        if not any(s.name == name for s in store.symbols_around(path, line)):
+    for ref_id, target, line, name in list(found):
+        if not any(s.name == name for s in store.symbols_around(target, line)):
             # Not a definition the index holds (the import a server stops at, say): not looked at, so
             # nothing is disputed for it.
-            found.remove((ref_id, path, line, name))
+            found.remove((ref_id, target, line, name))
             checked.discard(ref_id)
     report.looked = len(checked)
     with lock:
-        done, report.disputed = store.apply_precise(symbol.path, content_hash, found, checked, resolver=Resolver.LSP)
-        if done or report.disputed:
-            store.relink_tests()  # confirmed and disputed calls change what tests reach
+        done, report.disputed = store.apply_precise(path, content_hash, found, checked, resolver=Resolver.LSP)
     read_ids = {r for r, *_, kind in mine if kind == EdgeKind.READS}
     report.confirmed_reads = sum(r in read_ids for r in done)
     report.confirmed = len(done) - report.confirmed_reads
+    return report
+
+
+@dataclass
+class PyrightReport:
+    server: str = ""
+    files: int = 0
+    calls: int = 0
+    reads: int = 0
+    looked: int = 0  # calls and reads the server answered for
+    confirmed: int = 0  # calls
+    confirmed_reads: int = 0
+    disputed: int = 0
+    skipped: int = 0  # files changed since they were indexed, or that the server failed on
+    cancelled: bool = False
+
+
+MAX_FAILURES = 3  # files in a row a server fails on before the run gives up
+
+
+def upgrade_with_pyright(
+    root: Path,
+    store: Store,
+    lock: threading.Lock,
+    lease: Callable[[], AbstractContextManager[lsp.LspClient]],
+    progress: Callable[[float, str], None] | None = None,
+    cancelled: Callable[[], bool] | None = None,
+) -> PyrightReport:
+    """Ask pyright (or basedpyright) where every call and read of the Python files goes, as ``upgrade_with_lsp``
+    does for one symbol (ADR-93). ``lease`` gives the running server, for one file at a time: a symbol's own check
+    gets its turn between two files, and a server that died or grew too large is started again."""
+    report = PyrightReport()
+    files = python_files(store, None)
+    with lock:
+        indexed = set(store.indexed_paths())
+    failures, failed = 0, None
+    try:
+        for i, path in enumerate(files):
+            if cancelled and cancelled():
+                report.cancelled = True
+                break
+            try:
+                with lease() as client:
+                    report.server = Path(client.argv[0]).name
+                    try:
+                        one = _ask_file(root, store, lock, client, path, indexed, None, cancelled)
+                    finally:  # also after a failure; one that ended here shows on the next file
+                        with suppress(lsp.LspError):
+                            client.shut(root / path)
+            except lsp.LspError as e:
+                failures, failed = failures + 1, e
+                if failures == MAX_FAILURES:
+                    raise
+                log.warning("the language server failed on %s: %s", path, e)
+                report.skipped += 1
+                continue
+            if one.cancelled:
+                report.cancelled = True
+                break
+            if one.changed:
+                report.skipped += 1
+                continue
+            if one.sites:  # the server answered: a file with nothing to ask says nothing about it
+                failures = 0
+                report.files += 1
+            report.calls += one.calls
+            report.reads += one.sites - one.calls
+            report.looked += one.looked
+            report.confirmed += one.confirmed
+            report.confirmed_reads += one.confirmed_reads
+            report.disputed += one.disputed
+            if progress and i % 5 == 0:
+                progress((i + 1) / len(files), f"Checked {i + 1} of {len(files)} files")
+        if failed is not None and not report.files and not report.cancelled:
+            raise failed  # it never answered: an error, not a check
+    finally:  # what was recorded before a failure stays, so what tests reach follows it
+        if report.confirmed or report.confirmed_reads or report.disputed:
+            with lock:
+                store.relink_tests()
     return report
 
 

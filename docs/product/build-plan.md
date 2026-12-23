@@ -751,7 +751,7 @@ A plain `[ ]` is not started. A pull request that finishes or advances a task up
 
 ### Backlog: after 1.0
 
-- [ ] Pyright (or basedpyright) as an optional second precise checker for Python edges, beside Jedi: a whole-file pass whose answers upgrade or dispute edges as Jedi's do (owner's decision, 2026-12-11; Phase 4's on-demand LSP lookup covers single symbols only)
+- [x] Pyright (or basedpyright) as an optional second precise checker for Python edges, beside Jedi: a whole-file pass whose answers upgrade or dispute edges as Jedi's do (owner's decision, 2026-12-11; Phase 4's on-demand LSP lookup covers single symbols only) (done, ADR-93)
 
 ## Quality and testing strategy
 

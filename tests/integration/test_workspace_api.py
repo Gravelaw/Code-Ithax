@@ -76,7 +76,7 @@ def test_workspace_details(client: TestClient, services: Services, root: Path) -
     assert next(s for s in ws["subprojects"] if s["kind"] == "python")["langs"] == ["py"]
     assert ws["languages"] == [{"lang": "py", "files": 2}, {"lang": "js", "files": 1}]
     assert ws["indexed_at"] and ws["index_bytes"] > 0
-    assert ws["precise"] == {"jedi": False, "scip_at": None}
+    assert ws["precise"] == {"jedi": False, "scip_at": None, "pyright_at": None}
     assert ws["git_branch"] == "feature/x"
     assert "subprojects" not in client.get("/api/v1/ws").json()[0]  # the list stays cheap
 

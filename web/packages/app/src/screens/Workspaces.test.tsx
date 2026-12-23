@@ -38,7 +38,7 @@ const DETAIL = {
     { root: "services", kind: "python", langs: ["py"] },
     { root: "web", kind: "typescript", langs: ["ts"] },
   ],
-  precise: { jedi: true, scip_at: null },
+  precise: { jedi: true, scip_at: null, pyright_at: null },
   git_branch: "main",
 };
 
@@ -94,7 +94,16 @@ function setup(
             : DETAIL,
         ];
       if (p === "/api/v1/ws/w2")
-        return [200, { ...DETAIL, ...W2, git_branch: null, subprojects: [], precise: { jedi: false, scip_at: null } }];
+        return [
+          200,
+          {
+            ...DETAIL,
+            ...W2,
+            git_branch: null,
+            subprojects: [],
+            precise: { jedi: false, scip_at: null, pyright_at: null },
+          },
+        ];
       if (p === "/api/v1/ws/w1/settings" && req.method === "PUT") {
         if (opts.put === 400) return [400, { status: 400, detail: "'!' is not a pattern" }];
         settings = { ...settings, ...(body as object) };
@@ -392,8 +401,9 @@ describe("workspace words", () => {
       "1 h ago",
       "3 days ago",
     ]);
-    expect(modeWords({ jedi: false, scip_at: null })).toBe("structural");
-    expect(modeWords({ jedi: true, scip_at: "2026-12-12" })).toBe("precise · Jedi, SCIP");
+    expect(modeWords({ jedi: false, scip_at: null, pyright_at: null })).toBe("structural");
+    expect(modeWords({ jedi: true, scip_at: "2026-12-12", pyright_at: null })).toBe("precise · Jedi, SCIP");
+    expect(modeWords({ jedi: false, scip_at: null, pyright_at: "2026-12-12" })).toBe("precise · Pyright");
     expect(skipLines(" a/ \n\n b ")).toEqual(["a/", "b"]);
     expect(buildWords([])).toMatch(/^No build/);
     expect(buildWords(["make", "-j", "4"])).toBe("make -j 4");
