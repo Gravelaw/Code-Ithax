@@ -237,3 +237,77 @@ jobs:
           name: codeithax-vsix
           path: web/packages/vscode/codeithax.vsix
           if-no-files-found: error
+
+  # The editor extensions in real hosts: JupyterLab in Chromium and VS Code, each with a real server
+  # (scripts/check_e2e.sh). A few minutes and two downloads, so it runs where macOS does, not on every PR.
+  e2e:
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      # This repository uses SHA-256 object IDs. actions/checkout creates a SHA-1 repository and then
+      # cannot fetch a 64-character commit ID ("couldn't find remote ref"), so check out by hand.
+      - name: Checkout (SHA-256 repository)
+        shell: bash
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          git init -q --object-format=sha256 .
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}"
+          auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')
+          git -c http.extraheader="AUTHORIZATION: basic ${auth}" fetch -q --no-tags --depth=1 origin "$GITHUB_REF"
+          git checkout -q --detach FETCH_HEAD
+          git log --oneline -1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: corepack enable
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.13"
+      - run: uv sync --locked
+      - name: Chromium for Playwright
+        working-directory: web
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm --filter @codeithax/jupyterlab-e2e exec playwright install --with-deps chromium
+      - run: scripts/check_e2e.sh
+
+  # The SCIP tests with the real scip-python and scip-typescript (skipped elsewhere: the project does not
+  # depend on them). Pinned, and without install scripts, as they are run on nothing but small test projects.
+  scip:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      SCIP_PYTHON: "0.6.8"
+      SCIP_TYPESCRIPT: "0.6.2"
+    steps:
+      # This repository uses SHA-256 object IDs. actions/checkout creates a SHA-1 repository and then
+      # cannot fetch a 64-character commit ID ("couldn't find remote ref"), so check out by hand.
+      - name: Checkout (SHA-256 repository)
+        shell: bash
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          git init -q --object-format=sha256 .
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}"
+          auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')
+          git -c http.extraheader="AUTHORIZATION: basic ${auth}" fetch -q --no-tags --depth=1 origin "$GITHUB_REF"
+          git checkout -q --detach FETCH_HEAD
+          git log --oneline -1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.13"
+          enable-cache: true
+      - run: uv sync --locked
+      - name: Install the indexers
+        run: |
+          mkdir "$RUNNER_TEMP/scip" && cd "$RUNNER_TEMP/scip"
+          npm install --ignore-scripts --no-audit --no-fund \
+            "@sourcegraph/scip-python@$SCIP_PYTHON" "@sourcegraph/scip-typescript@$SCIP_TYPESCRIPT"
+          echo "CODEITHAX_E2E_SCIP_BIN=$RUNNER_TEMP/scip/node_modules/.bin" >> "$GITHUB_ENV"
+      - run: uv run pytest -q -rs tests/unit/test_scip.py
