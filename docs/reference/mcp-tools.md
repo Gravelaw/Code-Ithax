@@ -157,7 +157,7 @@ The neighbourhood of a symbol: every symbol within hops (1 to 3) edges of it, bo
 
 ## `get_callees`
 
-What a symbol calls, and what those call, as a graph of nodes and edges. depth is 1 to 5 levels; min_confidence (low, medium or high) drops less certain edges. Each node is listed once with the level it was first reached at; truncated means limit nodes cut the walk. include_disputed also follows calls a precise indexer checked and did not confirm, marked disputed. unfollowed counts calls the index could not bind that may belong to this walk (callers: unbound calls with a node's name; callees: unbound calls the nodes make): when it is over 0, an empty or short list is not the whole answer.
+What a symbol calls, and what those call, as a graph of nodes and edges. depth is 1 to 5 levels; min_confidence (low, medium or high) drops less certain edges. Each node is listed once with the level it was first reached at; truncated means limit nodes cut the walk. include_disputed also follows calls a precise indexer checked and did not confirm, marked disputed. unfollowed counts calls the index could not bind that may belong to this walk (callers: unbound calls with a node's name; callees: unbound calls the nodes make), and disputed the disputed calls left out: when either is over 0, an empty or short list is not the whole answer.
 
 | Parameter | Required | Description |
 |---|---|---|
@@ -170,7 +170,7 @@ What a symbol calls, and what those call, as a graph of nodes and edges. depth i
 
 ## `get_callers`
 
-Who calls a symbol, and who calls those, as a graph of nodes and edges. depth is 1 to 5 levels; min_confidence (low, medium or high) drops less certain edges. Each node is listed once with the level it was first reached at; truncated means limit nodes cut the walk. include_disputed also follows calls a precise indexer checked and did not confirm, marked disputed. unfollowed counts calls the index could not bind that may belong to this walk (callers: unbound calls with a node's name; callees: unbound calls the nodes make): when it is over 0, an empty or short list is not the whole answer.
+Who calls a symbol, and who calls those, as a graph of nodes and edges. depth is 1 to 5 levels; min_confidence (low, medium or high) drops less certain edges. Each node is listed once with the level it was first reached at; truncated means limit nodes cut the walk. include_disputed also follows calls a precise indexer checked and did not confirm, marked disputed. unfollowed counts calls the index could not bind that may belong to this walk (callers: unbound calls with a node's name; callees: unbound calls the nodes make), and disputed the disputed calls left out: when either is over 0, an empty or short list is not the whole answer.
 
 | Parameter | Required | Description |
 |---|---|---|
@@ -511,7 +511,7 @@ Trace an error: give a Python traceback, a pytest failure report, a Node/V8 stac
 
 ## `trace_flow`
 
-Execution flows over the call graph, with coverage confirmation. entry_id (an entry point from list_entry_points): one flow, every function its calls reach within depth (1 to 5) calls. symbol_id: the flows that reach the symbol, the shortest call path from each entry point among its callers (kinds narrows them: main,cli,route,test). Each step is covered when a test's coverage ran it, each call observed when a test run saw it; confirmed means every step is covered. Calls below min_confidence (default medium) are not followed.
+Execution flows over the call graph, with coverage confirmation. entry_id (an entry point from list_entry_points): one flow, every function its calls reach within depth (1 to 5) calls. symbol_id: the flows that reach the symbol, the shortest call path from each entry point among its callers (kinds narrows them: main,cli,route,test). Each step is covered when a test's coverage ran it, each call observed when a test run saw it; confirmed means every step is covered. An edge with passed hands the function on by name (a callback), to be called later. Calls below min_confidence (default medium) are not followed.
 
 | Parameter | Required | Description |
 |---|---|---|

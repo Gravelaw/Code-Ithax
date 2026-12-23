@@ -500,8 +500,9 @@ def build_mcp(backend: Backend, tools: Literal["all", "core"] = "all") -> MCPSer
         "is listed once with the level it was first reached at; truncated means limit nodes cut the walk. "
         "include_disputed also follows calls a precise indexer checked and did not confirm, marked disputed. "
         "unfollowed counts calls the index could not bind that may belong to this walk (callers: unbound calls "
-        "with a node's name; callees: unbound calls the nodes make): when it is over 0, an empty or short "
-        "list is not the whole answer."
+        "with a node's name; callees: unbound calls the nodes make), and "
+        "disputed the disputed calls left out: when either is over 0, an empty or short list is not the whole "
+        "answer."
     )
 
     @tool(description="Who calls a symbol, and who calls those, as a graph of nodes and edges." + calls_help)
@@ -737,7 +738,8 @@ def build_mcp(backend: Backend, tools: Literal["all", "core"] = "all") -> MCPSer
         "from list_entry_points): one flow, every function its calls reach within depth (1 to 5) calls. "
         "symbol_id: the flows that reach the symbol, the shortest call path from each entry point among its "
         "callers (kinds narrows them: main,cli,route,test). Each step is covered when a test's coverage ran "
-        "it, each call observed when a test run saw it; confirmed means every step is covered. Calls below "
+        "it, each call observed when a test run saw it; confirmed means every step is covered. An edge with "
+        "passed hands the function on by name (a callback), to be called later. Calls below "
         "min_confidence (default medium) are not followed."
     )
     async def trace_flow(

@@ -157,6 +157,8 @@
   white-space: pre-wrap;
 }
 .cx-button {
+  flex: none; /* beside a long name, the name wraps, not the button */
+  white-space: nowrap;
   height: var(--control-height);
   margin-top: var(--space-3);
   padding: 0 var(--space-3);

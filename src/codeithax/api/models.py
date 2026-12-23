@@ -109,6 +109,7 @@ class DisputedOut(BaseModel):
 
 
 class SymbolDetailOut(SymbolOut):
+    getter: bool  # a property: it runs where it is read
     children: list[SymbolOut]
     callers: list[EdgeOut]
     callees: list[EdgeOut]
@@ -1081,6 +1082,7 @@ class CallHierarchyOut(BaseModel):
     edges: list[CallEdgeOut]
     truncated: bool
     unfollowed: int  # calls the index could not follow that may belong to this walk
+    disputed: int = 0  # disputed calls left out of this walk (IDX-07); 0 once they are followed
 
 
 class FocusNodeOut(BaseModel):
@@ -1226,6 +1228,7 @@ class FlowEdgeOut(BaseModel):
     line: int | None
     disputed: bool
     observed: bool
+    passed: bool  # not a call: src hands dst on by name, to be called later (ADR-87)
 
 
 class FlowOut(BaseModel):

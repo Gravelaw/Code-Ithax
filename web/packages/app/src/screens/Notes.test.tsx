@@ -220,9 +220,8 @@ describe("notes", () => {
     await user.click(within(inspector).getByRole("button", { name: "Delete this note for good" }));
     await waitFor(() => expect(seen.some((s) => s.method === "DELETE" && s.url.pathname.endsWith("/n1"))).toBe(true));
     // The deleted note leaves the inspector and the address.
-    await waitFor(() => expect(within(inspector).queryByRole("article")).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("complementary", { name: "Inspector" })).toBeNull());
     expect(history.location.search).not.toContain("note=");
-    expect(within(inspector).getByText(/Select a note to read it/)).toBeTruthy();
     await user.click(screen.getByRole("radio", { name: /^All/ }));
     await waitFor(() => expect(within(list).queryByRole("button", { name: /Note n1/ })).toBeNull());
   });
@@ -239,7 +238,7 @@ describe("notes", () => {
     // Read again (as on returning to the window): the note is gone, so its last copy is not shown.
     focusManager.setFocused(false);
     focusManager.setFocused(true);
-    await waitFor(() => expect(within(inspector).queryByRole("article")).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("complementary", { name: "Inspector" })).toBeNull());
     focusManager.setFocused(undefined);
   });
 

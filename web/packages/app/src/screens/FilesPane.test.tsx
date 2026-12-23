@@ -169,6 +169,7 @@ function setup(at: string, opts: { lateWorkspaces?: boolean; marks?: boolean } =
                 },
               ],
               confirmed: false,
+              edges: [],
               confirmed_steps: 0,
             },
           ],

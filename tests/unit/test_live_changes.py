@@ -90,6 +90,38 @@ def test_a_change_outside_every_function_names_its_file(
     )  # not compared, but never "no change"
 
 
+def test_changed_files_that_cannot_be_read_are_named_and_unchanged_ones_are_not(
+    tmp_path: Path, services: Services, via: str
+) -> None:
+    large = ADD + "#" * (source.MAX_BLOB + 1) + "\n"
+    r = Repo(tmp_path)
+    kept = {"kept.py": large, "eol.py": large}
+    r.commit("first", {**kept, "shrunk.py": large, "binary.py": "A = '\0'\n", "gone.py": large, "link.py": ADD})
+    (tmp_path / "eol.py").write_bytes(large.replace("\n", "\r\n").encode())  # only its line endings
+    (tmp_path / "shrunk.py").write_text(ADD)  # HEAD's side is too large
+    (tmp_path / "binary.py").write_text("A = 1\n")
+    (tmp_path / "gone.py").unlink()
+    want = ["binary.py", "gone.py", "shrunk.py"]
+    wid = _index(services, tmp_path)
+    got = services.uncommitted_changes(wid)
+    assert (got["unread"], got["elsewhere"], got["items"]) == (want, [], [])
+    (tmp_path / "link.py").unlink()
+    try:
+        (tmp_path / "link.py").symlink_to(tmp_path / "shrunk.py")
+    except OSError:
+        pytest.skip("symbolic links are not available here")
+    index = r.repo.index
+    (tmp_path / "same.py").symlink_to("shrunk.py")  # HEAD holds it as a link too: nothing changed there
+    index.add("same.py")
+    index.write()
+    head = r.repo.head.target
+    who = r.repo[head].author
+    r.repo.create_commit("HEAD", who, who, "a link", index.write_tree(), [head])
+    services.jobs.wait(services.start_index(wid)["job_id"], timeout=60)
+    assert "same.py" in services.workspaces.get(wid).store.indexed_paths()
+    assert services.uncommitted_changes(wid)["unread"] == ["binary.py", "gone.py", "link.py", "shrunk.py"]
+
+
 def test_a_symbol_diff_between_versions_follows_its_renames(tmp_path: Path, services: Services, via: str) -> None:
     r = Repo(tmp_path)
     r.commit("first", {"calc.py": ADD})
@@ -167,6 +199,7 @@ def test_moves_across_files_pair_and_unread_files_are_not_deleted(tmp_path: Path
         ("py:new.py:sub", "moved", "py:old.py:sub", "new.py"),
     ]
     assert got["files"] == 4  # a.py, b.py, old.py, new.py
+    assert (got["unread"], got["unread_total"]) == (["big.py"], 1)
 
 
 def test_diff_counts_lines_that_start_with_signs_and_stays_in_the_workspace(

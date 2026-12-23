@@ -563,7 +563,10 @@ describe("errors", () => {
     expect(seen.find((x) => x.url.pathname === "/api/v1/ws/w1/source")?.url.searchParams.get("start")).toBe("2");
     // A common Python error says what it means, for someone new to the language.
     expect(screen.getByText("A number was divided by zero.")).toBeTruthy();
-    const seenLine = within(inspector).getByText(
+    // Said once, in the headline: the inspector repeats neither the message nor when it was seen.
+    expect(inspector.textContent).not.toContain("Seen 4 times");
+    expect(within(inspector).queryByText("division by zero")).toBeNull();
+    const seenLine = screen.getByText(
       (_, el) =>
         /^Seen 4 times, last .* ago, first .* ago · Python · pasted$/.test(el?.textContent ?? "") &&
         el?.tagName === "P",
@@ -652,7 +655,7 @@ describe("errors", () => {
     await waitFor(() => expect(history.location.search).toBe(""));
     expect(await screen.findByText(/No errors yet/)).toBeTruthy();
     expect((screen.getByRole("textbox", { name: "Stack trace" }) as HTMLTextAreaElement).value).toBe("");
-    expect(within(inspector).getByText("Select an error to see its frames.")).toBeTruthy();
+    expect(screen.queryByRole("complementary", { name: "Inspector" })).toBeNull();
     expect(screen.getByText("Select an error, or trace a new one, to see the path it took.")).toBeTruthy();
     // w1's error was never asked of w2.
     expect(seen.some((x) => x.url.pathname.startsWith("/api/v1/ws/w2/errors/"))).toBe(false);
@@ -693,7 +696,7 @@ describe("errors", () => {
     };
     app("/errors?error=e1", { held: [cpp] });
     const inspector = await screen.findByRole("complementary", { name: "Inspector" });
-    expect(await within(inspector).findByText(/· C\+\+ · pasted$/)).toBeTruthy();
+    expect(await screen.findByText(/· C\+\+ · pasted$/)).toBeTruthy();
     expect(within(within(inspector).getByRole("list", { name: "Frames" })).getByRole("listitem").textContent).toBe(
       "__libc_start_main <libc.so.6>:0 library",
     );
@@ -1045,7 +1048,7 @@ describe("errors", () => {
       "Raised in the failing test pytest:tests/test_area.py::test_zero in run r0123456 (the latest)",
     );
     expect(within(line).getByText("in run r0123456", { exact: false }).getAttribute("title")).toBe("r0123456789abcdef");
-    expect(within(inspector).getByText(/from a test$/)).toBeTruthy();
+    expect(screen.getByText(/ · from a test · in test_zero$/)).toBeTruthy();
     await user.click(within(line).getByRole("button", { name: "pytest:tests/test_area.py::test_zero" }));
     await waitFor(() => expect(history.location.pathname).toBe("/tests"));
     expect(new URLSearchParams(history.location.search).get("test")).toBe("pytest:tests/test_area.py::test_zero");
@@ -1053,7 +1056,7 @@ describe("errors", () => {
     // A pasted error names no test.
     app("/errors?error=e1");
     const pasted = await screen.findByRole("complementary", { name: "Inspector" });
-    await within(pasted).findByText(/· pasted$/);
+    await screen.findByText(/· pasted$/);
     expect(within(pasted).queryByText(/^Raised in the failing test/)).toBeNull();
   });
 });

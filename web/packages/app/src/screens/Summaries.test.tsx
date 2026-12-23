@@ -276,6 +276,11 @@ describe("Summaries screen (DOC-03, DOC-05)", () => {
     const write = await screen.findByRole("region", { name: "Write a summary" });
     expect(write.textContent).toContain("No model is set up to write summaries. Run codeithax llm set in a terminal");
     expect(within(write).queryByRole("button", { name: /^Write with/ })).toBeNull();
+    // With no form above, the empty list does not say to write one there.
+    expect((await screen.findByText(/^No drafts to review/)).textContent).not.toContain("above");
+    cleanup();
+    setup([], "/summaries", { llm: LLM });
+    expect(await screen.findByText(/^No drafts to review. Write one above/)).toBeTruthy();
     cleanup();
     setup([], "/summaries", { llm: { ...LLM, key_stored: false } });
     const again = await screen.findByRole("region", { name: "Write a summary" });

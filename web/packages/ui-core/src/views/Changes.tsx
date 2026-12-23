@@ -283,9 +283,7 @@ export function ChangesScreen() {
             oldId={oldId}
             listed={Boolean(c) || changes.isError}
           />
-        ) : (
-          <p className="cx-empty">Select a changed symbol to see its diff.</p>
-        )
+        ) : undefined
       }
     >
       <form

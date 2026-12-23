@@ -8,7 +8,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory } from "@tanstack/react-router";
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { App } from "../../App.tsx";
 import { filter } from "./filterBar.ts";
 import { openTab } from "./inspectorTabs.ts";
@@ -45,7 +45,16 @@ const CALLEES = [
 
 // doubted: its only callers and callees are disputed calls; "beside": it also has a test and a read, no call.
 // isTest: the symbol is a test, and nothing links a test to it; testsFound: what GET /tests totals.
-function setup(path: string, opts: { isTest?: boolean; testsFound?: number; doubted?: boolean | "beside" } = {}) {
+function setup(
+  path: string,
+  opts: {
+    isTest?: boolean;
+    testsFound?: number;
+    doubted?: boolean | "beside";
+    callers?: Edge[];
+    getter?: boolean;
+  } = {},
+) {
   const requests: URL[] = [];
   const fetch = (async (req: Request) => {
     const url = new URL(req.url);
@@ -72,21 +81,24 @@ function setup(path: string, opts: { isTest?: boolean; testsFound?: number; doub
               docstring: null,
               parent_id: null,
               is_test: Boolean(opts.isTest),
+              getter: Boolean(opts.getter),
               children: [],
-              callers: opts.doubted
-                ? url.searchParams.get("include_disputed")
-                  ? [
-                      edge("checkout_view", "api/checkout.py", "calls", 44, "(r)", {
-                        confidence: "low",
-                        disputed: true,
-                      }),
-                    ]
-                  : opts.doubted === "beside"
-                    ? [edge("test_total", "tests/test_invoice.py", "tests", 3, null)]
-                    : []
-                : opts.isTest || opts.testsFound === 0
-                  ? CALLERS.filter((e) => e.kind !== "tests" && e.kind !== "covers")
-                  : CALLERS,
+              callers: opts.callers
+                ? opts.callers
+                : opts.doubted
+                  ? url.searchParams.get("include_disputed")
+                    ? [
+                        edge("checkout_view", "api/checkout.py", "calls", 44, "(r)", {
+                          confidence: "low",
+                          disputed: true,
+                        }),
+                      ]
+                    : opts.doubted === "beside"
+                      ? [edge("test_total", "tests/test_invoice.py", "tests", 3, null)]
+                      : []
+                  : opts.isTest || opts.testsFound === 0
+                    ? CALLERS.filter((e) => e.kind !== "tests" && e.kind !== "covers")
+                    : CALLERS,
               callees: opts.doubted ? [] : CALLEES,
               disputed: { calls_in: opts.doubted ? 1 : 0, calls_out: opts.doubted ? 2 : 0 },
               unfollowed: { calls_in: opts.doubted ? 0 : 106, calls_out: 0 },
@@ -289,6 +301,7 @@ describe("Explorer zoom levels", () => {
     expect(within(calls).queryByText(/could not be followed/)).toBeNull();
     // A value read on two lines and a test linked twice get one card each.
     expect(within(level).getByRole("region", { name: "Reads · 1" })).toBeTruthy();
+    expect(within(level).queryByRole("region", { name: /^Handed on by/ })).toBeNull();
     // Covered by lists the tests the inspector's Tests tab lists (tutorial run: 0 beside Tests 2).
     // The second test reaches it through its module, so no edge of its own leads here.
     const covered = await within(level).findByRole("region", { name: "Covered by · 2" });
@@ -301,6 +314,22 @@ describe("Explorer zoom levels", () => {
     await user.click(within(calls).getByRole("button", { name: /apply_discount/ }));
     await waitFor(() => expect(history.location.search).toContain("apply_discount"));
     expect(screen.getByRole("region", { name: "Function level" })).toBeTruthy();
+  });
+
+  it("names who hands a function on by name, which something else calls later (ADR-87)", async () => {
+    const callers = [7, 9].map((line) => edge("tests", "api/app.py", "reads", line, null)) as Edge[];
+    setup(`/explorer?symbol=${encodeURIComponent(ID)}`, { callers });
+    const level = await screen.findByRole("region", { name: "Function level" });
+    const handed = within(level).getByRole("region", { name: "Handed on by · 1" });
+    expect(within(handed).getByText("line 7")).toBeTruthy();
+    expect(within(level).getByRole("region", { name: "Called by · 0" })).toBeTruthy();
+    cleanup();
+    setup(`/explorer?symbol=${encodeURIComponent(ID)}`, { callers, getter: true }); // a property runs there
+    const read = await screen.findByRole("region", { name: "Read by · 1" });
+    expect(read.textContent).toContain(
+      "only reads through self in its own class, and as an argument of a call, are found",
+    );
+    expect(screen.queryByRole("region", { name: /^Handed on by/ })).toBeNull();
   });
 
   it("says a test is a test, and that no test was found yet, rather than that none is linked", async () => {
@@ -364,6 +393,21 @@ describe("Explorer zoom levels", () => {
       within(screen.getByRole("region", { name: "Project level" })).getByRole("button", { name: /^invoice\.py / }),
     );
     expect(await screen.findByRole("region", { name: "Focus" })).toBeTruthy();
+  });
+
+  it("offers no table for a Project level wider than its pane, since it has none", async () => {
+    // jsdom lays nothing out: give every box the sizes of a wide graph in a narrow pane.
+    for (const [name, value] of [
+      ["scrollWidth", 4096],
+      ["clientWidth", 600],
+    ] as const) {
+      const spy = vi.spyOn(Element.prototype, name, "get").mockReturnValue(value);
+      onTestFinished(() => spy.mockRestore());
+    }
+    setup(`/explorer?symbol=${encodeURIComponent(ID)}&zoom=project`);
+    const project = await screen.findByRole("region", { name: "Project level" });
+    const hint = await within(project).findByText(/wider than this pane/);
+    expect(hint.textContent).not.toContain("Show as table");
   });
 
   it("opens another file's summary from the Project level, and deep links to a level", async () => {
@@ -660,6 +704,19 @@ describe("call cards", () => {
     const code = await screen.findByRole("region", { name: "Where it is used" });
     expect(await within(code).findByText("1 use")).toBeTruthy();
     expect(within(code).getByText(/^1 possible caller is hidden/)).toBeTruthy();
+  });
+
+  it("shows a disputed caller even when the Symbols filter would still hide it", async () => {
+    const user = userEvent.setup();
+    setup(`/explorer?symbol=${encodeURIComponent(ID)}`, { doubted: true });
+    await screen.findByText("No confirmed caller.");
+    await user.keyboard("f");
+    await user.click(await screen.findByRole("button", { name: /^Symbols/ }));
+    await user.click(await screen.findByRole("checkbox", { name: "Functions" }));
+    await user.keyboard("{Escape}");
+    const level = screen.getByRole("region", { name: "Function level" });
+    await user.click(await within(level).findByRole("button", { name: "Show it" }));
+    expect(await screen.findByRole("region", { name: "Called by · 1" })).toBeTruthy();
   });
 
   it("says so in Flows, and follows disputed calls there once they are shown", async () => {

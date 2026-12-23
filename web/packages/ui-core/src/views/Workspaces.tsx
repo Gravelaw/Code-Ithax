@@ -117,9 +117,7 @@ export function WorkspacesScreen() {
           />
         ) : selected && all ? (
           <p className="cx-empty">This workspace is not open on the server any more.</p>
-        ) : (
-          <p className="cx-faint">Select a workspace to see its index and sub-projects.</p>
-        )
+        ) : undefined
       }
     >
       {isError && <p className="cx-empty">Could not load the workspaces. {error.message}</p>}

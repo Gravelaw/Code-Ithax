@@ -81,3 +81,4 @@ checks in AGENTS.md "Code Review Rules" (ADR-26).
 | 84 | Agents get lean answers, and what was cut on request | [0013](0013-phase-0-foundation-decisions.md#adr-84-agents-get-lean-answers-and-what-was-cut-on-request) |
 | 85 | Named views are files in the project | [0013](0013-phase-0-foundation-decisions.md#adr-85-named-views-are-files-in-the-project) |
 | 86 | Overlays mark the Overview's boxes with counts from the health and test facts | [0013](0013-phase-0-foundation-decisions.md#adr-86-overlays-mark-the-overviews-boxes-with-counts-from-the-health-and-test-facts) |
+| 87 | A function handed on by name is a step of a flow | [0013](0013-phase-0-foundation-decisions.md#adr-87-a-function-handed-on-by-name-is-a-step-of-a-flow) |

@@ -188,7 +188,11 @@ export function ImpactScreen() {
             <h3>Tests to run</h3>
             {r.tests.length === 0 ? (
               <p className="cx-empty">
-                {noTestsText(false, found, "No test is linked to this change or its callers.")}
+                {noTestsText(
+                  false,
+                  found,
+                  `No test is linked to this change or its ${hidden > 0 ? "confirmed callers" : "callers"}.`,
+                )}
               </p>
             ) : (
               <>
@@ -294,7 +298,13 @@ export function ImpactScreen() {
           </section>
           <section aria-label="Entry points">
             <h3>Entry points</h3>
-            {r.flows.length === 0 && <p className="cx-empty">No entry point reaches the changed code.</p>}
+            {r.flows.length === 0 && (
+              <p className="cx-empty">
+                {hidden > 0
+                  ? "No confirmed path from an entry point reaches the changed code."
+                  : "No entry point reaches the changed code."}
+              </p>
+            )}
             <ul className="cx-rel-list">
               {r.flows.map((f) => (
                 <li key={entryKey(f.entry)}>

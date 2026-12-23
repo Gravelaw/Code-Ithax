@@ -185,6 +185,8 @@ export function Panes({
   side,
   quietTitle = false,
   inspectorFor,
+  askedTab,
+  foldInspector = false,
   picked,
 }: {
   /** The row picked in the main pane's list, shown in the inspector: with the panes stacked, picking another
@@ -194,6 +196,11 @@ export function Panes({
   /** What the inspector shows (the open symbol and tab): a folded inspector opens when it changes, so a
    * symbol or tab link is never opened out of sight. */
   inspectorFor?: string;
+  /** The tab a link asks for, with its symbol. While `foldInspector` is on only this opens the inspector. */
+  askedTab?: string;
+  /** Start with the inspector folded, for a main pane that needs its width (the Explorer's Split): opened, it
+   * stays open until the screen or the view changes, and the fold kept for other views is left as it was. */
+  foldInspector?: boolean;
   title: string;
   /** Keep the heading for screen readers only, when the location bar already names what is shown. */
   quietTitle?: boolean;
@@ -204,13 +211,20 @@ export function Panes({
   side?: { label: string; content: ReactNode; tools?: ReactNode };
 }) {
   const [width, setWidth] = useInspectorWidth();
-  const [open, setOpen] = usePaneOpen(INSPECTOR_OPEN_KEY);
-  const shownFor = useRef(inspectorFor);
+  const kept = usePaneOpen(INSPECTOR_OPEN_KEY);
+  // A link that asks for a tab (`?view=split&tab=run`) shows it from the start.
+  const folded = useState(foldInspector && askedTab !== undefined);
+  const [open, setOpen] = foldInspector ? folded : kept;
+  const setFolded = folded[1];
+  const was = useRef({ inspectorFor, askedTab, foldInspector });
   useEffect(() => {
-    if (inspectorFor === shownFor.current) return; // as it was when the screen opened: the fold stays
-    shownFor.current = inspectorFor;
-    if (inspectorFor !== undefined && !open) setOpen(true);
-  }, [inspectorFor, open, setOpen]);
+    const before = was.current;
+    was.current = { inspectorFor, askedTab, foldInspector };
+    const newTab = askedTab !== undefined && askedTab !== before.askedTab;
+    // Another view starts folded, unless the same step asked for a tab too.
+    if (foldInspector !== before.foldInspector) setFolded(newTab);
+    if (foldInspector ? newTab : inspectorFor !== undefined && inspectorFor !== before.inspectorFor) setOpen(true);
+  }, [inspectorFor, askedTab, foldInspector, setOpen]);
   const pane = useRef<HTMLElement>(null);
   const shownPick = useRef(picked);
   useEffect(() => {
@@ -239,6 +253,8 @@ export function Panes({
       )}
       <main
         ref={main}
+        id="cx-main"
+        tabIndex={-1} // where the shell's Skip to content goes
         className={inspector === undefined ? "cx-main cx-main-wide" : "cx-main"}
         aria-labelledby="cx-title"
       >
