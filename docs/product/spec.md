@@ -100,6 +100,7 @@ Requirements are grouped by feature area. Priority: **Must** = needed for 1.0, *
 | IDX-07 | Run precise indexers (Jedi, SCIP, clangd) as background jobs that upgrade existing edges in place. | Must |
 | IDX-08 | Detect sub-projects in a monorepo and let users include or exclude each one. | Must |
 | IDX-09 | Show index status per file: fresh, stale, failed or skipped, with the parser error. | Must |
+| IDX-10 | Link a web client's request to the server code that answers it: a JavaScript or TypeScript call with a path (`api.GET("/users/{id}")`, `fetch("/users")`) to the handler of the route it fits, and to nothing when two handlers fit. | Should |
 
 ### Graph and tree views (VIEW)
 

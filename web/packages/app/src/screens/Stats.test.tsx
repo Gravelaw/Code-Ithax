@@ -480,6 +480,9 @@ describe("project stats", () => {
     await user.click(within(block).getByRole("button", { name: "Add earlier commits" }));
     await waitFor(() => expect(requests.some((u) => u.pathname === "/api/v1/ws/w1/history/walk")).toBe(true));
     await waitFor(() => expect(asked()).toBeGreaterThan(before)); // drawn again once the read ends
+    // Still none: a clone without its history says so, instead of offering the same again.
+    expect(await within(block).findByText(/this clone holds no earlier commit that could be counted/)).toBeTruthy();
+    expect(within(block).queryByRole("button", { name: "Add earlier commits" })).toBeNull();
   });
 
   it("says when there are no snapshots yet, one only, or the trend fails to load", async () => {

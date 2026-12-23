@@ -8,6 +8,7 @@ too; the store takes them from the symbols it holds (``is_test``), so no adapter
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterator
 
 from tree_sitter import Node
@@ -17,6 +18,11 @@ from codeithax.lang.common import _text
 
 ROUTE_METHODS = frozenset({"get", "post", "put", "delete", "patch", "head", "options"})
 _PY_ROUTE = ROUTE_METHODS | {"route", "api_route", "websocket"}
+_JS_SERVERS = frozenset({"express", "fastify", "koa", "@koa", "@fastify", "hono", "koa-router", "msw", "nock"})
+_JS_FUNCTIONS = frozenset({"arrow_function", "function_expression", "generator_function"})
+_JS_NAMES = frozenset({"identifier", "member_expression"})
+_JS_SERVER_NAMES = frozenset({"app", "router", "server"})  # what a server is called where only its use is seen
+_HOLE = re.compile(r"\{[^{}/]*\}")  # openapi-fetch writes the parameter's name: `/users/{id}`
 _CALLABLE = (SymbolKind.FUNCTION, SymbolKind.METHOD)
 
 
@@ -75,7 +81,24 @@ def _py_methods(args: Node | None) -> str:
     return "|".join(names) or "GET"
 
 
-def _py_decorator(dec: Node, found: set[str]) -> tuple[str, str, str] | None:
+def _py_prefixes(root: Node) -> dict[str, str]:
+    """Router name -> the path before its routes: `users = APIRouter(prefix="/users")` (FastAPI) and
+    `users = Blueprint("users", __name__, url_prefix="/users")` (Flask), at the top of the file."""
+    out: dict[str, str] = {}
+    for node in root.named_children:
+        n = node.named_children[0] if node.type == "expression_statement" and node.named_children else node
+        call = n.child_by_field_name("right") if n.type == "assignment" else None
+        if call is None or call.type != "call":
+            continue
+        made = _text(call.child_by_field_name("function")).rsplit(".", 1)[-1]
+        name = {"APIRouter": "prefix", "Blueprint": "url_prefix"}.get(made)
+        prefix = _string(_keyword(call.child_by_field_name("arguments"), name)) if name else None
+        if prefix and prefix.startswith("/"):
+            out[_text(n.child_by_field_name("left"))] = prefix.rstrip("/")
+    return out
+
+
+def _py_decorator(dec: Node, found: set[str], prefixes: dict[str, str]) -> tuple[str, str, str] | None:
     """(kind, framework, detail) for a route or CLI decorator, else None."""
     expr = dec.named_children[0] if dec.named_children else None
     args = None
@@ -87,8 +110,10 @@ def _py_decorator(dec: Node, found: set[str]) -> tuple[str, str, str] | None:
     first = _positional(args)
     path = _string(first[0]) if first else None
     web = [f for f in ("fastapi", "flask") if f in found]
-    if attr in _PY_ROUTE and web and path is not None and path.startswith("/"):
+    prefix = prefixes.get(_text(expr.child_by_field_name("object")), "")
+    if attr in _PY_ROUTE and web and path is not None and (path.startswith("/") or (prefix and not path)):
         method = {"route": _py_methods(args), "api_route": _py_methods(args), "websocket": "WS"}.get(attr, attr.upper())
+        path = prefix + path
         return "route", web[0], f"{method} {path}"
     cli = [f for f in ("click", "typer") if f in found]
     if attr in {"command", "group"} and cli:
@@ -256,13 +281,14 @@ def python_entries(root: Node, facts: FileFacts) -> None:
     found = _frameworks(facts)
     if "argparse" in found:
         _argparse_entries(root, facts)
+    prefixes = _py_prefixes(root)
     at = {(d.start_line, d.start_col): d.key for d in facts.definitions if d.kind in _CALLABLE}
     for node in _walk(root, frozenset({"decorated_definition", "if_statement", "call"})):
         line = node.start_point[0] + 1
         if node.type == "decorated_definition":
             key = at.get((line, node.start_point[1]))
             for dec in (c for c in node.named_children if c.type == "decorator"):
-                hit = _py_decorator(dec, found) if key else None
+                hit = _py_decorator(dec, found, prefixes) if key else None
                 if hit:
                     facts.entries.append(EntryFact(*hit, line=line, target=key))
                     break
@@ -310,6 +336,78 @@ def js_entries(root: Node, facts: FileFacts) -> None:
             if handler.type in {"identifier", "member_expression"}:
                 row, col = handler.start_point
                 facts.entries.append(EntryFact("route", "express", f"{method.upper()} {path}", row + 1, ref_col=col))
+
+
+def js_serves(facts: FileFacts) -> bool:
+    """Whether a file uses a server framework of Node, or a mock of a server: its `app.get("/x", list)` declares
+    a route rather than asks for one."""
+    return bool(_frameworks(facts) & _JS_SERVERS)
+
+
+def js_request(call: Node) -> tuple[str, str] | None:
+    """The request a call makes, as (method, path): `api.GET("/users/{id}")` (openapi-fetch), `axios.post("/users")`
+    and `fetch(`${base}/users/${id}`, { method: "DELETE" })`. None unless the path is written there and starts at
+    the root of a server that the code does not name: another host's paths are not the project's."""
+    fn, args = call.child_by_field_name("function"), _positional(call.child_by_field_name("arguments"))
+    if fn is None or not args:
+        return None
+    if fn.type == "member_expression":
+        method = _text(fn.child_by_field_name("property"))
+        if method not in ROUTE_METHODS and not (method.isupper() and method.lower() in ROUTE_METHODS):
+            return None
+        method = method.upper()
+        # A handler makes it a route or a mock's answer: `mock.get("/x", () => list)`, `app.get("/x", users.list)`.
+        on = _text(fn.child_by_field_name("object")).rpartition(".")[2]
+        handlers = _JS_FUNCTIONS | _JS_NAMES if on in _JS_SERVER_NAMES else _JS_FUNCTIONS
+        if any(a.type in handlers for a in args[1:]):
+            return None
+    elif fn.type == "identifier" and _text(fn) == "fetch":
+        method = _js_method(args[1:])
+    else:
+        return None
+    path = _js_path(args[0])
+    return None if path is None else (method, path)
+
+
+def _js_path(node: Node) -> str | None:
+    """The path a call asks for, without its query, ``{}`` for what the code fills in. A server's address filled in
+    before it (`${base}/users`, `base + "/users"`) is left out."""
+    text = re.split(r"[?#]", _HOLE.sub("{}", _js_text(node)).removeprefix("{}"))[0]
+    return text if text.startswith("/") and not text.startswith("//") else None
+
+
+def _js_text(node: Node) -> str:
+    """A string, a template or a sum of them as written, ``{}`` for each part that is worked out."""
+    parts: list[str] = []  # last first; a loop, as a generated sum nests deeper than Python's stack allows
+    while node.type == "binary_expression" and _text(node.child_by_field_name("operator")) == "+":
+        left, right = node.child_by_field_name("left"), node.child_by_field_name("right")
+        if left is None or right is None:
+            break
+        parts.append(_js_part(right))
+        node = left
+    return "".join([_js_part(node), *reversed(parts)])
+
+
+def _js_part(node: Node) -> str:
+    if node.type not in {"string", "template_string"}:
+        return "{}"
+    return "".join(
+        "{}" if c.type == "template_substitution" else _text(c) for c in node.named_children if c.type != "comment"
+    )
+
+
+def _js_method(rest: list[Node]) -> str:
+    """The method in `fetch`'s options: GET without any, "" when the code does not say it there."""
+    if not rest:
+        return "GET"
+    if rest[0].type != "object":
+        return ""
+    for c in rest[0].named_children:
+        if c.type == "pair" and _text(c.child_by_field_name("key")).strip("\"'") == "method":
+            return (_string(c.child_by_field_name("value")) or "").upper()
+        if c.type == "spread_element" or _text(c) == "method":
+            return ""
+    return "GET"
 
 
 # -- C++ -------------------------------------------------------------------------------------------------

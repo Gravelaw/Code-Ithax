@@ -74,6 +74,13 @@ function Earlier({ ws }: { ws: string }) {
   );
   const live = useLiveJob(ws, "history.walk");
   const walking = walk.running || Boolean(live);
+  // A clone without its history (`--depth 1`), or without the files of its older commits, has none to count.
+  if (walk.job?.state === "done" && !walk.job.result?.trend)
+    return (
+      <p className="cx-faint" role="status">
+        The git history was read, and this clone holds no earlier commit that could be counted.
+      </p>
+    );
   return (
     <>
       <p className="cx-faint">

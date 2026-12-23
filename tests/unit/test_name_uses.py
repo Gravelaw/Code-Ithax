@@ -355,6 +355,33 @@ def test_what_a_method_is_called_on_is_read_only_when_it_is_a_variable(tmp_path:
         services.close()
 
 
+def test_a_nested_import_takes_no_receiver_of_another_function() -> None:
+    src = (
+        "logger = object()\ndef cached(): ...\n"
+        "def g():\n    from log import logger, cached\n    logger.info(1); cached.clear()\n"
+        "    def inner():\n        logger.info(1)\n"
+        "def f():\n    logger.info(2); cached.clear()\n"
+    )
+    assert uses(src) == {("f", "reads", "logger", None, "logger")}
+    references = PythonAdapter().extract("m.py", src.encode()).references
+    assert {(r.src_qualname, r.name) for r in references if r.receiver} == {
+        ("g", "logger"),
+        ("g", "cached"),
+        ("g.inner", "logger"),
+    }
+
+
+def test_a_receiver_imported_with_a_fallback_is_the_imports() -> None:
+    src = (
+        "try:\n    from fast import js\n    import orjson\n    import a.b as ab\n"
+        "except ImportError:\n    js = orjson = ab = None\n"
+        "def f():\n    js.loads(1); orjson.loads(1); ab.loads(1)\n"
+    )
+    assert uses(src) == set()
+    references = PythonAdapter().extract("m.py", src.encode()).references
+    assert {(r.src_qualname, r.name) for r in references if r.receiver} == {("f", "js")}
+
+
 def test_a_read_of_a_nested_import_resolves_to_the_imported_name(tmp_path: Path) -> None:
     root = tmp_path / "p"
     files = {

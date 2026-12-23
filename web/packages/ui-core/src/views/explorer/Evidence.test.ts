@@ -22,6 +22,11 @@ describe("what an edge's confidence means", () => {
     expect(FOUND_BY.static).toBe("following the calls and uses the test makes");
   });
 
+  it("says a request was matched by its web address, not by a name", () => {
+    expect(means("medium", "route")).toMatch(/web address this call asks for fits this route/);
+    expect(FOUND_BY.route).toMatch(/a route of the server/);
+  });
+
   it("says medium follows the name but confirms nothing", () => {
     expect(means("medium", "treesitter")).toMatch(
       /through this file and its imports leads here, but nothing confirmed it/,
