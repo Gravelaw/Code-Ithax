@@ -6,7 +6,7 @@ content running code the user did not expect.
 
 ## Assets
 
-- Source code and notes (`state.db`), the session token, LLM API keys (keychain, Phase 5).
+- Source code and notes (`state.db`), the session token, LLM API keys (keychain, Phase 5), the ChatGPT sign-in (`chatgpt.json`).
 - The ability to run project code (tests, builds, block runs).
 
 ## Trust boundaries and controls
@@ -19,6 +19,7 @@ content running code the user did not expect.
 | A program that took a dead server's port receives the token | Clients ask `/api/v1/prove?challenge=` first (an HMAC of the challenge under the token, open without a token) and send the token only when the proof matches (CLI, Jupyter extension, VS Code extension) | `api/app.py`, `cli.py`, `jupyter/src/codeithax_jupyter/discovery.py`, `web/packages/vscode/src/connection.ts` | `tests/unit/test_core.py::test_a_stale_port_never_receives_the_token`, `tests/integration/test_api.py::test_the_server_proves_its_token_without_one`, `tests/integration/test_jupyter_extension.py::test_a_program_on_a_stale_port_never_receives_the_token`, `web/packages/vscode/src/connection.test.ts` (Vitest) |
 | Token leaks from the URL (history, referrer) | `/launch?token=` moves it into an HttpOnly SameSite=Strict cookie and redirects | `api/app.py` | `test_launch_moves_token_into_cookie` |
 | Opening a folder runs its code (conftest.py, vitest config, .pth files, build scripts) | Workspace trust: untrusted means structural indexing only; trust settings are read nearest first, so a folder marked untrusted inside a trusted one stays untrusted | `core/trust.py`, `Workspace.require_trust` | `test_untrusted_workspace_blocks_code_runs`, `test_a_folder_revoked_inside_a_trusted_one_stays_untrusted` |
+| Another page or program answers the ChatGPT sign-in, or its tokens leak | PKCE, a random `state` and `nonce`, a listener on 127.0.0.1 that takes only this attempt's `state`, ID token checked (signature, issuer, audience, expiry, nonce); tokens in an owner-only file, never logged, shown or served; only the CLI signs in (ADR-95) | `llm/chatgpt.py`, `core/chatgpt_account.py` | `tests/unit/test_chatgpt.py::test_a_forged_or_wrong_answer_saves_nothing` |
 | Code of an untrusted folder goes to a model (summaries, error explanations, call suggestions) | LLM requests need a trusted workspace, checked again when the job starts (ADR-18 addendum) | `services/core.py` | `tests/unit/test_llm.py::test_llm_requests_need_a_trusted_workspace` |
 | Project code reads secrets from our environment | Child processes get an environment allowlist | `runner/limits.py` | `test_limits_env_allowlist` |
 | The server starts a program chosen by a repository, a page or an agent (open in editor) | Only the CLI sets the command (`~/.codeithax/editor.json`); no shell; absolute `PATH` entries only; batch programs refuse cmd metacharacters; environment allow-list; home folder as working folder; only indexed files under the root (ADR-30) | `runner/editor.py`, `services/editor.py`, `core/editor_config.py` | `tests/unit/test_editor.py` |

@@ -41,6 +41,7 @@ type Seen = { method: string; url: URL; body: unknown };
 /** A server holding summaries in memory; `conflict` makes accepts without force answer 409. */
 /** `decided` makes the first accept find the summary discarded meanwhile (409, no longer a draft). */
 const LLM = { route: "api_key", model: "claude-x", provider: "anthropic", key_stored: true, cli: "codeithax llm set" };
+const PLAN = { route: "subscription", model: "gpt-x", provider: "chatgpt", signed_in: true, cli: "codeithax llm set" };
 
 /** `llm` is the model setting (none by default); `write` answers a summary start: a job that saves a draft
  * of the folder, one that is stopped first, or the server's refusal. */
@@ -276,7 +277,10 @@ describe("Summaries screen (DOC-03, DOC-05)", () => {
   it("says how to set up a model when none writes summaries, or its key is missing (DOC-01)", async () => {
     setup([]);
     const write = await screen.findByRole("region", { name: "Write a summary" });
-    expect(write.textContent).toContain("No model is set up to write summaries. Run codeithax llm set in a terminal");
+    expect(write.textContent).toContain(
+      "No model is set up to write summaries. To use your ChatGPT plan, run codeithax llm login. " +
+        "For an API key or a local model, run codeithax llm set in a terminal",
+    );
     expect(within(write).queryByRole("button", { name: /^Write with/ })).toBeNull();
     // With no form above, the empty list does not say to write one there.
     expect((await screen.findByText(/^No drafts to review/)).textContent).not.toContain("above");
@@ -286,8 +290,27 @@ describe("Summaries screen (DOC-03, DOC-05)", () => {
     cleanup();
     setup([], "/summaries", { llm: { ...LLM, key_stored: false } });
     const again = await screen.findByRole("region", { name: "Write a summary" });
-    expect(again.textContent).toContain("No API key is stored for the model that writes summaries.");
-    expect(again.textContent).toContain("codeithax llm key --provider anthropic");
+    expect(again.textContent).toContain(
+      "No API key is stored for the model. Run codeithax llm key --provider anthropic",
+    );
+    cleanup();
+    setup([], "/summaries", { llm: { ...PLAN, signed_in: false } });
+    const out = await screen.findByRole("region", { name: "Write a summary" });
+    expect(out.textContent).toContain("You are signed out of ChatGPT. Run codeithax llm login in a terminal");
+    expect(within(out).queryByRole("button", { name: /^Write with/ })).toBeNull();
+  });
+
+  it("says when a summary uses the ChatGPT plan, and where to manage it (DOC-07, ADR-95)", async () => {
+    setup([], "/summaries", { llm: PLAN });
+    const write = await screen.findByRole("region", { name: "Write a summary" });
+    expect(within(write).getByRole("button", { name: "Write with gpt-x" })).toBeTruthy();
+    expect(write.textContent).toContain("and its current README to OpenAI, on your ChatGPT plan.");
+    expect(write.textContent).toContain("Using ChatGPT plan.");
+    const link = within(write).getByRole("link", { name: "Manage usage" });
+    expect(link.getAttribute("href")).toBe("https://chatgpt.com/settings/usage");
+    cleanup();
+    setup([], "/summaries", { llm: LLM });
+    expect((await screen.findByRole("region", { name: "Write a summary" })).textContent).not.toContain("ChatGPT");
   });
 
   it("writes a folder's summary with the model, says where it goes, and opens the draft (DOC-01, DOC-04)", async () => {

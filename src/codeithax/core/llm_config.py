@@ -1,5 +1,6 @@
-"""Which LLM writes summaries (DOC-07, ADR-75): the route, kept in ``~/.codeithax/llm.json``, and a
-provider's API key, kept in the operating system's keychain.
+"""Which LLM writes summaries (DOC-07, ADR-75, ADR-95): the route, kept in ``~/.codeithax/llm.json``, and a
+provider's API key, kept in the operating system's keychain. A subscription's sign-in is kept by
+``core.chatgpt_account``.
 
 Only the CLI writes either (``codeithax llm``): no HTTP route and no MCP tool can, so holding the server's
 session token is not enough to choose where code is sent (DOC-04, NFR-09). A local server must be on this
@@ -16,15 +17,18 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
+from codeithax.core import chatgpt_account
 from codeithax.core.errors import CodeIthaxError
 from codeithax.core.paths import home
 
-ROUTES = ("api_key", "local")
+ROUTES = ("subscription", "api_key", "local")
 #: Hosted providers and the endpoint each one is called at; the user picks one, never a URL.
 PROVIDERS = {
     "anthropic": "https://api.anthropic.com/v1/messages",
     "openai": "https://api.openai.com/v1/chat/completions",
 }
+#: Subscriptions whose provider lets another app use them, and the endpoint each one is called at (ADR-95).
+SUBSCRIPTIONS = {"chatgpt": "https://api.openai.com/v1/responses"}
 KEYRING_SERVICE = "codeithax"
 MAX_TOKENS = (256, 32_000)
 _lock = threading.Lock()
@@ -32,13 +36,15 @@ _lock = threading.Lock()
 
 @dataclass(frozen=True)
 class LlmConfig:
-    route: str  # api_key | local
+    route: str  # subscription | api_key | local
     model: str
-    provider: str | None = None  # api_key: a key of PROVIDERS
+    provider: str | None = None  # api_key: a key of PROVIDERS; subscription: a key of SUBSCRIPTIONS
     base_url: str | None = None  # local: an OpenAI-compatible server on this machine, e.g. http://127.0.0.1:11434/v1
-    max_tokens: int = 4096
+    max_tokens: int = 4096  # a subscription sets its own limit and is sent none
 
     def endpoint(self) -> str:
+        if self.route == "subscription":
+            return SUBSCRIPTIONS[str(self.provider)]
         if self.route == "api_key":
             return PROVIDERS[str(self.provider)]
         return str(self.base_url).rstrip("/") + "/chat/completions"
@@ -73,6 +79,11 @@ def check(data: Any) -> LlmConfig:
     tokens = data.get("max_tokens", 4096)
     if not isinstance(tokens, int) or isinstance(tokens, bool) or not MAX_TOKENS[0] <= tokens <= MAX_TOKENS[1]:
         raise CodeIthaxError("bad_request", f"max_tokens must be between {MAX_TOKENS[0]} and {MAX_TOKENS[1]}")
+    if route == "subscription":
+        plan = data.get("provider", "chatgpt")
+        if plan not in SUBSCRIPTIONS:
+            raise CodeIthaxError("bad_request", f"a subscription's provider must be {', '.join(SUBSCRIPTIONS)}")
+        return LlmConfig("subscription", model.strip(), provider=plan, max_tokens=tokens)
     if route == "api_key":
         provider = data.get("provider")
         if provider not in PROVIDERS:
@@ -152,4 +163,6 @@ def describe() -> dict[str, Any]:
             out["key_stored"] = get_key(str(cfg.provider)) is not None
         except CodeIthaxError:
             out["key_stored"] = False
+    if cfg.route == "subscription":
+        out["signed_in"] = chatgpt_account.usable(chatgpt_account.load())
     return out

@@ -3654,3 +3654,45 @@ helper in `benchmarks/` with any other name. Ruled out: reading `asv.conf.json` 
   handler still have no symbol to lead to.
 - Rules out: running the application to ask for its routes, which needs its environment and a trusted workspace;
   and reading settings, whose value depends on where the program runs.
+
+## ADR-95 A subscription is used only in the way its provider offers: ChatGPT by sign-in, others through the user's agent
+
+- Status: accepted (2026-12-23). The owner asked for AI features on a subscription and on an API key. Completes
+  the subscription route that ADR-75 left out; amends DOC-07, which named MCP sampling (deprecated in MCP's
+  2026-07-28 specification, SEP-2577).
+- Problem: most people who want a summary pay for a plan, not for an API. Whether another app may use that plan
+  is the provider's decision, the answers differ, and a user whose plan is used against the terms can lose the
+  account. Checked on 2026-12-23 in each provider's own documentation:
+  - OpenAI offers "Sign in with ChatGPT" with plan usage to open-source apps on the user's machine, and
+    documents the protocol (`developers.openai.com/siwc/token-sharing-open-source`). It is a preview.
+  - Anthropic does not let another developer's app offer Claude.ai login or send requests on a Claude plan for
+    its users (`code.claude.com/docs/en/legal-and-compliance`); such an app uses an API key. A user's own Claude
+    Code, on their plan, may use Code-Ithax's MCP tools: that is Claude Code's ordinary use.
+  - Google says that another program using Gemini CLI's sign-in breaks its terms.
+  - GitHub Copilot's models are open to VS Code extensions through the Language Model API, with the user's consent.
+- Decision:
+  1. A third route, `subscription`, with the provider `chatgpt`. `codeithax llm login` opens OpenAI's page in
+     the browser (authorization code with PKCE, `state` and `nonce`), takes the answer on a listener on
+     127.0.0.1 that accepts only this attempt's `state`, checks the ID token's signature, issuer, audience,
+     expiry and nonce, and sets the route with the account's first model, or `--model`. Like the other routes
+     it is set only from the CLI (ADR-75).
+  2. The sign-in is kept in `~/.codeithax/chatgpt.json`, made with owner-only permissions, as OpenAI's guide says.
+     Not in the keychain: Windows' holds too little for these tokens, and WSL and headless Linux have none.
+     The ID token is not kept. No token, code or authorization URL is logged, and `GET /llm` says only `signed_in`.
+     The registration (`client_id`) and this machine's random ID outlive a sign-out, so an account registers once.
+  3. An access token lasts an hour and is renewed just before use, under a lock file, because each refresh token
+     works once. A refusal that is final clears the tokens and asks for a new sign-in; one that may pass keeps them.
+  4. Requests go to `POST https://api.openai.com/v1/responses`, streamed and not stored. Only `response.completed`
+     makes an answer: half an answer is an error. The plan takes no length limit, so `max_tokens` is not sent.
+     Everything else about a request is as before: only on the user's click, in a trusted workspace, redacted,
+     one at a time.
+  5. The screens say "Using ChatGPT plan" with a link to its usage page. A plan's limit is an error that says so;
+     Code-Ithax never moves a request to another route by itself.
+  6. A Claude plan is used through the user's own Claude Code and Code-Ithax's MCP tools. Code-Ithax does not
+     start `claude` or read its credentials.
+- Consequences: `pyjwt[crypto]`, already installed by `mcp`, becomes a direct dependency. OpenAI may change or end
+  the preview; the route then fails with OpenAI's reason and the other routes still work. The app is bound by
+  OpenAI's Sign in with ChatGPT terms: its own name, no resale, local tokens, and a privacy notice
+  (`docs/guides/ai-setup.md`).
+- Rules out: running `claude -p`, `codex exec` or `gemini` to spend a plan; reading another program's saved
+  sign-in; an account picker (one account at a time, `--new-account` changes it); and signing in from the browser UI.

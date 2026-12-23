@@ -4276,7 +4276,8 @@
               {
                 "enum": [
                   "anthropic",
-                  "openai"
+                  "openai",
+                  "chatgpt"
                 ],
                 "type": "string"
               },
@@ -4289,10 +4290,21 @@
             "anyOf": [
               {
                 "enum": [
+                  "subscription",
                   "api_key",
                   "local"
                 ],
                 "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "signed_in": {
+            "anyOf": [
+              {
+                "type": "boolean"
               },
               {
                 "type": "null"

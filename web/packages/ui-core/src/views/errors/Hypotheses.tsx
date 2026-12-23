@@ -4,7 +4,7 @@ import { Button } from "react-aria-components";
 import { must, useApi } from "../../api.tsx";
 import { JobProblem } from "../JobRetry.tsx";
 import { useJobRun } from "../jobs.ts";
-import { setupCommand, useLlm, whereTo } from "../summaries/WriteSummary.tsx";
+import { LlmSetup, PlanInUse, setupCommand, useLlm, whereTo } from "../summaries/WriteSummary.tsx";
 import { When } from "../time.tsx";
 import { HypothesisCheck } from "./HypothesisCheck.tsx";
 
@@ -54,12 +54,7 @@ export function Hypotheses(props: {
   return (
     <section aria-label="Possible causes" className="cx-hypotheses">
       <h3>Possible causes</h3>
-      {llm.data && setup && (
-        <p className="cx-faint">
-          {llm.data.route ? "No API key is stored for the model." : "No model is set up to explain errors."} Run{" "}
-          <code className="cx-mono">{setup}</code> in a terminal on this computer, then reload.
-        </p>
-      )}
+      {llm.data && <LlmSetup llm={llm.data} task="explain errors" />}
       {llm.data && !setup && (
         <>
           <Button className="cx-button" isDisabled={explain.running} onPress={explain.run}>
@@ -71,6 +66,7 @@ export function Hypotheses(props: {
             Sends the error with secrets removed, its path and the top five suspects with their code and latest change
             to {whereTo(llm.data)}. What comes back are guesses to check, not findings.
           </p>
+          <PlanInUse llm={llm.data} />
         </>
       )}
       {llm.isError && (

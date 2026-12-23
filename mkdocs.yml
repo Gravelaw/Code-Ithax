@@ -42,6 +42,7 @@ nav:
   - Guides:
       - First run: guides/first-run.md
       - Tutorial: guides/tutorial.md
+      - AI features: guides/ai-setup.md
       - Agents (MCP setup): guides/mcp-setup.md
       - Remote setups: guides/remote.md
       - Releasing to PyPI: guides/release.md

@@ -86,3 +86,4 @@ checks in AGENTS.md "Code Review Rules" (ADR-26).
 | 89 | Start here falls back to the places the code gives | [0013](0013-phase-0-foundation-decisions.md#adr-89-start-here-falls-back-to-the-places-the-code-gives) |
 | 90 | A web client's request is a call to the handler of its route | [0013](0013-phase-0-foundation-decisions.md#adr-90-a-web-clients-request-is-a-call-to-the-handler-of-its-route) |
 | 91 | Documents that name a symbol are listed with it | [0013](0013-phase-0-foundation-decisions.md#adr-91-documents-that-name-a-symbol-are-listed-with-it) |
+| 95 | A subscription is used only in the way its provider offers: ChatGPT by sign-in, others through the user's agent | [0013](0013-phase-0-foundation-decisions.md#adr-95-a-subscription-is-used-only-in-the-way-its-provider-offers-chatgpt-by-sign-in-others-through-the-users-agent) |

@@ -300,13 +300,17 @@ def cmd_editor(args: argparse.Namespace) -> int:
 
 def cmd_llm(args: argparse.Namespace) -> int:
     """Set, clear or show the LLM that writes summaries, and store a provider's API key in the OS
-    keychain (DOC-07, ADR-75). The key is read from standard input, never from an argument."""
+    keychain (DOC-07, ADR-75). The key is read from standard input, never from an argument. ``login`` signs
+    in with ChatGPT and makes the user's plan the route (ADR-95)."""
     import getpass
 
     from codeithax.core import llm_config
     from codeithax.core.errors import CodeIthaxError
+    from codeithax.llm.client import LlmError
 
     try:
+        if args.action in ("login", "logout", "models"):
+            return _llm_account(args)
         if args.action == "set":
             given = {"route": args.route, "model": args.model, "provider": args.provider, "base_url": args.base_url}
             given = {k: v for k, v in given.items() if v is not None} | {"max_tokens": args.max_tokens}
@@ -328,7 +332,52 @@ def cmd_llm(args: argparse.Namespace) -> int:
     except CodeIthaxError as e:
         print(e.detail)
         return 2
+    except LlmError as e:
+        print(e)
+        return 1
     print(json.dumps(llm_config.describe()))
+    return 0
+
+
+def _llm_account(args: argparse.Namespace) -> int:
+    """The ChatGPT account of the subscription route: sign in, sign out, list its models (ADR-95)."""
+    from codeithax.core import chatgpt_account, llm_config
+    from codeithax.llm import chatgpt
+    from codeithax.llm.client import USAGE_URL, LlmError
+
+    if args.action == "logout":
+        if chatgpt.logout():
+            print("Signed out of ChatGPT.")
+        else:
+            print("Signed out here, but OpenAI did not confirm it: disconnect Code-Ithax in ChatGPT's settings.")
+        return 0
+    if args.action == "login":
+        record = chatgpt.login(print, new_account=args.new_account)
+        who = record.get("email") or "ChatGPT"
+        if not chatgpt_account.usable(record):
+            print(f"Signed in as {who}, but without permission to use your ChatGPT plan.")
+            print("Run `codeithax llm login` again to allow it, or set an API key with `codeithax llm set`.")
+            return 1
+        model = args.model
+        if model is None:
+            try:
+                models = chatgpt.models()
+            except LlmError as e:
+                print(f"Signed in as {who}, but the list of models could not be read: {e}")
+                print("Name one yourself: `codeithax llm set --route subscription --provider chatgpt --model NAME`.")
+                return 1
+            model = models[0]["slug"] if models else None
+        if model is None:
+            print(f"Signed in as {who}, but the account lists no model; name one with --model.")
+            return 1
+        llm_config.save(llm_config.check({"route": "subscription", "provider": "chatgpt", "model": model}))
+        print(f"You're using your ChatGPT plan, as {who}, with the model {model}.")
+        print("Code-Ithax sends code only when you ask for a summary, an explanation or call suggestions.")
+        print(f"Those requests count toward your plan's limits. Manage usage: {USAGE_URL}")
+        print("Other models: `codeithax llm models`, then `codeithax llm set --route subscription --model NAME`.")
+        return 0
+    for m in chatgpt.models():
+        print(f"{m['slug']}  {m['name']}")
     return 0
 
 
@@ -436,14 +485,23 @@ def build_parser() -> argparse.ArgumentParser:
     b.add_argument("command", nargs=argparse.REMAINDER, help="after set: -- PROGRAM ARGS")
     b.set_defaults(fn=cmd_build)
 
-    lm = sub.add_parser("llm", help="set the LLM that writes summaries, or store an API key in the OS keychain")
-    lm.add_argument("action", choices=["set", "clear", "show", "key"], help="key: read a key from standard input")
-    lm.add_argument("--route", choices=["api_key", "local"], help="a provider with an API key, or a local server")
+    lm = sub.add_parser("llm", help="use your ChatGPT plan, an API key or a local model for summaries and explanations")
+    lm.add_argument(
+        "action",
+        choices=["login", "logout", "models", "set", "clear", "show", "key"],
+        help="login: use your ChatGPT plan; models: what it offers; key: read an API key from standard input",
+    )
+    lm.add_argument(
+        "--route",
+        choices=["subscription", "api_key", "local"],
+        help="your ChatGPT plan, a provider's API key, or a local server",
+    )
     lm.add_argument("--provider", choices=["anthropic", "openai"], help="api_key: whose API")
     lm.add_argument("--model", help="the model name the provider or server knows")
     lm.add_argument("--base-url", dest="base_url", help="local: an OpenAI-compatible server on this machine")
     lm.add_argument("--max-tokens", dest="max_tokens", type=int, default=4096, help="longest answer, in tokens")
     lm.add_argument("--delete", action="store_true", help="with key: remove the stored key")
+    lm.add_argument("--new-account", action="store_true", help="with login: sign in to another ChatGPT account")
     lm.set_defaults(fn=cmd_llm)
 
     po = sub.add_parser(

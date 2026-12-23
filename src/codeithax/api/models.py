@@ -1046,12 +1046,13 @@ class CallSuggestionsOut(BaseModel):
 
 
 class LlmOut(BaseModel):
-    route: Literal["api_key", "local"] | None  # None: no LLM set up
+    route: Literal["subscription", "api_key", "local"] | None  # None: no LLM set up
     model: str | None = None
-    provider: Literal["anthropic", "openai"] | None = None
+    provider: Literal["anthropic", "openai", "chatgpt"] | None = None
     base_url: str | None = None
     max_tokens: int | None = None
     key_stored: bool | None = None  # api_key: whether the keychain holds the provider's key
+    signed_in: bool | None = None  # subscription: whether the plan may be used now
     cli: str  # the command that sets it
 
 
