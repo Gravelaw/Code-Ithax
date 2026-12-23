@@ -4,11 +4,19 @@ const en = new Intl.NumberFormat("en");
 /** A count as it is read: 1,420, never 1420. */
 export const num = (n: number): string => en.format(n);
 
-/** A share as a whole percentage. */
-export const pct = (share: number): string => `${Math.round(share * 100)}%`;
+/** A share as a whole percentage; "<1%" for a little, which 0% would call none. */
+export const pct = (share: number): string => (share > 0 && share < 0.005 ? "<1%" : `${Math.round(share * 100)}%`);
+
+/** How long something took, from whole milliseconds: 0 is "less than one", never no time. */
+export const msText = (ms: number): string =>
+  ms < 1 ? "<1 ms" : ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(1)} s`;
 
 /** A count with its noun: "1 file", "1,420 files"; `many` when the plural is not the noun with an s. */
 export const plural = (n: number, one: string, many = `${one}s`): string => `${num(n)} ${n === 1 ? one : many}`;
+
+/** The question the app offers about one of the project's words. The words are nouns and verbs, one or many
+ * (`view`, `views`, `load`), so it reads right with each. */
+export const askAbout = (word: string): string => `How does this code use ${word}?`;
 
 /** The codes of the index (`py`, `ts`) and the longer ones of tests and errors (`python`). */
 const LANG: Record<string, string> = {

@@ -463,9 +463,7 @@ describe("Explorer zoom levels", () => {
     const legend = screen.getByRole("complementary", { name: "Legend" });
     expect(within(legend).getByText("calls · arrow points to the function being called")).toBeTruthy();
     expect(within(legend).getByText(/~ medium, the name leads here .* \? low, only the name matches/)).toBeTruthy();
-    expect(
-      within(legend).getByText(/fn function or method, .* iface interface, .* ns namespace, mod a whole file/),
-    ).toBeTruthy();
+    expect(within(legend).getByText(/fn function, .* iface interface, .* ns namespace, mod a whole file/)).toBeTruthy();
     expect(within(legend).getByText(/Jedi works out what each Python name refers to/)).toBeTruthy();
   });
 });
@@ -666,7 +664,9 @@ describe("call cards", () => {
   it("words the note on calls not followed, and has none when every call was followed", () => {
     expect(unfollowedNote(0, "in", "mean")).toBeUndefined();
     expect(unfollowedNote(1, "in", "mean")).toBe("1 call named mean could not be followed; some may call it.");
-    expect(unfollowedNote(1200, "out", "mean")).toBe("1,200 calls it makes could not be followed to their target.");
+    expect(unfollowedNote(1200, "out", "mean")).toBe(
+      "1,200 calls it makes are not listed: the code alone does not say what they reach. Often these are methods of lists, strings and other values.",
+    );
   });
 
   it("says a caller is hidden as disputed, never that nothing calls it, and shows it when asked", async () => {

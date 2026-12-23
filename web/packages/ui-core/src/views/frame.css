@@ -155,6 +155,7 @@ abbr.cx-kind-tag {
   font-variant-ligatures: none;
   font-size: var(--type-code-sm-size);
   white-space: pre-wrap;
+  overflow-wrap: anywhere; /* an unbroken path would be cut off, not wrapped */
 }
 .cx-reading {
   font-size: var(--type-reading-sm-size);

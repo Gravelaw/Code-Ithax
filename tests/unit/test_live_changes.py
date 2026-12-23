@@ -128,8 +128,11 @@ def test_impact_of_an_uncommitted_notebook_reads_its_cells(tmp_path: Path, servi
 
 def test_impact_of_uncommitted_changes_without_git_says_so(tmp_path: Path, services: Services) -> None:
     (tmp_path / "calc.py").write_text(ADD)
-    with pytest.raises(CodeIthaxError, match="git"):
-        services.impact(_index(services, tmp_path), uncommitted=True)
+    wid = _index(services, tmp_path)
+    for ask in (services.uncommitted_changes, lambda w: services.impact(w, uncommitted=True)):
+        with pytest.raises(CodeIthaxError, match="not inside a git repository") as e:
+            ask(wid)
+        assert (e.value.code, e.value.status) == ("not_git", 400)  # told apart from a request that is wrong
 
 
 def test_a_change_outside_every_function_names_its_file(

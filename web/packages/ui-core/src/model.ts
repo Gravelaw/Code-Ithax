@@ -18,7 +18,7 @@ export const SEARCH_KINDS = ["function", "method", "class", "constant", "variabl
 /** Kind tags shown before a name (design/system/README.md, "The code graph"). */
 export const KIND_TAG: Record<string, string> = {
   function: "fn",
-  method: "fn",
+  method: "method",
   class: "class",
   struct: "class",
   constant: "const",

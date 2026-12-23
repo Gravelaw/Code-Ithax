@@ -22,7 +22,7 @@ from codeithax.core.errors import CodeIthaxError
 from codeithax.core.ids import SymbolId, SymbolIdError
 from codeithax.core.models import SymbolKind
 from codeithax.history.graph import FileEdge, edges_from, extract
-from codeithax.history.source import GitSource, HistoryError, blob_id, blob_limit, open_source
+from codeithax.history.source import GitSource, HistoryError, NoRepositoryError, blob_id, blob_limit, open_source
 from codeithax.history.walker import Commit, compare, first_parents, folder_prefix, symbols_from, symbols_of, walk
 from codeithax.index.ignore import IgnoreRules
 from codeithax.index.indexer import adapter_for, default_adapters
@@ -36,6 +36,11 @@ from codeithax.store.repo import now
 WALK_LIMIT = 1000  # commits one walk reads when no limit is given
 MAX_WALK_LIMIT = 100_000
 BATCH = 50  # commits stored per transaction, so a cancelled walk keeps what it read
+
+
+def _refused(e: HistoryError) -> CodeIthaxError:
+    """What a request that needs history answers: ``not_git`` where there is no repository to read."""
+    return CodeIthaxError("not_git" if isinstance(e, NoRepositoryError) else "bad_request", str(e))
 
 
 def check_limit(limit: int | None) -> int:
@@ -236,7 +241,7 @@ def uncommitted_lines(ws: Workspace) -> tuple[dict[str, set[int]], list[str]]:
     try:
         source = open_source(ws.root)
     except HistoryError as e:
-        raise CodeIthaxError("bad_request", str(e)) from e
+        raise _refused(e) from e
     try:
         for f in _edited(ws, source, "", None):
             if f.then is None and f.now is None:
@@ -247,7 +252,7 @@ def uncommitted_lines(ws: Workspace) -> tuple[dict[str, set[int]], list[str]]:
             if then != now_:  # the same: only a notebook's outputs or prose changed
                 lines[f.rel] = _new_side(then, now_) if then and now_ else {0}
     except HistoryError as e:
-        raise CodeIthaxError("bad_request", str(e)) from e
+        raise _refused(e) from e
     finally:
         source.close()
     return lines, unread
@@ -268,7 +273,7 @@ def uncommitted(
     try:
         source = open_source(ws.root)
     except HistoryError as e:
-        raise CodeIthaxError("bad_request", str(e)) from e
+        raise _refused(e) from e
     try:
         head = source.head()
         before: dict[str, Any] = {}
@@ -303,7 +308,7 @@ def uncommitted(
         items.sort(key=lambda i: (i["path"], i["symbol_id"]))
         with_symbols = {i["path"] for i in items} | {where[i["old_symbol_id"]] for i in items if i["old_symbol_id"]}
     except HistoryError as e:
-        raise CodeIthaxError("bad_request", str(e)) from e
+        raise _refused(e) from e
     finally:
         source.close()
     elsewhere = sorted(changed_files - with_symbols)
@@ -381,13 +386,13 @@ def diff(
     try:
         source = open_source(ws.root)
     except HistoryError as e:
-        raise CodeIthaxError("bad_request", str(e)) from e
+        raise _refused(e) from e
     try:
         prefix = folder_prefix(ws.root, source)
         old = _version(ws, source, prefix, from_rev, ids)
         new = _version(ws, source, prefix, to_rev, ids)
     except HistoryError as e:
-        raise CodeIthaxError("bad_request", str(e)) from e
+        raise _refused(e) from e
     finally:
         source.close()
     a, b = (old or {}).get("lines", []), (new or {}).get("lines", [])
@@ -487,7 +492,7 @@ def graph_changes(
     try:
         source = open_source(ws.root)
     except HistoryError as e:
-        raise CodeIthaxError("bad_request", str(e)) from e
+        raise _refused(e) from e
     try:
         prefix = folder_prefix(ws.root, source)
 
@@ -569,7 +574,7 @@ def graph_changes(
             before_syms.update(sa)
             after_syms.update(sb)
     except HistoryError as e:
-        raise CodeIthaxError("bad_request", str(e)) from e
+        raise _refused(e) from e
     finally:
         source.close()
     renamed = {c.old_symbol_id: c.symbol_id for c in compare(before_syms, after_syms) if c.old_symbol_id}

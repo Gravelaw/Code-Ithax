@@ -9,6 +9,7 @@ import { type BookmarkCount, BookmarkCountMark, countBookmarks, useBookmarks } f
 import { filtersLabel } from "./explorer/ExplorerToolbar.tsx";
 import { useFilesSide, useFollow } from "./files/FilesPane.tsx";
 import { GraphExport } from "./GraphExport.tsx";
+import { NoCode } from "./NoCode.tsx";
 import { type Mark, NoteMark, pathOf, useNoteMarks } from "./notes/marks.tsx";
 import { ClusterPanel } from "./overview/ClusterPanel.tsx";
 import { DependencyTable } from "./overview/DependencyTable.tsx";
@@ -501,6 +502,8 @@ export function OverviewScreen() {
   const noun = level === "folder" ? "folders" : level === "cluster" ? "clusters" : "files";
   const rootFiles = direct && prefix === "";
   const crumbs = prefix ? prefix.split("/") : [];
+  // An empty drawing of the whole project, with nothing narrowing it: there is no code to draw.
+  const nowhere = hiddenHere === 0 && !direct && !prefix && !cluster;
   const inside = rootFiles || cluster !== undefined || crumbs.length > 0;
   const percent = `${Math.round(zoom * 100)}%`;
   const narrowed = Number(minConfidence !== "low") + Number(overlay !== "none");
@@ -748,11 +751,10 @@ export function OverviewScreen() {
           </button>
         </fieldset>
       )}
-      {drawn && drawn.placed.length === 0 && (
+      {drawn && drawn.placed.length === 0 && nowhere && <NoCode ws={ws} />}
+      {drawn && drawn.placed.length === 0 && !nowhere && (
         <p className="cx-empty">
-          {hiddenHere > 0
-            ? "Every box here is hidden: choose Show all to bring them back."
-            : "Nothing indexed under this path."}
+          {hiddenHere > 0 ? "Every box here is hidden: choose Show all to bring them back." : "No code files here."}
         </p>
       )}
       {graph.data?.truncated && (

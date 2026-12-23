@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { Button } from "react-aria-components";
 import { must, useApi } from "../../api.tsx";
-import type { FileItem } from "../../model.ts";
+import type { FileItem, OutlineItem } from "../../model.ts";
 import { langName, num, plural } from "../words.ts";
 import { KindTag } from "./KindTag.tsx";
 import { OpenInEditor } from "./OpenInEditor.tsx";
@@ -94,6 +94,27 @@ function FolderSummary(props: { path: string; files: FileItem[]; onPick: (p: Pla
   );
 }
 
+/** How many symbols a file defines, at every level; the file itself (its module) is not one of them. */
+const countOf = (items: OutlineItem[]): number =>
+  items.reduce((n, s) => n + (s.kind === "module" ? 0 : 1) + countOf(s.children), 0);
+
+/** Symbols with what is in each below it, down to a class's methods. */
+function SymbolList({ items, onSelect }: { items: OutlineItem[]; onSelect: (id: string) => void }) {
+  return (
+    <ul className="cx-place-list">
+      {items.map((s) => (
+        <li key={s.id}>
+          <KindTag kind={s.kind} className="cx-tag" />{" "}
+          <button type="button" className="cx-link cx-mono" onClick={() => onSelect(s.id)}>
+            {s.name}
+          </button>
+          {s.children.length > 0 && <SymbolList items={s.children} onSelect={onSelect} />}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 /** A file: its functions, classes and other symbols, each opening in the inspector. */
 function FileSummary(props: { ws: string; file: FileItem | undefined; path: string; onSelect: (id: string) => void }) {
   const api = useApi();
@@ -106,7 +127,7 @@ function FileSummary(props: { ws: string; file: FileItem | undefined; path: stri
       ),
   });
   const items = outline.data?.items ?? [];
-  const count = items.reduce((n, s) => n + 1 + s.children.length, 0);
+  const count = countOf(items);
   return (
     <section className="cx-place" aria-label={`File ${props.path}`}>
       <h2 className="cx-focus-title cx-mono">{props.path}</h2>
@@ -124,30 +145,7 @@ function FileSummary(props: { ws: string; file: FileItem | undefined; path: stri
         <OpenInEditor ws={props.ws} target={{ path: props.path }} />
       </div>
       {outline.data && items.length === 0 && <p className="cx-empty">No functions, classes or other symbols in it.</p>}
-      {items.length > 0 && (
-        <ul className="cx-place-list">
-          {items.map((s) => (
-            <li key={s.id}>
-              <KindTag kind={s.kind} className="cx-tag" />{" "}
-              <button type="button" className="cx-link cx-mono" onClick={() => props.onSelect(s.id)}>
-                {s.name}
-              </button>
-              {s.children.length > 0 && (
-                <ul className="cx-place-list">
-                  {s.children.map((c) => (
-                    <li key={c.id}>
-                      <KindTag kind={c.kind} className="cx-tag" />{" "}
-                      <button type="button" className="cx-link cx-mono" onClick={() => props.onSelect(c.id)}>
-                        {c.name}
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </li>
-          ))}
-        </ul>
-      )}
+      {items.length > 0 && <SymbolList items={items} onSelect={props.onSelect} />}
     </section>
   );
 }
