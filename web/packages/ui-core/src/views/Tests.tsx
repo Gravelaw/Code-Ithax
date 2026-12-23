@@ -22,6 +22,7 @@ import { TestUnreached } from "./TestUnreached.tsx";
 import { TrustNotice, trustCommandFor } from "./TrustNotice.tsx";
 import { MAX_IDS, StatusDot, testName } from "./testRow.tsx";
 import { When } from "./time.tsx";
+import { num, plural } from "./words.ts";
 
 const PAGE = 1000; // the server's largest page
 const route = getRouteApi("/tests");
@@ -141,7 +142,7 @@ type NotInstalled = { framework: string; folder: string };
 export function notInstalledText(items: NotInstalled[]): string | undefined {
   if (items.length === 0) return undefined;
   const named = items.slice(0, 3).map((i) => `${i.folder} (${i.framework})`);
-  const more = items.length > 3 ? ` and ${items.length - 3} more` : "";
+  const more = items.length > 3 ? ` and ${num(items.length - 3)} more` : "";
   return `Tests in ${named.join(", ")}${more} were not looked for: the packages there are not installed. Install them, then find tests again.`;
 }
 
@@ -206,10 +207,10 @@ function TestActions({ ws, tests }: { ws: string; tests: TestRow[] }) {
         onPress={runFailed.run}
         isDisabled={busy || failed.length === 0 || failed.length > MAX_IDS}
       >
-        Run failed tests{failed.length > 0 ? ` (${failed.length})` : ""}
+        Run failed tests{failed.length > 0 ? ` (${num(failed.length)})` : ""}
       </Button>
       {failed.length > MAX_IDS && (
-        <span className="cx-faint">More than {MAX_IDS} tests failed: run all tests instead.</span>
+        <span className="cx-faint">More than {num(MAX_IDS)} tests failed: run all tests instead.</span>
       )}
       {live && (
         <span className="cx-faint" role="status">
@@ -284,7 +285,7 @@ function LinkedSymbols({ ws, id }: { ws: string; id: string }) {
   return (
     <section className="cx-rel" aria-label="Tests these">
       <h3 className="cx-rel-head">
-        Tests these <span className="cx-faint">{rows.length}</span>
+        Tests these <span className="cx-faint">{num(rows.length)}</span>
       </h3>
       {rows.length === 0 ? (
         <p className="cx-faint">No symbol is linked to this test yet.</p>
@@ -490,7 +491,7 @@ export function TestsScreen() {
       side={side}
       meta={
         tests.data
-          ? `${rows.length} tests · ${count((t) => t.last_status === "passed")} passed · ${counts.failed} failed · ${counts.none} not run${counts.broken ? ` · ${counts.broken} broken` : ""}`
+          ? `${plural(rows.length, "test")} · ${num(count((t) => t.last_status === "passed"))} passed · ${num(counts.failed)} failed · ${num(counts.none)} not run${counts.broken ? ` · ${num(counts.broken)} broken` : ""}`
           : undefined
       }
       inspector={
@@ -609,7 +610,7 @@ function Covers({ test, onOpen }: { test: TestRow; onOpen: (symbol: string) => v
           {s.name}
         </button>
       ))}
-      {more > 0 && <span className="cx-faint">{`+${more} more`}</span>}
+      {more > 0 && <span className="cx-faint">{`+${num(more)} more`}</span>}
     </span>
   );
 }
@@ -638,8 +639,8 @@ function TestFile(props: {
         <th colSpan={5} scope="rowgroup">
           <button type="button" className="cx-tests-fold" aria-expanded={open} onClick={onFold}>
             <span aria-hidden="true">{open ? "▾" : "▸"}</span> <span className="cx-mono">{file}</span>{" "}
-            <span className="cx-faint">{tests.length}</span>
-            {failed > 0 && <span className="cx-tests-failed">{` ${failed} failed`}</span>}
+            <span className="cx-faint">{num(tests.length)}</span>
+            {failed > 0 && <span className="cx-tests-failed">{` ${num(failed)} failed`}</span>}
           </button>
         </th>
       </tr>
@@ -672,7 +673,7 @@ function TestFile(props: {
         <tr>
           <td colSpan={5}>
             <button type="button" className="cx-link" onClick={() => setLimit(shown + DRAWN)}>
-              {`Show ${Math.min(DRAWN, tests.length - shown)} more of ${tests.length} tests`}
+              {`Show ${num(Math.min(DRAWN, tests.length - shown))} more of ${num(tests.length)} tests`}
             </button>
           </td>
         </tr>

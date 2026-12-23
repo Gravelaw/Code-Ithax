@@ -13,6 +13,7 @@ import { StyleLabel, StylePanel, useNodeStyles } from "../styles/NodeStyles.tsx"
 import { highlight, langOf } from "../syntax.ts";
 import { StatusDot, testName } from "../testRow.tsx";
 import { noTestsText, useTestsFound } from "../testsFound.ts";
+import { num } from "../words.ts";
 import { CallSuggestions } from "./CallSuggestions.tsx";
 import { CallTree } from "./CallTree.tsx";
 import { DisputedNote, hiddenCalls } from "./disputed.tsx";
@@ -123,7 +124,7 @@ function Relations({
               onClick={() => flip(g.label)}
             >
               <span aria-hidden="true">{closed.has(g.label) ? "▸" : "▾"}</span> {g.label}{" "}
-              <span className="cx-faint cx-rel-count">{g.edges.length}</span>
+              <span className="cx-faint cx-rel-count">{num(g.edges.length)}</span>
             </button>
           </h3>
           {!closed.has(g.label) && (
@@ -345,7 +346,7 @@ function TabCount({ n }: { n: number | undefined }) {
   if (!n) return null;
   return (
     <span className="cx-tab-count" aria-hidden="true">
-      {n}
+      {num(n)}
     </span>
   );
 }

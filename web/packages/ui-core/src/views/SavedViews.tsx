@@ -4,6 +4,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Button, ToggleButton } from "react-aria-components";
 import { must, useApi } from "../api.tsx";
+import { plural } from "./words.ts";
 
 export type SavedView = components["schemas"]["ViewOut"];
 export type ExplorerState = components["schemas"]["ExplorerView"];
@@ -144,8 +145,8 @@ export function SavedViews({ ws, shown }: { ws: string; shown?: Shown }) {
           {views.data && items.length === 0 && <p className="cx-empty">No view is saved in this project yet.</p>}
           {(views.data?.skipped ?? 0) > 0 && (
             <p className="cx-faint">
-              {views.data?.skipped === 1 ? "1 file is" : `${views.data?.skipped} files are`} not shown: not a view this
-              version can read, or past the 500 files it lists.
+              {plural(views.data?.skipped ?? 0, "file is", "files are")} not shown: not a view this version can read, or
+              past the 500 files it lists.
             </p>
           )}
           {shown ? (

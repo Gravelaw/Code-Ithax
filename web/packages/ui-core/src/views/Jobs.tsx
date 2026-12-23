@@ -7,6 +7,7 @@ import { useWorkspaceLive } from "../live.ts";
 import { useWorkspace } from "../workspace.ts";
 import { Panes } from "./Panes.tsx";
 import { When } from "./time.tsx";
+import { num } from "./words.ts";
 
 const route = getRouteApi("/jobs");
 
@@ -91,7 +92,7 @@ export function JobsScreen() {
     <Panes
       picked={selected}
       title="Jobs"
-      meta={jobs.data ? `${active.length} running · ${ended.length} ended` : undefined}
+      meta={jobs.data ? `${num(active.length)} running · ${num(ended.length)} ended` : undefined}
       inspector={
         selected ? (
           chosen ? (

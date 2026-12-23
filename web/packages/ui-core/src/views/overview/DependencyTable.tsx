@@ -1,3 +1,4 @@
+import { num } from "../words.ts";
 import type { Link } from "./layout.ts";
 
 /** The lines of a drawing as a table (the drawing's own text alternative): the Overview's and the Explorer's
@@ -31,7 +32,7 @@ export function DependencyTable(props: { links: Link[]; name: (id: string) => st
               <td className="cx-mono">{end(l.src)}</td>
               <td className="cx-mono">{end(l.dst)}</td>
               <td>{l.kinds.join(", ")}</td>
-              <td className="cx-num">{l.count}</td>
+              <td className="cx-num">{num(l.count)}</td>
             </tr>
           ))}
       </tbody>

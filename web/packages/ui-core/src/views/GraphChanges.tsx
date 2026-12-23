@@ -5,7 +5,7 @@ import { useRef, useState } from "react";
 import { Button } from "react-aria-components";
 import { must, useApi } from "../api.tsx";
 import { parentLabel } from "./explorer/focus/layout.ts";
-import { plural } from "./words.ts";
+import { num, plural } from "./words.ts";
 
 type Edge = components["schemas"]["GraphChangeOut"];
 
@@ -171,14 +171,14 @@ export function GraphChanges({ ws, prefix }: { ws: string; prefix: string }) {
           <p className="cx-faint">
             {g.total === 0
               ? `No edge added or removed between ${between}${where} (${plural(g.files, "file")} compared).`
-              : `${g.added.length} added and ${g.removed.length} removed between ${between}${where}, in ${plural(g.files, "file")} compared.`}
+              : `${num(g.added.length)} added and ${num(g.removed.length)} removed between ${between}${where}, in ${plural(g.files, "file")} compared.`}
             {g.truncated && " Not all are shown: choose a folder to see the rest."}
           </p>
           {g.outside > 0 && (
             <p className="cx-faint">
               {listed
-                ? `${g.outside} of them ${g.outside === 1 ? "uses a name" : "use names"} from outside the project, such as a library's.`
-                : `${g.outside} more ${g.outside === 1 ? "uses a name" : "use names"} from outside the project, such as a library's.`}{" "}
+                ? `${num(g.outside)} of them ${g.outside === 1 ? "uses a name" : "use names"} from outside the project, such as a library's.`
+                : `${num(g.outside)} more ${g.outside === 1 ? "uses a name" : "use names"} from outside the project, such as a library's.`}{" "}
               <button type="button" className="cx-link" onClick={() => setOutside(!listed)}>
                 {listed ? "Leave them out" : "Show them"}
               </button>

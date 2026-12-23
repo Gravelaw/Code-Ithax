@@ -456,7 +456,7 @@ Phase 6 accessibility item, not here.
 5. Done (#372): filters, tabs and the open folder are in the address, so Back and a reload keep them (D5)
    (NAV-04): Tests, Notes, Bookmarks, Flows, Changes, Impact, Summaries and the Overview. Project stats' choices
    came with its new layout (task 8).
-6. Done (this PR): shared frontend code. `ui-core/src/queries.ts` names every cached answer and what
+6. Done (#376): shared frontend code. `ui-core/src/queries.ts` names every cached answer and what
    puts it out of date, and a query it does not name does not compile; the end of an index pass and of a job
    refresh only their own workspace, and an error's line, the editor's link and suggested callers are read
    again after an index pass too (C2). One copy of `Segmented`, of the number, plural and language words (`views/words.ts`), of a test's name

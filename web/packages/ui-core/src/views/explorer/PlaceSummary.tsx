@@ -3,7 +3,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { Button } from "react-aria-components";
 import { must, useApi } from "../../api.tsx";
 import type { FileItem } from "../../model.ts";
-import { langName, plural } from "../words.ts";
+import { langName, num, plural } from "../words.ts";
 import { KindTag } from "./KindTag.tsx";
 import { OpenInEditor } from "./OpenInEditor.tsx";
 
@@ -43,7 +43,7 @@ function FolderSummary(props: { path: string; files: FileItem[]; onPick: (p: Pla
       <p className="cx-faint">
         {plural(under.length, "file")} in all
         {langs.length > 0 &&
-          `: ${langs.map((l) => `${under.filter((f) => f.lang === l).length} ${langName(l)}`).join(", ")}`}
+          `: ${langs.map((l) => `${num(under.filter((f) => f.lang === l).length)} ${langName(l)}`).join(", ")}`}
         {failed > 0 && ` · ${plural(failed, "file")} could not be read in full`}
       </p>
       <div className="cx-place-actions">

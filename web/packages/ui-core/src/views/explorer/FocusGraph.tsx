@@ -9,7 +9,7 @@ import { type Mark, markWords, NoteMark, useNoteMarks } from "../notes/marks.tsx
 import { ScrollCanvas } from "../ScrollCanvas.tsx";
 import { Segmented } from "../Segmented.tsx";
 import { accent, StyleLabel, useNodeStyles } from "../styles/NodeStyles.tsx";
-import { plural } from "../words.ts";
+import { num, plural } from "../words.ts";
 import { DisputedNote, useHiddenCalls } from "./disputed.tsx";
 import { CONFIDENCE_MARK, ConfidenceLegend, Evidence, RESOLVER_WORDS } from "./Evidence.tsx";
 import { disputedParam, type Filters, kindsParam, listNarrowed, showsSymbol } from "./FocusFilters.tsx";
@@ -200,13 +200,13 @@ export function FocusGraph({
       {f?.truncated && (
         <p className="cx-empty">
           {hops === "1"
-            ? `This symbol has more direct links than can be shown; only the first ${f.nodes.length - 1} linked symbols are drawn.`
-            : `Only the ${f.nodes.length} nearest symbols are shown. Choose fewer steps to see all of the nearest ones.`}
+            ? `This symbol has more direct links than can be shown; only the first ${num(f.nodes.length - 1)} linked symbols are drawn.`
+            : `Only the ${num(f.nodes.length)} nearest symbols are shown. Choose fewer steps to see all of the nearest ones.`}
         </p>
       )}
       {hidden > 0 && (
         <p className="cx-faint">
-          {hidden} linked {hidden === 1 ? "symbol is" : "symbols are"} hidden by the Symbols, Language or Tests filter.
+          {plural(hidden, "linked symbol is", "linked symbols are")} hidden by the Symbols, Language or Tests filter.
         </p>
       )}
       {drawn && drawnEdges.length === 0 && (
@@ -223,7 +223,7 @@ export function FocusGraph({
       {drawn && drawnEdges.length > 0 && !asTable && (
         <ScrollCanvas label="Focus graph: callers on the left, callees on the right">
           <svg width={drawn.width + PAD * 2} height={(view?.height ?? drawn.height) + PAD * 2}>
-            <title>{`${drawn.placed.length} symbols and ${drawnEdges.length} links; the table view lists them`}</title>
+            <title>{`${plural(drawn.placed.length, "symbol")} and ${plural(drawnEdges.length, "link")}; the table view lists them`}</title>
             <defs>
               {/* End markers from the edge table; ids are per kind, drawn in the edge colour. */}
               <marker
@@ -283,7 +283,7 @@ export function FocusGraph({
                   <rect x={b.x} y={b.y} width={SIZE.colW} height={b.h} rx={8} className="cx-filebox" />
                   <text x={b.x + SIZE.pad} y={b.y + 18} className="cx-filebox-path">
                     <title>{b.path}</title>
-                    {b.folded ? `${fitPath(b.path, 17)} · ${b.nodes.length}` : fitPath(b.path, 24)}
+                    {b.folded ? `${fitPath(b.path, 17)} · ${num(b.nodes.length)}` : fitPath(b.path, 24)}
                   </text>
                   {!b.nodes.includes(f?.root ?? "") && (
                     <foreignObject x={b.x + SIZE.colW - 30} y={b.y + 4} width={24} height={20}>
@@ -316,7 +316,7 @@ export function FocusGraph({
                       />
                       <text x={k.x + SIZE.pad} y={k.y + 16} className="cx-filebox-path">
                         <title>{k.label}</title>
-                        {k.folded ? `${fitPath(k.label, 15)} · ${k.nodes.length}` : fitPath(k.label, 21)}
+                        {k.folded ? `${fitPath(k.label, 15)} · ${num(k.nodes.length)}` : fitPath(k.label, 21)}
                       </text>
                       {!k.nodes.includes(f?.root ?? "") && (
                         <foreignObject x={k.x + SIZE.colW - SIZE.pad * 2 - 28} y={k.y + 2} width={24} height={20}>
@@ -349,7 +349,7 @@ export function FocusGraph({
                     >
                       <title>
                         {count > 1
-                          ? `${count} ${e.kind} links between ${a.box ? "a folded box" : names.get(e.src)} and ${b.box ? "a folded box" : names.get(e.dst)} · weakest: ${e.confidence}${disputed ? ` · ${disputed} disputed` : ""}`
+                          ? `${num(count)} ${e.kind} links between ${a.box ? "a folded box" : names.get(e.src)} and ${b.box ? "a folded box" : names.get(e.dst)} · weakest: ${e.confidence}${disputed ? ` · ${num(disputed)} disputed` : ""}`
                           : `${names.get(e.src)} ${e.kind} ${names.get(e.dst)}${e.line ? ` at line ${e.line}` : ""} · ${RESOLVER_WORDS[e.resolver] ?? e.resolver} · ${e.confidence}${e.disputed ? " · disputed" : ""}`}
                       </title>
                     </path>

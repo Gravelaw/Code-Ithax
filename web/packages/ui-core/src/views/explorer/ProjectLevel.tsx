@@ -8,7 +8,7 @@ import { fitLabel } from "../overview/label.ts";
 import { BOX, layout } from "../overview/layout.ts";
 import { LinkHead, linkPath } from "../overview/links.tsx";
 import { ScrollCanvas } from "../ScrollCanvas.tsx";
-import { plural } from "../words.ts";
+import { num, plural } from "../words.ts";
 
 const PAD = 24;
 /** As many files as the Overview lists when a folder box opens. */
@@ -61,7 +61,7 @@ export function ProjectLevel({ ws, path, onOpen }: { ws: string; path: string; o
       {drawn && !asTable && (
         <ScrollCanvas label={`Files in ${prefix || "the project root"}`}>
           <svg width={drawn.width + PAD * 2} height={drawn.height + PAD * 2}>
-            <title>{`${drawn.placed.length} files and ${drawn.links.length} dependencies`}</title>
+            <title>{`${plural(drawn.placed.length, "file")} and ${plural(drawn.links.length, "dependency", "dependencies")}`}</title>
             <defs>
               <LinkHead id="cx-level-arrow" />
             </defs>
@@ -79,7 +79,7 @@ export function ProjectLevel({ ws, path, onOpen }: { ws: string; path: string; o
                     strokeWidth={edgeWidth(l.count)}
                     markerEnd="url(#cx-level-arrow)"
                   >
-                    <title>{`${name(l.src)} uses ${name(l.dst)}: ${l.count} (${l.kinds.join(", ")})`}</title>
+                    <title>{`${name(l.src)} uses ${name(l.dst)}: ${num(l.count)} (${l.kinds.join(", ")})`}</title>
                   </path>
                 );
               })}
@@ -91,7 +91,7 @@ export function ProjectLevel({ ws, path, onOpen }: { ws: string; path: string; o
                 const y = (a.y + b.y + BOX.h) / 2 + (l.back ? BOX.h * 1.5 : 0) - 4;
                 return (
                   <text key={`${l.src}>${l.dst}`} x={(a.x + BOX.w + b.x) / 2} y={y} className="cx-level-count">
-                    {l.count}
+                    {num(l.count)}
                   </text>
                 );
               })}

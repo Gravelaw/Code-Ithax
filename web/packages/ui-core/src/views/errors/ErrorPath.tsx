@@ -7,7 +7,7 @@ import { RESOLVER_WORDS } from "../explorer/Evidence.tsx";
 import { edgePath } from "../explorer/FocusGraph.tsx";
 import { SIZE } from "../explorer/focus/layout.ts";
 import { ScrollCanvas } from "../ScrollCanvas.tsx";
-import { plural } from "../words.ts";
+import { num, plural } from "../words.ts";
 import { type ErrorGraph, layoutPath, pathSteps, stepLine } from "./pathLayout.ts";
 import { useSuspects } from "./suspects.ts";
 
@@ -81,7 +81,7 @@ export function ErrorPath(props: { ws: string; id: string; suspects: number; onO
     const where = `${n.path}${n.line ? `:${n.line}` : ""}`;
     const what =
       n.role === "path"
-        ? `step ${stepOf.get(n.id)} of ${steps.length}${after.has(n.id) ? ", after frames left out" : ""}${n.id === last ? ", raised the error" : ""}`
+        ? `step ${stepOf.get(n.id)} of ${num(steps.length)}${after.has(n.id) ? ", after frames left out" : ""}${n.id === last ? ", raised the error" : ""}`
         : (ROLE[n.role] ?? n.role);
     const r = rank.get(n.id);
     const step = n.role === "path" ? `${stepOf.get(n.id)} ` : "";
@@ -122,7 +122,7 @@ export function ErrorPath(props: { ws: string; id: string; suspects: number; onO
       {g && drawn && g.path.length > 0 && !asTable && (
         <ScrollCanvas label="Error path: from the entry at the top to the raise, callers on the left, data and tests on the right">
           <svg width={drawn.width + PAD * 2} height={drawn.height + PAD * 2}>
-            <title>{`${steps.length} steps and ${edges.length} links; the table view lists them`}</title>
+            <title>{`${plural(steps.length, "step")} and ${plural(edges.length, "link")}; the table view lists them`}</title>
             <defs>
               <marker
                 id="cx-ep-arrow"

@@ -43,6 +43,7 @@ function setup(
     preciseStatus?: number;
     preciseFails?: boolean;
     editorLinks?: 404;
+    fresh?: number;
   } = {},
 ) {
   const requests: Request[] = [];
@@ -57,8 +58,11 @@ function setup(
       if (url.pathname === "/api/v1/ws") return [{ id: "w1", name: "shapes", root: "/src/shapes" }];
       if (url.pathname === "/api/v1/ws/w1/files")
         return {
-          counts: { fresh: 2, stale: 0, failed: 1, skipped: 1 },
-          items: FILES.filter((f) => !status || f.status === status),
+          counts: { fresh: opts.fresh ?? 2, stale: 0, failed: 1, skipped: 1 },
+          // Many files: a full first page of them.
+          items: opts.fresh
+            ? Array.from({ length: 100 }, (_, i) => ({ ...FILES[0], path: `app/f${i}.py` }))
+            : FILES.filter((f) => !status || f.status === status),
         };
       if (url.pathname === "/api/v1/ws/w1/index") return { job_id: "j1" };
       if (url.pathname === "/api/v1/ws/w1/jobs/j1") return { state: ++jobPolls > 1 ? "done" : "running" };
@@ -124,6 +128,13 @@ describe("index status", () => {
     expect(within(table).getByText("Skipped")).toBeTruthy();
     expect(within(table).getByText(/2 parse errors/)).toBeTruthy();
     expect(screen.getByRole("radio", { name: "Failed 1" })).toBeTruthy();
+  });
+
+  it("writes large counts with separators, in the heading, the filter and Show more", async () => {
+    setup({ fresh: 1500 });
+    expect(await screen.findByText(/^1,502 files · 1,500 fresh/)).toBeTruthy();
+    expect(screen.getByRole("radio", { name: "All 1,502" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Show 100 more of 1,402" })).toBeTruthy();
   });
 
   it("filters by status on the server", async () => {
@@ -252,6 +263,11 @@ describe("Jedi check words", () => {
     );
     expect(jediWords({ confirmed: 1, calls: 1, reads: 0, confirmed_reads: 0, files: 1, disputed: 1 })).toBe(
       "Jedi confirmed 1 of 1 calls in 1 file; 1 disputed call is hidden unless Show disputed calls is on.",
+    );
+    expect(
+      jediWords({ confirmed: 4210, calls: 5120, confirmed_reads: 1005, reads: 1200, files: 3, disputed: 1001 }),
+    ).toBe(
+      "Jedi confirmed 4,210 of 5,120 calls and 1,005 of 1,200 reads in 3 files; 1,001 disputed calls are hidden unless Show disputed calls is on.",
     );
     expect(jediWords({ files: 3 })).toBe("The Jedi check finished.");
     // Files the Jedi worker did not check are said, after any disputed calls.

@@ -3,6 +3,7 @@ import { useInfiniteQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { Button } from "react-aria-components";
 import { must, useApi } from "../api.tsx";
+import { num } from "./words.ts";
 
 const PAGE = 100;
 type Page = components["schemas"]["CoverageGapsOut"];
@@ -39,7 +40,7 @@ export function TestGaps({ ws, prefix }: { ws: string; prefix: string }) {
         <p className="cx-faint" role="status">
           {first.functions === 0
             ? `No functions ${where}.`
-            : `${first.tested} of ${first.functions} functions ${where} have a linked test · ${first.total} untested`}
+            : `${num(first.tested)} of ${num(first.functions)} functions ${where} have a linked test · ${num(first.total)} untested`}
         </p>
       )}
       {first && first.functions > 0 && first.total === 0 && (
@@ -65,7 +66,7 @@ export function TestGaps({ ws, prefix }: { ws: string; prefix: string }) {
       )}
       {pages.hasNextPage && (
         <Button className="cx-button" onPress={() => pages.fetchNextPage()} isDisabled={pages.isFetchingNextPage}>
-          {pages.isFetchingNextPage ? "Loading more" : `Show more (${(first?.total ?? 0) - items.length} left)`}
+          {pages.isFetchingNextPage ? "Loading more" : `Show more (${num((first?.total ?? 0) - items.length)} left)`}
         </Button>
       )}
     </section>

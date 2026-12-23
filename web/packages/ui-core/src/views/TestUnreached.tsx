@@ -3,7 +3,7 @@ import { useInfiniteQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { Button } from "react-aria-components";
 import { must, useApi } from "../api.tsx";
-import { plural } from "./words.ts";
+import { num, plural } from "./words.ts";
 
 const PAGE = 100;
 type Page = components["schemas"]["UntestedLinesOut"];
@@ -60,7 +60,7 @@ export function TestUnreached({ ws, prefix }: { ws: string; prefix: string }) {
         <p className="cx-faint" role="status">
           {first.files === 0
             ? `No measured files ${where}.`
-            : `${first.reached} of ${first.executable} lines reached in ${plural(first.files, "measured file")} ${where} · ${first.total} with lines left`}
+            : `${num(first.reached)} of ${num(first.executable)} lines reached in ${plural(first.files, "measured file")} ${where} · ${num(first.total)} with lines left`}
         </p>
       )}
       {first && first.files === 0 && (
@@ -79,7 +79,7 @@ export function TestUnreached({ ws, prefix }: { ws: string; prefix: string }) {
             <h3 className="cx-rel-head">
               <span className="cx-mono">{f.path}</span>{" "}
               <span className="cx-faint">
-                {f.reached} of {f.executable} lines reached
+                {num(f.reached)} of {num(f.executable)} lines reached
               </span>
             </h3>
             <ul className="cx-rel-list">
@@ -102,7 +102,7 @@ export function TestUnreached({ ws, prefix }: { ws: string; prefix: string }) {
       })}
       {pages.hasNextPage && (
         <Button className="cx-button" onPress={() => pages.fetchNextPage()} isDisabled={pages.isFetchingNextPage}>
-          {pages.isFetchingNextPage ? "Loading more" : `Show more (${(first?.total ?? 0) - files.length} left)`}
+          {pages.isFetchingNextPage ? "Loading more" : `Show more (${num((first?.total ?? 0) - files.length)} left)`}
         </Button>
       )}
     </section>

@@ -11,7 +11,7 @@ import { FolderChip } from "./FolderChip.tsx";
 import { useFilesSide, useFollow } from "./files/FilesPane.tsx";
 import { Panes } from "./Panes.tsx";
 import { Segmented } from "./Segmented.tsx";
-import { plural } from "./words.ts";
+import { num, plural } from "./words.ts";
 
 export type Flow = components["schemas"]["FlowOut"];
 type Page = components["schemas"]["EntriesOut"];
@@ -101,8 +101,8 @@ export function FlowView({
           </p>
           <p className="cx-faint">
             {flow.confirmed
-              ? `Every step was run by a test (${flow.confirmed_steps} of ${flow.steps.length}).`
-              : `${flow.confirmed_steps} of ${flow.steps.length} steps run by a test.`}
+              ? `Every step was run by a test (${num(flow.confirmed_steps)} of ${num(flow.steps.length)}).`
+              : `${num(flow.confirmed_steps)} of ${num(flow.steps.length)} steps run by a test.`}
             {trace.data?.truncated ? " Cut at 2,000 steps: lower the depth to see a whole flow." : ""}
           </p>
           <p className="cx-faint">
@@ -199,7 +199,7 @@ export function FlowsScreen() {
       picked={selected}
       title="Flows"
       side={side}
-      meta={entries.data ? `${total} entry points${kindWords(entries.data.pages[0]?.by_kind)}` : undefined}
+      meta={entries.data ? `${plural(total, "entry point")}${kindWords(entries.data.pages[0]?.by_kind)}` : undefined}
       // No inspector until an entry point is selected: an empty one only took room from the list.
       inspector={
         ws && selected ? (
@@ -255,7 +255,7 @@ export function FlowsScreen() {
           isDisabled={entries.isFetchingNextPage}
           onPress={() => void entries.fetchNextPage()}
         >
-          {`Show more (${items.length} of ${total})`}
+          {`Show more (${num(items.length)} of ${num(total)})`}
         </Button>
       )}
     </Panes>

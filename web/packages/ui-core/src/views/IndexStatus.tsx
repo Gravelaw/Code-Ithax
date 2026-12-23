@@ -11,7 +11,7 @@ import { JobRetry } from "./JobRetry.tsx";
 import { useJobRun } from "./jobs.ts";
 import { Panes } from "./Panes.tsx";
 import { Segmented } from "./Segmented.tsx";
-import { langName, plural } from "./words.ts";
+import { langName, num, plural } from "./words.ts";
 
 const PAGE = 100;
 const STATUSES: FileStatus[] = ["fresh", "stale", "failed", "skipped"];
@@ -54,13 +54,14 @@ export function jediWords(done: Record<string, number>): string {
   const reads = n("reads");
   const readsDone = n("confirmed_reads");
   const disputed = n("disputed") ?? 0;
-  const parts = [`${confirmed} of ${calls} calls`];
-  if (reads !== undefined && readsDone !== undefined && reads > 0) parts.push(`${readsDone} of ${reads} reads`);
+  const parts = [`${num(confirmed)} of ${num(calls)} calls`];
+  if (reads !== undefined && readsDone !== undefined && reads > 0)
+    parts.push(`${num(readsDone)} of ${num(reads)} reads`);
   // Disputed calls are hidden only until the person turns on "Show disputed calls" in the Explorer.
   const skipped = n("skipped") ?? 0;
   const tail =
     (disputed > 0
-      ? `; ${disputed} disputed ${disputed === 1 ? "call is" : "calls are"} hidden unless Show disputed calls is on`
+      ? `; ${plural(disputed, "disputed call is", "disputed calls are")} hidden unless Show disputed calls is on`
       : "") + (skipped > 0 ? `; ${plural(skipped, "file was", "files were")} not checked` : "");
   return `Jedi confirmed ${parts.join(" and ")} in ${plural(files, "file")}${tail}.`;
 }
@@ -203,7 +204,7 @@ export function IndexStatusScreen() {
       meta={
         counts ? (
           <>
-            {`${total} files · ${counts.fresh} fresh`}
+            {`${plural(total, "file")} · ${num(counts.fresh ?? 0)} fresh`}
             {watch && ` · ${watchWords(watch.state, watch.reason)}`}
             {job && <span role="status">{` · ${jobWords(job)}`}</span>}
           </>
@@ -218,7 +219,7 @@ export function IndexStatusScreen() {
         onChange={setFilter}
       />
       {counts && total > 0 && counts.fresh === total && filter === "all" ? (
-        <p className="cx-empty">All {total} files are fresh.</p>
+        <p className="cx-empty">{total === 1 ? "The one file is fresh." : `All ${num(total)} files are fresh.`}</p>
       ) : null}
       <Table
         aria-label="Files"
@@ -253,7 +254,7 @@ export function IndexStatusScreen() {
       </Table>
       {pages.hasNextPage && (
         <Button className="cx-button" onPress={() => pages.fetchNextPage()} isDisabled={pages.isFetchingNextPage}>
-          Show {Math.min(PAGE, shown - items.length)} more of {shown - items.length}
+          Show {num(Math.min(PAGE, shown - items.length))} more of {num(shown - items.length)}
         </Button>
       )}
     </Panes>

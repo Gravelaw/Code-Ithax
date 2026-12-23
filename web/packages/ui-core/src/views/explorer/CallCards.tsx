@@ -111,9 +111,9 @@ function CardList({
   const [all, setAll] = useState(false);
   const shown = all ? edges : edges.slice(0, CARDS_SHOWN);
   return (
-    <section className="cx-cardlist" aria-label={`${label} · ${edges.length}`}>
+    <section className="cx-cardlist" aria-label={`${label} · ${num(edges.length)}`}>
       <h3 className="cx-rel-head">
-        {label} <span className="cx-faint">· {edges.length}</span>
+        {label} <span className="cx-faint">· {num(edges.length)}</span>
         {note && <span className="cx-faint"> · {note}</span>}
       </h3>
       {edges.length === 0 ? (
@@ -127,7 +127,7 @@ function CardList({
       )}
       {edges.length > shown.length && (
         <button type="button" className="cx-link" onClick={() => setAll(true)}>
-          Show {edges.length - shown.length} more
+          Show {num(edges.length - shown.length)} more
         </button>
       )}
       {unfollowed && <p className="cx-warn-note">{unfollowed}</p>}

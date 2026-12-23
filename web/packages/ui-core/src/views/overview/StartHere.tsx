@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { must, useApi } from "../../api.tsx";
+import { num } from "../words.ts";
 
 /** The reading order the folder's docs give (`GET /start-here`); the Overview shows its inspector only
  * when there is one. */
@@ -22,8 +23,8 @@ type Why = { kind: "main" | "cli" | "route" | "imported"; name: string | null; c
 
 /** Why a step found in the code is a place to start (ADR-89), in a reader's words. */
 export function whyText({ kind, name, count }: Why): string {
-  const more = count > 1 ? ` and ${count - 1} more` : "";
-  if (kind === "imported") return `${count} files import it`;
+  const more = count > 1 ? ` and ${num(count - 1)} more` : "";
+  if (kind === "imported") return `${num(count)} files import it`;
   if (kind === "main") return "a program starts here";
   return kind === "cli" ? `runs the command ${name}${more}` : `answers ${name}${more}`;
 }

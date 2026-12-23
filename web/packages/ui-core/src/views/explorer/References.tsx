@@ -2,7 +2,7 @@ import type { components } from "@codeithax/api-client";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { Button } from "react-aria-components";
 import { must, useApi } from "../../api.tsx";
-import { plural } from "../words.ts";
+import { num, plural } from "../words.ts";
 import { DisputedNote, useHiddenCalls } from "./disputed.tsx";
 import { ConfidenceLegend, Evidence } from "./Evidence.tsx";
 import {
@@ -132,7 +132,7 @@ export function References({
       {groups.map((g) => (
         <section key={g.label} className="cx-rel" aria-label={g.label}>
           <h3 className="cx-rel-head">
-            {g.label} <span className="cx-faint">{g.sites.length}</span>
+            {g.label} <span className="cx-faint">{num(g.sites.length)}</span>
           </h3>
           <ul className="cx-rel-list">
             {withKeys(g.sites).map(({ site: s, key }) => (
@@ -158,7 +158,7 @@ export function References({
       <ConfidenceLegend items={groups.flatMap((g) => g.sites)} />
       {pages.hasNextPage && (
         <Button className="cx-button" onPress={() => pages.fetchNextPage()} isDisabled={pages.isFetchingNextPage}>
-          Show more of {total}
+          Show more of {num(total)}
         </Button>
       )}
     </>
