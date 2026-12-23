@@ -64,8 +64,10 @@ export function TutorialCard({
   const title = useRef<HTMLHeadingElement>(null);
   const was = useRef(t.step);
   useEffect(() => {
-    pressed.current = false;
-    if (t.step > was.current) title.current?.focus();
+    if (t.step > was.current) {
+      pressed.current = false;
+      title.current?.focus();
+    }
     was.current = t.step;
   }, [t.step]);
   // A button of the card that did its work is gone from the page, and the focus with it. It goes on in the card then,
@@ -78,6 +80,14 @@ export function TutorialCard({
     pressed.current = false;
     (next.current ?? title.current)?.focus();
   }, [here, t.done]);
+  useEffect(() => {
+    // Once the person has put the focus elsewhere, it is no longer the card's to move.
+    const elsewhere = (e: FocusEvent) => {
+      if (!(e.target instanceof Element && e.target.closest(".cx-tutorial"))) pressed.current = false;
+    };
+    document.addEventListener("focusin", elsewhere);
+    return () => document.removeEventListener("focusin", elsewhere);
+  }, []);
   const start = () => {
     pressed.current = true;
     tutorial.start();
@@ -189,7 +199,7 @@ export function TutorialCard({
             Next
           </Button>
         ) : (
-          <Link {...step.show} className="cx-button cx-tutorial-show" onClick={() => (pressed.current = true)}>
+          <Link {...step.show} className="cx-button cx-tutorial-show" onClick={() => (pressed.current = !counting)}>
             Take me there
           </Link>
         )}
