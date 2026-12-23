@@ -365,6 +365,14 @@ command and the rules from `main`, and that prompt is quoted in each review; pul
 the human-owned paths (`.github/`, `AGENTS.md`, `CLAUDE.md`) still wait for the owner's approval; and
 the owner can re-run or spot-check any review.
 
+**Addendum 3 (written 2026-12-23; in force once the owner merges it): what the review rules left open.** When no
+reviewer can run, or two runs give no result that can be read, the pull request waits and only the owner may
+merge it. A reviewer runs a pull request's tests unless its diff adds code that reads outside the worktree or
+reaches the network, or changes what is installed or how tests start: the earlier wording asked for something no
+test run here meets, because installing the packages reaches the network. The test commands name their folder,
+and install without the packages' own scripts. No credential goes into any branch (the owner's rule of
+2026-12-23), checked by `scripts/check_secrets.py`.
+
 ## ADR-27 Overview and call tree draw SVG from server-aggregated graphs; graph libraries wait for the focus graph
 
 Status: accepted 2026-12-10. Replaces ADR-05 (architecture doc) for the Overview (VIEW-01) and the call

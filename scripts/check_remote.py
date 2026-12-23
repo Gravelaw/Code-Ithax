@@ -97,9 +97,18 @@ def checks(command: str, project: Path, home: Path) -> list[tuple[str, bool, str
     env = {k: v for k in _KEEP if (v := os.environ.get(k))}
     env |= {"CODEITHAX_HOME": str(home / "home"), "XDG_RUNTIME_DIR": str(run), "PYTHONUTF8": "1"}
     out: list[tuple[str, bool, str]] = []
-    doctor = subprocess.run([command, "doctor"], env=env, capture_output=True, text=True, encoding="utf-8", check=False)
+    try:
+        doctor = subprocess.run(
+            [command, "doctor"], env=env, capture_output=True, text=True, encoding="utf-8", check=False
+        )
+    except OSError:  # such as a script whose Python is gone
+        return [("the program starts", False, "it was found but could not be started. Install it again")]
     # Only the names of what failed: the rest of a line can hold a path.
-    bad = [m[1] for line in doctor.stdout.splitlines() if (m := re.match(r"\[(?!ok )[^]]*\] ([^:]*)", line))]
+    bad = [
+        m[1]
+        for line in doctor.stdout.splitlines()
+        if (m := re.match(r"\[(?!ok )[^]]*\] (.*?)(?:: |  \(fix: |$)", line))
+    ]
     help_ = ", ".join([*bad, "run `codeithax doctor` to see why"])
     out.append(("codeithax doctor finds nothing wrong", doctor.returncode == 0, help_))
     (project / "area.py").write_text("def area(w, h):\n    return w * h\n", "utf-8")
@@ -141,6 +150,17 @@ def checks(command: str, project: Path, home: Path) -> list[tuple[str, bool, str
             serve.wait()
 
 
+def two_folders(where: Path | None) -> tuple[tempfile.TemporaryDirectory[str], tempfile.TemporaryDirectory[str]]:
+    """A home of its own for the server, and a folder for the small project."""
+    # The server may still be closing a file as its folders go (Windows).
+    home = tempfile.TemporaryDirectory(prefix="codeithax-home-", ignore_cleanup_errors=True)
+    try:
+        return home, tempfile.TemporaryDirectory(prefix="codeithax-check-", dir=where, ignore_cleanup_errors=True)
+    except OSError:
+        home.cleanup()
+        raise
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
     ap.add_argument("--command", default="codeithax", help="the program, where it is not on PATH")
@@ -148,19 +168,21 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
     command = shutil.which(args.command)
     if command is None:
-        print(f"check_remote: {args.command} is not on PATH here. Install it on this machine first.", file=sys.stderr)
+        print("check_remote: the program is not on PATH here. Install it on this machine first.", file=sys.stderr)
         return 1
-    if args.folder and not args.folder.is_dir():
-        print("check_remote: --folder is not a folder here.", file=sys.stderr)
+    try:
+        if args.folder and not args.folder.is_dir():
+            print("check_remote: --folder is not a folder here.", file=sys.stderr)
+            return 1
+        own_home, place = two_folders(args.folder)
+    except OSError:
+        where = "--folder or the temporary folder" if args.folder else "the temporary folder"
+        print(f"check_remote: no folder could be made in {where}. Can you write there?", file=sys.stderr)
         return 1
     in_container = Path("/.dockerenv").exists() or Path("/run/.containerenv").exists()
     machine = kind_of_machine(dict(os.environ), in_container)
     print(f"{machine}: {platform.system()} {platform.machine()}, Python {platform.python_version()}")
-    # The server may still be closing a file as its folders go (Windows).
-    with (
-        tempfile.TemporaryDirectory(prefix="codeithax-home-", ignore_cleanup_errors=True) as home,
-        tempfile.TemporaryDirectory(prefix="codeithax-check-", dir=args.folder, ignore_cleanup_errors=True) as project,
-    ):
+    with own_home as home, place as project:
         found = checks(command, Path(project), Path(home))
     for says, ok, help_ in found:
         print(f"[{'ok' if ok else 'FAIL'}] {says}" + ("" if ok or not help_ else f": {help_}"))
