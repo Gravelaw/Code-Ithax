@@ -23,5 +23,27 @@ export function tell(job: string, tells: (end: End) => boolean): () => void {
   };
 }
 
-/** Whether a view on screen says how this job ended, so that the `Announcer` does not say it a second time. */
-export const isTold = (job: string, end: End): boolean => shown.get(job)?.(end) ?? false;
+// Starts not answered yet, and the ends that came meanwhile: a job can end before its view knows its id.
+let starts = 0;
+let held: (() => void)[] = [];
+
+/** A view starts a job: ends are held until the returned function is called, once the view told its job's id. */
+export function starting(): () => void {
+  starts += 1;
+  return () => {
+    starts -= 1;
+    if (starts > 0) return;
+    const now = held;
+    held = [];
+    for (const say of now) say();
+  };
+}
+
+/** Says how a job ended, unless a view on screen says it. */
+export function sayEnd(job: string, end: End, words: string): void {
+  const say = () => {
+    if (!shown.get(job)?.(end)) useSaid.getState().say(words);
+  };
+  if (starts > 0) held.push(say);
+  else say();
+}

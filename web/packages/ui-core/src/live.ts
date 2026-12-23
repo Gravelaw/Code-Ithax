@@ -10,7 +10,7 @@ import { useEffect, useRef } from "react";
 import { create } from "zustand";
 import type { TestRow } from "./model.ts";
 import { all, outdated } from "./queries.ts";
-import { type End, isTold, useSaid } from "./said.ts";
+import { type End, sayEnd } from "./said.ts";
 import { num } from "./views/words.ts";
 
 export type WatchState = "off" | "watching" | "polling" | "stopped";
@@ -145,11 +145,12 @@ export function forgetUntyped(id: string): void {
 const ENDED = new Set(["job.done", "job.failed", "job.cancelled"]);
 
 /** What each server event means for cached data and the live store. `unknownJob` is told when an
- * event names a job the store has not seen and does not say its type. */
+ * event names a job the store has not seen and does not say its type. `here` is the workspace on screen. */
 export function applyEvent(
   client: QueryClient,
   ev: ServerEvent,
   unknownJob?: (workspace: string, id: string) => void,
+  here: string | undefined = ev.workspace ?? undefined,
 ): void {
   const ws = ev.workspace ?? undefined;
   const d = ev.data;
@@ -242,10 +243,10 @@ export function applyEvent(
     const known = useLive.getState().jobs[id];
     const type = d.type ? String(d.type) : (known?.type ?? "");
     // Only what the person started: not the server's own (after a save, for one), an agent's, nor one whose start
-    // this page does not know. A view that shows the end in a status or an alert of its own says it itself.
-    if (ENDED.has(ev.type) && known?.startedBy === "user") {
+    // this page does not know, nor in another workspace, whose result would sound like this one's. A view that shows the end in a status or an alert of its own says it itself.
+    if (ENDED.has(ev.type) && known?.startedBy === "user" && ws === here) {
       const end = { state: ev.type.slice("job.".length), result: d.result as End["result"] };
-      if (!isTold(id, end)) useSaid.getState().say(endWords(type, ev.type, d.result));
+      sayEnd(id, end, endWords(type, ev.type, d.result));
     }
     useLive.setState((s) => {
       const jobs = { ...s.jobs };
@@ -306,7 +307,14 @@ export function useLiveEvents(
     };
     const stream = openEventStream({
       ...(connect ? { connect } : {}),
-      onEvent: (ev) => applyEvent(client, ev, (w, id) => void loadJobs(api, w, [id]).catch(() => forgetUntyped(id))),
+      onEvent: (ev) =>
+        applyEvent(
+          client,
+          ev,
+          (w, id) => void loadJobs(api, w, [id]).catch(() => forgetUntyped(id)),
+          // Before the workspaces are read there is none on screen, and nothing to say.
+          current.current ?? "",
+        ),
       onResync: () => {
         refresh();
         void client.invalidateQueries();

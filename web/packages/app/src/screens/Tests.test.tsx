@@ -77,8 +77,8 @@ function setup(
     flakyError?: boolean;
     listError?: boolean;
     // The first job fails or is cancelled; its retry (j2) ends well. "mixed": discovery (j1) is cancelled
-    // and a test run (j3) fails.
-    jobFails?: boolean | "cancelled" | "mixed";
+    // and a test run (j3) fails. "both": each of the two fails.
+    jobFails?: boolean | "cancelled" | "mixed" | "both";
     notInstalled?: { framework: string; folder: string }[]; // folders the discovery left out
     // The workspace starts untrusted: starts are refused as untrusted_workspace until `trust.now` is set.
     untrusted?: boolean;
@@ -144,7 +144,8 @@ function setup(
       ) {
         if (fail) return undefined;
         if (!trust.now) return "untrusted";
-        if (opts.jobFails === "mixed" && url.pathname.endsWith("/tests/run")) return { job_id: "j3" };
+        if ((opts.jobFails === "mixed" || opts.jobFails === "both") && url.pathname.endsWith("/tests/run"))
+          return { job_id: "j3" };
         return { job_id: "j1" };
       }
       if (url.pathname === "/api/v1/ws/w1/jobs/j1" && opts.jobFails)
@@ -705,6 +706,19 @@ describe("Tests screen", () => {
     expect((await screen.findByRole("alert")).textContent).toContain("The test run failed: pytest crashed");
     expect(screen.getByRole("button", { name: "Retry the test run" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Retry the test discovery" })).toBeNull();
+  });
+
+  it("shows the failure of the run started last, not an earlier one's (NFR-11)", async () => {
+    const user = userEvent.setup();
+    setup(undefined, { jobFails: "both" });
+    await screen.findByRole("rowgroup", { name: "tests/test_area.py" });
+    const alert = () => screen.queryByRole("alert")?.textContent;
+    await user.click(screen.getByRole("button", { name: "Find tests" }));
+    await waitFor(() => expect(alert()).toContain("The test discovery failed"));
+    await user.click(screen.getByRole("button", { name: "Run all tests" }));
+    await waitFor(() => expect(alert()).toContain("The test run failed"));
+    await user.click(screen.getByRole("button", { name: "Find tests" }));
+    await waitFor(() => expect(alert()).toContain("The test discovery failed"));
   });
 
   it("retries a test job that was cancelled", async () => {

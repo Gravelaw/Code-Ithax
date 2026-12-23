@@ -248,7 +248,8 @@ export function IndexStatusScreen() {
           <>
             {`${plural(total, "file")} · ${num(counts.fresh ?? 0)} fresh`}
             {watch && ` · ${watchWords(watch.state, watch.reason)}`}
-            {job && <span role="status">{` · ${jobWords(job)}`}</span>}
+            {/* Not a status of its own: the status line says it aloud. */}
+            {job && ` · ${jobWords(job)}`}
           </>
         ) : undefined
       }

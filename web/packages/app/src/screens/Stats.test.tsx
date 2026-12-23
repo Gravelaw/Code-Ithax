@@ -22,6 +22,12 @@ const lang = (l: string, code: number, share: number) => ({
   code_share: share,
 });
 
+// Reading the git history fails, after it read a part.
+let walkFails = false;
+afterEach(() => {
+  walkFails = false;
+});
+
 // What is asked for the folder "slow" waits until the test lets it go.
 let waiting: (() => void)[] = [];
 const release = () => {
@@ -63,6 +69,7 @@ function setup(trend: unknown = TREND, trusted?: boolean, at = "/stats") {
     const url = new URL(req.url);
     requests.push(url);
     if (url.searchParams.get("prefix") === "slow") await new Promise<void>((go) => waiting.push(go));
+    const walked = () => requests.some((u) => u.pathname === "/api/v1/ws/w1/jobs/walk1");
     const body = (() => {
       if (url.pathname === "/api/v1/hello") return { version: "0.1.0" };
       if (url.pathname === "/api/v1/ws") return [{ id: "w1", name: "shapes", root: "/s", watch: "off", trusted }];
@@ -101,11 +108,14 @@ function setup(trend: unknown = TREND, trusted?: boolean, at = "/stats") {
         };
       if (url.pathname === "/api/v1/ws/w1/stats/trend") return trend;
       if (url.pathname === "/api/v1/ws/w1/history/walk") return { job_id: "walk1" };
-      if (url.pathname === "/api/v1/ws/w1/jobs/walk1") return { id: "walk1", type: "history.walk", state: "done" };
+      if (url.pathname === "/api/v1/ws/w1/jobs/walk1")
+        return walkFails
+          ? { id: "walk1", type: "history.walk", state: "failed", result: { error: "git ended early" } }
+          : { id: "walk1", type: "history.walk", state: "done" };
       if (url.pathname === "/api/v1/ws/w1/history/hotspots") {
         const prefix = url.searchParams.get("prefix") ?? "";
         const commits = Number(url.searchParams.get("commits"));
-        if (prefix === "unread") return { walked: 0, commits, total: 0, items: [] };
+        if (prefix === "unread") return { walked: walkFails && walked() ? 40 : 0, commits, total: 0, items: [] };
         if (prefix === "broken") return "500";
         if (prefix === "docs") return { walked: 80, commits, total: 0, items: [] };
         const hot = (name: string, changes: number, lines: number) => ({
@@ -574,6 +584,26 @@ describe("project stats", () => {
     await user.click(within(block).getByRole("button", { name: "parse" }));
     await waitFor(() => expect(history.location.pathname).toBe("/explorer"));
     expect(new URLSearchParams(history.location.search).get("symbol")).toBe("py:app/a.py:parse");
+  });
+
+  it("says at once that a read of the git history failed, also after it read a part (NFR-11)", async () => {
+    const user = userEvent.setup();
+    walkFails = true;
+    const failed = "The history read failed: git ended early. See Jobs for its result.";
+    const { history } = setup();
+    const block = await screen.findByRole("region", { name: "Hotspots" });
+    inFolder(history, "unread");
+    await user.click(await within(block).findByRole("button", { name: "Read the git history" }));
+    expect((await within(block).findByRole("alert")).textContent).toBe(failed);
+    // The part it read is scored, and the failure and its Retry stay.
+    expect(await within(block).findByText(/commits read times lines now|changed in the latest/)).toBeTruthy();
+    expect(within(block).getByRole("alert").textContent).toBe(failed);
+    expect(within(block).getByRole("button", { name: "Retry the history read" })).toBeTruthy();
+    cleanup();
+    setup({ ...TREND, uncounted: true });
+    const trend = await screen.findByRole("region", { name: "Trend" });
+    await user.click(await within(trend).findByRole("button", { name: "Add earlier commits" }));
+    expect((await within(trend).findByRole("alert")).textContent).toBe(failed);
   });
 
   it("offers to read the git history before any hotspot, and says when a folder has none", async () => {

@@ -80,7 +80,10 @@ const RESULT: ImpactResult = {
 
 type Seen = { url: URL; method: string; body: unknown };
 
-function app(path: string, opts: { result?: ImpactResult; status?: number; testsFound?: number } = {}) {
+function app(
+  path: string,
+  opts: { result?: ImpactResult; status?: number; testsFound?: number; runFails?: boolean } = {},
+) {
   const seen: Seen[] = [];
   const workspaces = [{ id: "w1", name: "shapes", root: "/s", watch: "off" }];
   const fetch = (async (req: Request) => {
@@ -103,7 +106,13 @@ function app(path: string, opts: { result?: ImpactResult; status?: number; tests
     if (p === "/api/v1/ws/w1/tests" && opts.testsFound !== undefined)
       return json(200, { total: opts.testsFound, offset: 0, items: [] });
     if (p === "/api/v1/ws/w1/jobs/j1")
-      return json(200, { id: "j1", type: "tests.run", state: "done", progress: 1, result: {} });
+      return json(200, {
+        id: "j1",
+        type: "tests.run",
+        state: opts.runFails ? "failed" : "done",
+        progress: 1,
+        result: opts.runFails ? { error: "pytest crashed" } : {},
+      });
     return json(404, { status: 404 });
   }) as unknown as typeof globalThis.fetch;
   const history = createMemoryHistory({ initialEntries: [path] });
@@ -125,6 +134,18 @@ const rows = (name: string) =>
 afterEach(cleanup);
 
 describe("impact", () => {
+  it("says at once that the run of the tests failed (NFR-11)", async () => {
+    const user = userEvent.setup();
+    app("/impact", { runFails: true });
+    await user.click(await screen.findByRole("textbox", { name: "Diff" }));
+    await user.paste(DIFF);
+    await user.click(screen.getByRole("button", { name: "Show impact" }));
+    await user.click(await screen.findByRole("button", { name: "Run these 2" }));
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "The test run failed: pytest crashed. See Jobs for its result.",
+    );
+  });
+
   it("weighs a pasted diff: changed code, callers, entry points and the tests to run, which it runs (ADPT-03, UC-09)", async () => {
     const user = userEvent.setup();
     const { seen, history, impacts } = app("/impact");

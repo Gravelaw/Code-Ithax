@@ -79,7 +79,7 @@ it. A script did the usual steps in the browser and listened to the live regions
 | Add, change or delete a note, a bookmark, a word or a saved case; open a folder; change a cluster | Nothing | "Note added", and so on |
 | Trace an error | Nothing | "Traced: KeyError, 'x'" |
 | A job the person started ends, such as a test run | The progress stopped | "Running tests: finished, 1,204 passed, 2 failed" |
-| The progress of a test run on the Tests screen | Read twice, there and in the status line | Read once, in the panels too |
+| The progress of a job on the Tests and Index status screens | Read twice, there and in the status line | Read once, in the panels too |
 | Five errors, such as "Could not trace it", and the error of a job started from Stats, Impact, History or Run | Shown only | Read at once (`role="alert"`) |
 
 A job the server starts by itself, such as the index pass after a save, or that an agent starts, says nothing at its

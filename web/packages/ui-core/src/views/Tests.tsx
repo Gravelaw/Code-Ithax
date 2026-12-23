@@ -207,8 +207,9 @@ function TestActions(props: { ws: string; tests: TestRow[]; read: boolean; disco
   );
   const busy = Boolean(live) || discover.running || runAll.running || runFailed.running;
   // The run whose problem is shown, which Retry starts again.
-  // A run with a problem to show comes first; a cancelled one has none but can still be retried.
-  const runs = [discover, runAll, runFailed];
+  // A run with a problem to show comes first, the one started last before the others; a cancelled one has none
+  // but can still be retried.
+  const runs = [discover, runAll, runFailed].sort((a, b) => b.order - a.order);
   const shown = runs.find((r) => r.error) ?? runs.find((r) => r.retry);
   // Untrusted: say how to trust it, up front and in place of the refusal, until the workspace is trusted.
   const { workspace } = useWorkspace();

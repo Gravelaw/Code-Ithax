@@ -17,7 +17,7 @@ How the components come together in each screen. Every web screen uses the same 
 tests: finished, 12 passed"), for screen readers. A change names its words in its mutation's `meta` (`said`). A view
 that shows its own status or error (`role="status"`, `role="alert"`) does not use it, or it would be read twice: a
 view that follows a job shows its error as an alert and tells `useJobRun` which other ends it says itself. Only jobs
-the person started are said, not the server's own or an agent's. The panels in VS Code and JupyterLab have no status
+the person started in this workspace are said, not the server's own or an agent's. The panels in VS Code and JupyterLab have no status
 line, so their root says the running job in a second such line.
 
 **Narrow windows** (900 px and under, which a window zoomed in is too; WCAG 1.4.10): the areas stack in one
