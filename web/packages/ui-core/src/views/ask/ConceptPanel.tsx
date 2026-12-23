@@ -41,12 +41,13 @@ export function ConceptPanel(props: {
       }
     },
   });
-  if (one.isError) return <p className="cx-empty">Could not load this word. {one.error.message}</p>;
-  if (one.isPending) return <p className="cx-faint">Loading.</p>;
+  const failed = one.isError && <p className="cx-empty">Could not load this word. {one.error.message}</p>;
+  if (one.data === undefined) return failed || <p className="cx-faint">Loading.</p>;
   const c = one.data;
   return (
     <div className="cx-ask-panel">
       <h2 className="cx-focus-title">{c?.term ?? term}</h2>
+      {failed /* a refresh: what was read before stays, and what is being typed */}
       {c ? (
         <>
           <p>{c.meaning || "No meaning written yet."}</p>
@@ -75,7 +76,7 @@ export function ConceptPanel(props: {
           This is not one of the project's words yet. Add it with a meaning, and with other words the code uses for it.
         </p>
       )}
-      <Decide key={`${c?.status}:${c?.meaning}:${c?.aliases}`} ws={ws} term={c?.term ?? term} concept={c} />
+      <Decide ws={ws} term={c?.term ?? term} concept={c} />
       {c && c.code.length > 0 && (
         <>
           <h3 className="cx-focus-title">Its code</h3>
@@ -119,18 +120,25 @@ export function ConceptPanel(props: {
 function Decide({ ws, term, concept }: { ws: string; term: string; concept: Concept | null }) {
   const api = useApi();
   const client = useQueryClient();
-  const [meaning, setMeaning] = useState(concept?.meaning ?? "");
-  const [aliases, setAliases] = useState((concept?.aliases ?? []).join(", "));
-  const [editing, setEditing] = useState(concept === null);
+  const now = { meaning: concept?.meaning ?? "", aliases: (concept?.aliases ?? []).join(", ") };
+  // What is being typed, and the concept it is for (none yet for a word being added). It stays when the code
+  // is indexed again and the word is read anew, but is never saved for another word that stands for this one.
+  const [typed, setTyped] = useState<(typeof now & { key?: string }) | null>(null);
+  const mine = !concept || (typed?.key ? typed.key === concept.key : concept.status === "draft");
+  const draft = mine ? typed : null;
+  const setDraft = (d: typeof now | null) => setTyped(d && { ...d, key: concept?.key });
+  const editing = draft !== null || concept === null;
+  const { meaning, aliases } = draft ?? now;
   const path = { params: { path: { ws }, query: { term } } };
   const save = useMutation({
     mutationFn: async (d: Decision | null) => {
       if (d) await api.PUT("/api/v1/ws/{ws}/concept", { ...path, body: d });
       else await api.DELETE("/api/v1/ws/{ws}/concept", path);
     },
-    onSuccess: () => {
-      setEditing(false);
-      for (const key of ["concept", "concepts", "explore"]) void client.invalidateQueries({ queryKey: [key, ws] });
+    onSuccess: async () => {
+      for (const key of ["concepts", "explore"]) void client.invalidateQueries({ queryKey: [key, ws] });
+      await client.invalidateQueries({ queryKey: ["concept", ws] });
+      setDraft(null); // once the word shown is the one saved
     },
   });
   const as = (status: Decision["status"]) =>
@@ -151,7 +159,7 @@ function Decide({ ws, term, concept }: { ws: string; term: string; concept: Conc
               rows={3}
               maxLength={MAX_MEANING}
               value={meaning}
-              onChange={(e) => setMeaning(e.target.value)}
+              onChange={(e) => setDraft({ meaning: e.target.value, aliases })}
             />
           </label>
           <label className="cx-field-label">
@@ -159,7 +167,7 @@ function Decide({ ws, term, concept }: { ws: string; term: string; concept: Conc
             <input
               className="cx-input"
               value={aliases}
-              onChange={(e) => setAliases(e.target.value)}
+              onChange={(e) => setDraft({ meaning, aliases: e.target.value })}
               placeholder="with commas between them"
             />
           </label>
@@ -172,7 +180,7 @@ function Decide({ ws, term, concept }: { ws: string; term: string; concept: Conc
           </button>
         )}
         {!editing && (
-          <button type="button" className="cx-button" onClick={() => setEditing(true)}>
+          <button type="button" className="cx-button" onClick={() => setDraft(now)}>
             Edit
           </button>
         )}
@@ -183,7 +191,7 @@ function Decide({ ws, term, concept }: { ws: string; term: string; concept: Conc
         )}
         {concept && concept.status !== "draft" && (
           <button type="button" className="cx-button" disabled={save.isPending} onClick={() => save.mutate(null)}>
-            {concept.symbols > 0 ? "Back to the draft" : "Delete"}
+            {concept.in_code ? "Back to the draft" : "Delete"}
           </button>
         )}
       </div>

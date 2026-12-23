@@ -881,6 +881,8 @@ class ConceptLinkOut(BaseModel):
 
 
 class ConceptDetailOut(ConceptOut):
+    key: str  # the same for every written form of the word: parcel, Parcels
+    in_code: bool  # the code has the word itself, so without a decision it is a draft; else it is gone
     code: list[ConceptCodeOut]  # at most 20: its home, then types, then the most used
     related: list[ConceptLinkOut]  # at most 12, most links first
 
@@ -893,7 +895,9 @@ class ExploreOut(BaseModel):
     budget: int
     tokens: int  # about how many `text` takes
     steps: list[ExploreStepOut]  # in reading order: callers before what they call
-    links: list[ExploreLinkOut]  # calls and subclassing between the steps
+    links: list[
+        ExploreLinkOut
+    ]  # between the steps: calls, inherits, overrides, passes (hands on by name), reads (a property)
     more: list[ExploreMoreOut]  # the next best matches, by name only
     text: str  # the same answer as one text, as agents get it
 

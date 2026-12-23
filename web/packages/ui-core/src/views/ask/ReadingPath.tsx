@@ -46,26 +46,29 @@ function StepCode({ ws, step }: { ws: string; step: Step }) {
       {source.data.stale && (
         <p className="cx-faint">This file changed since it was indexed, so the lines may be off.</p>
       )}
-      <pre className="cx-code cx-source">
-        {highlight(source.data.lines, langOf(step.path)).map((toks, i) => {
-          const n = (source.data?.start_line ?? step.start_line) + i;
-          return (
-            <span key={n} className={marked.has(n) ? "cx-source-line cx-source-hit" : "cx-source-line"}>
-              <span className="cx-source-n" aria-hidden="true">
-                {n}
-              </span>
-              {marked.has(n) ? (
-                <mark>
+      <figure className="cx-figure" aria-label={`Code of ${step.name}`}>
+        {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a box that scrolls takes focus, so keys scroll it (2.1.1) */}
+        <pre className="cx-code cx-source" tabIndex={0}>
+          {highlight(source.data.lines, langOf(step.path)).map((toks, i) => {
+            const n = (source.data?.start_line ?? step.start_line) + i;
+            return (
+              <span key={n} className={marked.has(n) ? "cx-source-line cx-source-hit" : "cx-source-line"}>
+                <span className="cx-source-n" aria-hidden="true">
+                  {n}
+                </span>
+                {marked.has(n) ? (
+                  <mark>
+                    <SyntaxText toks={toks} />
+                  </mark>
+                ) : (
                   <SyntaxText toks={toks} />
-                </mark>
-              ) : (
-                <SyntaxText toks={toks} />
-              )}
-              {"\n"}
-            </span>
-          );
-        })}
-      </pre>
+                )}
+                {"\n"}
+              </span>
+            );
+          })}
+        </pre>
+      </figure>
       {end < step.end_line && (
         <button type="button" className="cx-button" onClick={() => setAll(true)}>
           Show all {total} lines{later > 0 && ` (${later} more marked)`}
@@ -83,6 +86,15 @@ export function bestStep<S extends Pick<Step, "matched" | "detail">>(steps: read
 
 const stepId = (n: number) => `cx-ask-step-${n}`;
 
+/** How a step uses another one, by the kinds of the links. "Hands on" is a function given to another by name,
+ * which runs it later (ADR-87). */
+const JOINED: [string, string[]][] = [
+  ["Calls", ["calls"]],
+  ["Hands on", ["passes"]],
+  ["Reads", ["reads"]],
+  ["Builds on", ["inherits", "overrides"]],
+];
+
 /** "Calls 3 save, 4 commit": the other steps this one is joined to, each going to that step. */
 function Joined({ words, steps, onStep }: { words: string; steps: Step[]; onStep: (s: Step) => void }) {
   if (steps.length === 0) return null;
@@ -98,10 +110,27 @@ function Joined({ words, steps, onStep }: { words: string; steps: Step[]; onStep
   );
 }
 
+/** What a question found, in a line. */
+export function Found({ answer: { steps, missing } }: { answer: Answer }) {
+  if (steps.length === 0)
+    return (
+      <p className="cx-empty">
+        Nothing in the code matches these words. Clear the question to see the words this project uses, or ask with a
+        name from the code.
+      </p>
+    );
+  return (
+    <p className="cx-faint">
+      {steps.length === 1 ? "1 place to read." : `${steps.length} places to read, callers before what they call.`}
+      {missing.length > 0 && ` Not found in the code: ${missing.join(", ")}.`}
+    </p>
+  );
+}
+
 /** The answer to a question (NAV-05): the symbols to read in order, callers first, each with what it is,
  * how it joins the others, and its code when opened. */
 export function ReadingPath({ ws, answer, onWord }: { ws: string; answer: Answer; onWord: (term: string) => void }) {
-  const { steps, links, more, missing, concepts } = answer;
+  const { steps, links, more, concepts } = answer;
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set(bestStep(steps) ? [bestStep(steps)?.id ?? ""] : []));
   const toggle = (id: string) =>
     setOpen((was) => {
@@ -126,17 +155,8 @@ export function ReadingPath({ ws, answer, onWord }: { ws: string; answer: Answer
           : {c.meaning || "no meaning written yet"}
         </p>
       ))}
-      {steps.length === 0 ? (
-        <p className="cx-empty">
-          Nothing in the code matches these words. Clear the question to see the words this project uses, or ask with a
-          name from the code.
-        </p>
-      ) : (
+      {steps.length > 0 && (
         <>
-          <p className="cx-faint">
-            {steps.length === 1 ? "1 place to read." : `${steps.length} places to read, callers before what they call.`}
-            {missing.length > 0 && ` Not found in the code: ${missing.join(", ")}.`}
-          </p>
           <ol className="cx-ask-steps" aria-label="Reading order">
             {steps.map((s) => {
               const isOpen = open.has(s.id);
@@ -161,16 +181,14 @@ export function ReadingPath({ ws, answer, onWord }: { ws: string; answer: Answer
                   <div className="cx-ask-body">
                     {s.doc && <p className="cx-ask-doc">{s.doc}</p>}
                     <p className="cx-ask-links">
-                      <Joined
-                        words="Calls"
-                        steps={joined(from.filter((l) => l.kind === "calls").map((l) => l.dst))}
-                        onStep={go}
-                      />
-                      <Joined
-                        words="Builds on"
-                        steps={joined(from.filter((l) => l.kind !== "calls").map((l) => l.dst))}
-                        onStep={go}
-                      />
+                      {JOINED.map(([words, kinds]) => (
+                        <Joined
+                          key={words}
+                          words={words}
+                          steps={joined(from.filter((l) => kinds.includes(l.kind)).map((l) => l.dst))}
+                          onStep={go}
+                        />
+                      ))}
                     </p>
                     {isOpen && (
                       <>
