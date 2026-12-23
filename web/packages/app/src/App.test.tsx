@@ -1,12 +1,15 @@
 import { createApiClient } from "@codeithax/api-client";
+import { FALLBACKS, onDemand } from "@codeithax/ui-core/routes.tsx";
 import { applyTheme, useLayout, useTheme } from "@codeithax/ui-core/theme.ts";
 import { recentOf, TRAIL_KEPT, tailOf, useTrail } from "@codeithax/ui-core/trail.ts";
-import { ScreenError } from "@codeithax/ui-core/views/Fallback.tsx";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   createMemoryHistory,
   createRootRoute,
+  createRoute,
   createRouter,
+  Link,
+  Outlet,
   type RouterHistory,
   RouterProvider,
 } from "@tanstack/react-router";
@@ -552,19 +555,37 @@ describe("shell chrome", () => {
     vi.restoreAllMocks();
   });
 
-  it("asks for a reload, not another try, when a screen's code could not be loaded", async () => {
-    const lost = new TypeError("Failed to fetch dynamically imported module: http://127.0.0.1:1/assets/Notes-x.js");
+  // Chromium's words, and WebKit's for the index page sent in place of a file.
+  it.each([
+    "Failed to fetch dynamically imported module: http://127.0.0.1:1/assets/Notes-x.js",
+    "'text/html' is not a valid JavaScript MIME type.",
+  ])("keeps the app and asks for a reload, not another try, when a screen's code is not there: %s", async (said) => {
     const root = createRootRoute({
-      component: () => <ScreenError error={lost} reset={() => {}} />,
+      component: () => (
+        <>
+          <Link to="/notes">Notes</Link>
+          <Outlet />
+        </>
+      ),
     });
-    render(
-      <RouterProvider
-        router={createRouter({ routeTree: root, history: createMemoryHistory({ initialEntries: ["/"] }) }) as never}
-      />,
-    );
+    const notes = createRoute({
+      getParentRoute: () => root,
+      path: "/notes",
+      component: onDemand(() => Promise.reject<{ Notes: () => null }>(new TypeError(said)), "Notes"),
+    });
+    const router = createRouter({
+      routeTree: root.addChildren([notes]),
+      history: createMemoryHistory({ initialEntries: ["/"] }),
+      ...FALLBACKS,
+    });
+    render(<RouterProvider router={router as never} />);
+    await userEvent.setup().click(await screen.findByRole("link", { name: "Notes" }));
     expect((await screen.findByRole("alert")).textContent).toMatch(/^Its code could not be loaded/);
+    expect(screen.getByRole("link", { name: "Notes" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
     expect(screen.getByRole("button", { name: "Reload the page" })).toBeTruthy();
+    // The router notes here that it reloaded the page by itself.
+    expect(Object.keys(sessionStorage).filter((k) => k.startsWith("tanstack_router_reload"))).toEqual([]);
   });
 });
 

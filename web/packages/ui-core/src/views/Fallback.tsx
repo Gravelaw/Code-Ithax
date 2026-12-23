@@ -17,8 +17,12 @@ export function NotFound() {
   );
 }
 
-/** What browsers say when a screen's code could not be fetched (Chromium, Firefox, WebKit). */
-const NOT_LOADED = /dynamically imported module|importing a module script failed/i;
+/** A screen's code could not be fetched, whatever words the browser has for it. */
+export class NotLoaded extends Error {
+  constructor(cause: unknown) {
+    super(String(cause), { cause });
+  }
+}
 
 /** A screen that failed, or whose code could not be loaded (the server stopped, or was updated while the page
  * was open): what went wrong and what to do, with the rest of the app still working around it. */
@@ -26,7 +30,7 @@ export function ScreenError({ error, reset }: ErrorComponentProps) {
   const router = useRouter();
   const said = error instanceof Error && error.message ? error.message : String(error);
   // The page keeps a failed load, so only a reload asks for the code again.
-  const notLoaded = NOT_LOADED.test(said);
+  const notLoaded = error instanceof NotLoaded;
   return (
     <Panes title="This screen could not be shown">
       <p role="alert">

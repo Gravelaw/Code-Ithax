@@ -513,6 +513,9 @@ def test_serves_web_app_with_deep_links(services: Services, tmp_path: Path) -> N
         assert c.get("/").text == "<div id=root></div>"
         js = c.get("/assets/app.js")
         assert js.text == "console.log(1)" and "immutable" in js.headers["cache-control"]
+        # A file of a version since replaced is missing, not the page under a script's name.
+        gone = c.get("/assets/app-old.js")
+        assert gone.status_code == 404 and "root" not in gone.text and gone.headers["cache-control"] == "no-store"
         assert c.get("/ws/w1/explorer").text == "<div id=root></div>"  # client-side route
         assert c.get("/..%2Fsecret.txt").text == "<div id=root></div>"  # never leaves the folder
         missing = c.get("/api/v1/nope")

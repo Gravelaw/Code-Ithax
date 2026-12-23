@@ -19,7 +19,7 @@ from typing import Annotated, Any, Literal, TypeVar
 
 import anyio
 from fastapi import FastAPI, Query, Request, WebSocket, WebSocketDisconnect
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
 from fastapi.routing import APIRoute
 from mcp.server.transport_security import TransportSecuritySettings
 from pydantic import BaseModel, ConfigDict
@@ -1208,6 +1208,9 @@ def create_app(services: Services, token: str, port: int, webui: Path = WEBUI) -
         if path and target.is_relative_to(root) and target.is_file():
             cache = "public, max-age=31536000, immutable" if path.startswith("assets/") else "no-cache"
             return FileResponse(target, headers={"cache-control": cache})
+        if path.startswith("assets/"):
+            # An open page asks for its own version's files, gone after an update: no page stands in for one.
+            return PlainTextResponse("not found", 404, headers={"cache-control": "no-store"})
         return FileResponse(index, headers={"cache-control": "no-cache"})
 
     return app
