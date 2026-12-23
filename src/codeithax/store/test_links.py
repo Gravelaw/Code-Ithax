@@ -42,18 +42,35 @@ _TESTS_SQL = f"""
       EXISTS (SELECT 1 FROM idx.symbols t JOIN idx.files tf ON tf.id=t.file_id WHERE t.sid=s.sid AND {_IS_TEST})
       OR (s.kind={int(SymbolKind.MODULE)} AND f.lang IN ('js', 'ts', 'cpp') AND NOT {_HAS_TEST}))"""
 _WALK = f"({int(EdgeKind.CALLS)}, {int(EdgeKind.REFERENCES)})"
-_STATIC_SQL = f"""
-    WITH RECURSIVE src(sid) AS (SELECT value FROM json_each(?)),
-    walk(test, node, conf, res, depth) AS (
-      SELECT e.src, e.dst, e.confidence, e.resolver, 1 FROM src JOIN idx.edges e ON e.src=src.sid
-      WHERE e.kind IN {_WALK} AND e.state=0
-      UNION
-      SELECT w.test, e.dst, MIN(w.conf, e.confidence), MIN(w.res, e.resolver), 2
-      FROM walk w JOIN idx.edges e ON e.src=w.node
-      WHERE w.depth=1 AND e.kind IN {_WALK} AND e.state=0)
-    SELECT w.test, w.node, MAX(w.conf), w.res FROM walk w JOIN idx.symbols t ON t.sid=w.node
-    JOIN idx.files f ON f.id=t.file_id
-    WHERE f.is_test_file=0 AND w.node<>w.test GROUP BY w.test, w.node"""
+_STEPS_SQL = f"""
+    SELECT e.src, e.dst, e.confidence, e.resolver, f.is_test_file
+    FROM json_each(?) t CROSS JOIN idx.edges e ON e.src=t.value
+    LEFT JOIN idx.symbols s ON s.sid=e.dst LEFT JOIN idx.files f ON f.id=s.file_id
+    WHERE e.kind IN {_WALK} AND e.state=0"""
+
+Reached = dict[tuple[int, int], tuple[int, int]]  # (test, code) -> the confidence and resolver of its best way there
+
+
+def _reached(c: sqlite3.Connection, tests: list[int]) -> Reached:
+    """What each test reaches in one or two steps, at the lowest confidence on the way: the best way counts, and of
+    equal ones that of the better resolver. Joined here and not in SQL: a project's 100,000 links are 45,000 first
+    steps through 5,000 symbols, and a recursive query drops doubles among all of them at three times the cost."""
+    best: Reached = {}
+    rows = c.cursor()
+    rows.row_factory = None  # plain tuples
+    first = rows.execute(_STEPS_SQL, (json.dumps(tests),)).fetchall()
+    second: dict[int, list[tuple[int, int, int]]] = defaultdict(list)
+    for src, dst, conf, res, in_tests in rows.execute(_STEPS_SQL, (json.dumps(sorted({r[1] for r in first})),)):
+        if in_tests == 0:
+            second[src].append((dst, conf, res))
+    for test, node, conf, res, in_tests in first:
+        if in_tests == 0 and node != test and (conf, res) > best.get((test, node), (0, 0)):
+            best[test, node] = (conf, res)
+        for code, conf2, res2 in second.get(node, ()):
+            way = (min(conf, conf2), min(res, res2))
+            if code != test and way > best.get((test, code), (0, 0)):
+                best[test, code] = way
+    return best
 
 
 def code_names(name: str, kind: int) -> list[str]:
@@ -97,9 +114,9 @@ def wanted_links(c: sqlite3.Connection) -> set[tuple[int, int, int, int, int]]:
     files only, not every symbol (NFR-02)."""
     tests = c.execute(_TESTS_SQL).fetchall()
     file_of = {int(t[0]): int(t[1]) for t in tests}
-    links: set[tuple[int, int, int, int, int]] = set()
-    for test, node, conf, res in c.execute(_STATIC_SQL, (json.dumps(sorted(file_of)),)):
-        links.add((test, node, res, conf, file_of[test]))
+    links = {
+        (test, code, res, conf, file_of[test]) for (test, code), (conf, res) in _reached(c, sorted(file_of)).items()
+    }
     names: dict[tuple[str, str], list[int]] = defaultdict(list)  # (family, code name) -> tests
     stems: dict[tuple[str, str], list[int]] = defaultdict(list)  # (family, file stem) -> test modules
     for sid, _, kind, name, lang, _ in tests:
