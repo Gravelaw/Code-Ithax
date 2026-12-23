@@ -312,7 +312,9 @@
 }
 /* The faint-lines line stays one line, whatever it names, so the drawing under it never moves. */
 .cx-one-line {
+  display: -webkit-box;
+  height: calc(2 * var(--type-body-line, 1.5em));
   overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }

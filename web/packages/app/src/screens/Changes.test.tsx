@@ -410,8 +410,8 @@ describe("changes", () => {
       graph: (url) =>
         answer(url.searchParams.get("include_outside") === "true" ? [own, { ...own, name: "len", line: 4 }] : [own]),
     });
-    const block = await screen.findByRole("region", { name: "Edges changed" });
-    await user.click(within(block).getByRole("button", { name: "Compare edges" }));
+    const block = await screen.findByRole("region", { name: "Connections changed" });
+    await user.click(within(block).getByRole("button", { name: "Compare connections" }));
     expect(await within(block).findByText(/^1 more uses a name from outside the project/)).toBeTruthy();
     expect(within(block).queryByRole("button", { name: /calls len/ })).toBeNull();
     await user.click(within(block).getByRole("button", { name: "Show them" }));
@@ -479,9 +479,9 @@ describe("changes", () => {
         return edges;
       },
     });
-    const block = await screen.findByRole("region", { name: "Edges changed" });
+    const block = await screen.findByRole("region", { name: "Connections changed" });
     expect(seen.some((x) => x.url.pathname.endsWith("/history/graph"))).toBe(false);
-    await user.click(within(block).getByRole("button", { name: "Compare edges" }));
+    await user.click(within(block).getByRole("button", { name: "Compare connections" }));
     expect(
       await within(block).findByText("3 added and 1 removed between HEAD and the working folder, in 2 files compared."),
     ).toBeTruthy();
@@ -489,7 +489,7 @@ describe("changes", () => {
     expect([req?.get("from_rev"), req?.get("to_rev"), req?.get("prefix")]).toEqual(["HEAD", "working", ""]);
     // The target's note: none when resolved in the file or through an import.
     expect(
-      within(within(block).getByRole("list", { name: "Edges added" }))
+      within(within(block).getByRole("list", { name: "Connections added" }))
         .getAllByRole("listitem")
         .map((li) => li.textContent),
     ).toEqual([
@@ -497,7 +497,7 @@ describe("changes", () => {
       "+ area calls helpers line 4 · matched by name only",
       "+ app/area.py imports app/geo.py line 1",
     ]);
-    expect(within(block).getByRole("list", { name: "Edges removed" }).textContent).toBe(
+    expect(within(block).getByRole("list", { name: "Connections removed" }).textContent).toBe(
       "− helpers imports math.hypot line 1 · no symbol known",
     );
     // A source the index no longer holds says so rather than open a missing symbol.
@@ -513,10 +513,10 @@ describe("changes", () => {
     await user.clear(within(block).getByRole("textbox", { name: "From" }));
     await user.type(within(block).getByRole("textbox", { name: "From" }), "HEAD~3");
     await user.type(within(block).getByRole("textbox", { name: "To" }), "HEAD");
-    await user.click(within(block).getByRole("button", { name: "Compare edges" }));
+    await user.click(within(block).getByRole("button", { name: "Compare connections" }));
     expect(
       await within(block).findByText(
-        "No edge added or removed between HEAD~3 and HEAD (1 file compared). Not all are shown: choose a folder to see the rest.",
+        "No connection added or removed between HEAD~3 and HEAD (1 file compared). Not all are shown: choose a folder to see the rest.",
       ),
     ).toBeTruthy();
     expect(seen.at(-1)?.url.searchParams.get("to_rev")).toBe("HEAD");
@@ -524,13 +524,13 @@ describe("changes", () => {
     expect(within(block).queryByText(/Could not open/)).toBeNull();
     await user.clear(within(block).getByRole("textbox", { name: "From" }));
     await user.type(within(block).getByRole("textbox", { name: "From" }), "nope");
-    await user.click(within(block).getByRole("button", { name: "Compare edges" }));
-    expect(await within(block).findByText("Could not compare the edges. bad revision nope")).toBeTruthy();
+    await user.click(within(block).getByRole("button", { name: "Compare connections" }));
+    expect(await within(block).findByText("Could not compare the connections. bad revision nope")).toBeTruthy();
     // The folder shown narrows the edges too, and an edge opens its source on the graph.
     await user.clear(within(block).getByRole("textbox", { name: "From" }));
     await user.type(within(block).getByRole("textbox", { name: "From" }), "HEAD");
     await user.clear(within(block).getByRole("textbox", { name: "To" }));
-    await user.click(within(block).getByRole("button", { name: "Compare edges" }));
+    await user.click(within(block).getByRole("button", { name: "Compare connections" }));
     inFolder(history, "app");
     await waitFor(() => expect(seen.at(-1)?.url.searchParams.get("prefix")).toBe("app"));
     await user.click(await within(block).findByRole("button", { name: /area calls Shape\.scale line 3/ }));
@@ -565,8 +565,8 @@ describe("changes", () => {
         removed: [edge("py:app/geo.py:helpers", "hypot")],
       }),
     });
-    const block = await screen.findByRole("region", { name: "Edges changed" });
-    await user.click(within(block).getByRole("button", { name: "Compare edges" }));
+    const block = await screen.findByRole("region", { name: "Connections changed" });
+    await user.click(within(block).getByRole("button", { name: "Compare connections" }));
     // area's check is held; helpers' answers at once that it is gone.
     await user.click(await within(block).findByRole("button", { name: /area calls scale/ }));
     await user.click(within(block).getByRole("button", { name: /helpers calls hypot/ }));
@@ -603,7 +603,7 @@ describe("changes", () => {
     expect(said.textContent).toContain("run git init in the folder and make a first commit");
     expect(screen.queryByText(/Could not read the changes/)).toBeNull();
     expect(screen.queryByText("app")).toBeNull();
-    expect(screen.queryByRole("button", { name: "Compare edges" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Compare connections" })).toBeNull();
     expect(screen.queryByRole("button", { name: "What they affect" })).toBeNull();
     expect(screen.getByRole("button", { name: "Refresh" })).toBeTruthy(); // reads again after git init
   });

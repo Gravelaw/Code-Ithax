@@ -87,7 +87,7 @@ function WorkspaceActions({ ws }: { ws: string }) {
     pyright: async () => must((await api.POST("/api/v1/ws/{ws}/precise/pyright", path)).data) as { job_id: string },
   };
   return (
-    <div className="cx-actions">
+    <div className="cx-actions-stack">
       <Button className="cx-button cx-primary" onPress={reindex.run} isDisabled={reindex.running}>
         {reindex.running ? "Re-indexing the workspace" : "Re-index the workspace"}
       </Button>

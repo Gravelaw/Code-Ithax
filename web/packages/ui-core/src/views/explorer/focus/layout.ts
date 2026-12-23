@@ -147,9 +147,11 @@ export function layout(focus: string, nodes: FocusNode[], edges: FocusEdge[]): D
       a.localeCompare(b),
     );
     for (const [path, members] of files) {
-      const top = members.filter((m) => !m.parent).sort(byName);
+      // What stands in the file itself needs no box of its own: its file box says where it is.
+      const inner = (m: FocusNode) => (m.parent?.endsWith(":<module>") ? undefined : m.parent);
+      const top = members.filter((m) => !inner(m)).sort(byName);
       const groups = new Map<string, FocusNode[]>();
-      for (const m of members) if (m.parent) groups.set(m.parent, [...(groups.get(m.parent) ?? []), m]);
+      for (const m of members) if (m.parent && inner(m)) groups.set(m.parent, [...(groups.get(m.parent) ?? []), m]);
       let row = y + SIZE.head;
       const ids: string[] = [];
       for (const m of top) {

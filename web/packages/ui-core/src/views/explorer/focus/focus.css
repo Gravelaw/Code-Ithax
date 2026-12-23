@@ -42,6 +42,23 @@
   white-space: nowrap;
   cursor: pointer;
 }
+.cx-fnode-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* The name matters most: a long label of the person's own gives way first. */
+.cx-fnode .cx-style-label {
+  display: block;
+  flex-shrink: 100000; /* so much that not a pixel is taken from the name, which would end it in "…" */
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cx-fnode .cx-style-swatch {
+  margin-right: var(--space-1);
+}
 .cx-fnode:hover {
   background: var(--hover);
 }

@@ -75,6 +75,7 @@ function setup(
     flaky?: string[]; // ids the server calls flaky
     historyError?: boolean;
     flakyError?: boolean;
+    listError?: boolean;
     // The first job fails or is cancelled; its retry (j2) ends well. "mixed": discovery (j1) is cancelled
     // and a test run (j3) fails.
     jobFails?: boolean | "cancelled" | "mixed";
@@ -107,6 +108,7 @@ function setup(
         const test_id = url.searchParams.get("test_id");
         return { total: 1, items: test_id?.includes("test_scale") ? [{ id: "e7", test_id }] : [] };
       }
+      if (url.pathname === "/api/v1/ws/w1/tests" && opts.listError) return "404";
       if (url.pathname === "/api/v1/ws/w1/tests") return { total: tests.length, offset: 0, items: tests };
       if (url.pathname === "/api/v1/ws/w1/tests/history") {
         if (opts.historyError) return "404";
@@ -732,9 +734,18 @@ describe("Tests screen", () => {
     const user = userEvent.setup();
     setup(undefined, { tests: [] });
     expect(await screen.findByText(/^No tests found yet\. Find tests to look for them/)).toBeTruthy();
+    // The step that is needed is the primary button, not one that is off.
+    expect(screen.getByRole("button", { name: "Find tests" }).className).toContain("cx-primary");
+    expect(screen.getByRole("button", { name: "Run all tests" }).className).not.toContain("cx-primary");
     await user.click(screen.getByRole("button", { name: "Find tests" }));
     expect((await screen.findByText(/^Looked for tests and found none\./)).textContent).toContain("Vitest");
     expect(screen.queryByText(/^No tests found yet/)).toBeNull();
+  });
+
+  it("does not point at Find tests while it cannot tell whether there are tests", async () => {
+    setup(undefined, { listError: true });
+    expect(await screen.findByText(/^Could not load the tests\./)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Find tests" }).className).not.toContain("cx-primary");
   });
 
   it("does not claim to have looked where it could not", () => {
@@ -765,6 +776,7 @@ describe("Tests screen", () => {
       "ValueError: bad config:",
     );
     expect(brokenCause("a.py:1: in <module>\nE   Stop")).toBe("Stop");
+    expect(brokenCause("a.py:2: in <module>\n    assert X == 2\nE   assert 1 == 2")).toBe("assert 1 == 2");
   });
 
   it("finds tests, runs all, runs only the failed ones, and runs one from its inspector", async () => {
@@ -784,6 +796,7 @@ describe("Tests screen", () => {
     // While a test fails, running the failed ones is the screen's one primary action.
     expect(screen.getByRole("button", { name: "Run failed tests (1)" }).className).toContain("cx-primary");
     expect(screen.getByRole("button", { name: "Run all tests" }).className).not.toContain("cx-primary");
+    expect(screen.getByRole("button", { name: "Find tests" }).className).not.toContain("cx-primary");
     await user.click(screen.getByRole("button", { name: "Run failed tests (1)" }));
     await waitFor(() =>
       expect(posts("/tests/run").at(-1)?.body).toEqual({

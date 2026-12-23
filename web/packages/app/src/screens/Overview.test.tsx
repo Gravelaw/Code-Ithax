@@ -480,7 +480,7 @@ describe("overview", () => {
     setup();
     await screen.findByRole("button", { name: "app/api 2 files · 9 symbols" });
     // By keys: focus the root box's ×, press it; focus moves to Show all, not to the page.
-    screen.getByRole("button", { name: "Hide ." }).focus();
+    screen.getByRole("button", { name: "Hide project root" }).focus();
     await user.keyboard("{Enter}");
     expect(document.activeElement).toBe(screen.getByRole("button", { name: "Show all" }));
     await user.click(screen.getByRole("button", { name: "Hide app/core" }));
@@ -489,7 +489,7 @@ describe("overview", () => {
     expect(screen.queryByRole("button", { name: /^setup\.py / })).toBeNull();
     expect(screen.queryByRole("button", { name: /^__init__\.py / })).toBeNull();
     // Showing one again focuses the chip that takes its place; the last one, the drawing.
-    await user.click(screen.getByRole("button", { name: "Show . again" }));
+    await user.click(screen.getByRole("button", { name: "Show project root again" }));
     expect(await screen.findByRole("button", { name: "setup.py 2 files · 9 symbols" })).toBeTruthy();
     expect(document.activeElement).toBe(screen.getByRole("button", { name: "Show app/core again" }));
     await user.click(screen.getByRole("button", { name: "Show app/core again" }));
@@ -544,7 +544,7 @@ describe("overview", () => {
     const user = userEvent.setup();
     setup();
     await screen.findByRole("button", { name: "app/api 2 files · 9 symbols" });
-    for (const name of [".", "app/api", "app/core"])
+    for (const name of ["project root", "app/api", "app/core"])
       await user.click(screen.getByRole("button", { name: `Hide ${name}` }));
     expect(screen.getByText("Every box here is hidden: choose Show all to bring them back.")).toBeTruthy();
     expect(screen.queryByText("No code files here.")).toBeNull();
@@ -933,8 +933,8 @@ describe("overview", () => {
       ["✎1", true],
       ["★2", true],
     ]);
-    // Files right in the project root are the "." box.
-    expect(screen.getByRole("button", { name: ". 2 files · 9 symbols 1 open note" })).toBeTruthy();
+    // Files right in the project root are the "project root" box.
+    expect(screen.getByRole("button", { name: "project root 2 files · 9 symbols 1 open note" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "app/core 2 files · 9 symbols" })).toBeTruthy();
     // A file box counts its own.
     act(() => history.push("/overview?path=app%2Fapi&level=folder"));
@@ -949,7 +949,7 @@ describe("overview", () => {
   it("opens the root folder as the files directly in the project root", async () => {
     const user = userEvent.setup();
     const requests = setup();
-    await user.dblClick(await screen.findByRole("button", { name: ". 2 files · 9 symbols" }));
+    await user.dblClick(await screen.findByRole("button", { name: "project root 2 files · 9 symbols" }));
     expect(await screen.findByRole("button", { name: "setup.py 2 files · 9 symbols" })).toBeTruthy();
     // A name in the right-to-left box (its ellipsis is on the left) is isolated left to right, so the
     // underscores of __init__.py stay where they are.

@@ -50,6 +50,14 @@
   .cx-errors-cols {
     grid-template-columns: minmax(0, 1fr);
   }
+  /* Above the selected error, a long list scrolls in place instead of pushing it down. */
+  .cx-errors-side > .cx-rel-list {
+    max-height: 16rem;
+    overflow-y: auto;
+  }
+  .cx-errors-side > .cx-rel-list .cx-edge-row:focus-visible {
+    outline-offset: calc(-1 * var(--focus-ring-width)); /* the list cuts off what is outside it */
+  }
 }
 
 /* The line the error was raised on, under its type and message. */
