@@ -613,7 +613,7 @@ class _Extractor:
                 obj = fn.child_by_field_name("object") if fn is not None and fn.type == "member_expression" else None
                 if fn is not None and fn.type == "identifier" and _text(fn) == "require":
                     if spec is not None:  # require(name) with a computed name: neither a call nor an import
-                        refs.append(Reference(owner_q, specifier_module(self.path, spec), EdgeKind.IMPORTS, line))
+                        refs.append(Reference(owner_q, specifier_module(self.path, spec), EdgeKind.IMPORTS, line, col))
                 elif fn is not None and fn.type == "identifier":
                     refs.append(Reference(owner_q, _text(fn), EdgeKind.CALLS, line, col, arg_text))
                     refs[-1].request = asked if _text(fn) not in hidden else None

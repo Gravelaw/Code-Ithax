@@ -249,17 +249,20 @@ def test_a_precise_answer_for_the_method_keeps_the_link(tmp_path: Path, services
     assert callees == {"ts:web/a.ts:Api.GET": "jedi", "py:api.py:health": "route"}
 
 
-def test_a_route_that_takes_every_path_is_not_guessed(tmp_path: Path, services: Services) -> None:
+@pytest.mark.parametrize(("prefix", "links"), [("settings.API", set()), ("'/api'", {(2, "user")})])
+def test_a_route_that_takes_every_path_is_not_guessed(
+    prefix: str, links: set[tuple[int, str]], tmp_path: Path, services: Services
+) -> None:
     main = (
         "from fastapi import FastAPI\nfrom users import router\napp = FastAPI()\n"
-        "app.include_router(router, prefix='/api')\n"
+        f"app.include_router(router, prefix={prefix})\n"
         "@app.get('/{full_path:path}')\ndef spa(full_path): ...\n"
         "@app.get('/{lang}/{rest:path}')\ndef page(lang, rest): ...\n"
     )
     users = "from fastapi import APIRouter\nrouter = APIRouter()\n@router.get('/users/{id}')\ndef user(id): ...\n"
     client = "export function f(id) {\n  fetch(`/api/users/${id}`);\n  fetch(`/users/${id}`);\n}\n"
     wid = _index(services, tmp_path, {"main.py": main, "users.py": users, "web/a.js": client})
-    assert _links(services, wid, "js:web/a.js:f") == {(3, "user")}  # not spa: its real route has a prefix
+    assert _links(services, wid, "js:web/a.js:f") == links  # never spa: a route may have a prefix that is not read
 
 
 def test_a_fallback_below_a_prefix_does_not_stand_in_for_a_route_of_another_file(
@@ -267,7 +270,7 @@ def test_a_fallback_below_a_prefix_does_not_stand_in_for_a_route_of_another_file
 ) -> None:
     main = (
         "from fastapi import FastAPI\nfrom users import router\napp = FastAPI()\n"
-        "app.include_router(router, prefix='/api')\n"
+        "app.include_router(router, prefix=settings.API)\n"
         "@app.get('/api/{rest:path}')\ndef not_found(rest): ...\n"
     )
     users = "from fastapi import APIRouter\nrouter = APIRouter()\n@router.get('/users/{id}')\ndef user(id): ...\n"
@@ -379,3 +382,166 @@ def test_a_route_that_a_test_declares_answers_no_other_test(tmp_path: Path, serv
     client = "it('is up', async () => { await fetch('/health');\n await fetch('/only'); });\n"
     wid = _index(services, tmp_path, {"api.py": API, "tests/test_x.py": fake, "web/up.test.js": client})
     assert {name for _, name in _links(services, wid, "js:web/up.test.js:<module>")} == {"health"}
+
+
+# -- prefixes that another file gives a router (ADR-92)
+
+
+def _routes(services: Services, wid: str) -> dict[str, str]:
+    """Handler's name -> the address of its route."""
+    return {e["name"]: e["detail"] for e in services.entry_points(wid, "route")["entries"]}
+
+
+def test_a_router_has_the_prefixes_of_the_files_that_include_it(tmp_path: Path, services: Services) -> None:
+    head = "from fastapi import APIRouter\n"
+    main = (
+        "from fastapi import FastAPI\nfrom app.api import api\nfrom app import admin\nfrom app.items import router\n"
+        "PREFIX = '/api'\nadmin_app = FastAPI()\n"
+        "@admin_app.get('/roles')\ndef roles(): ...\n"
+        "def create():\n    app = FastAPI()\n    v1 = APIRouter(prefix='/v1')\n    v1.include_router(router)\n"
+        "    v1.include_router(router=admin.router, prefix='/staff')\n    app.include_router(v1, prefix='/x')\n"
+        "    app.include_router(api, prefix=PREFIX)\n    app.mount('/admin', admin_app)\n"
+        "    app.include_router(router, prefix='/v2')\n"
+    )
+    files = {
+        "app/__init__.py": "",
+        "app/main.py": main,
+        "app/api.py": head + "from app import users\napi = APIRouter(prefix='/v0')\napi.include_router(users.router)\n",
+        "app/users.py": head + "router = APIRouter(prefix='/users')\n@router.get('')\ndef users(): ...\n",
+        "app/items.py": head + "router = APIRouter()\n@router.get('/items/{id}')\ndef item(id): ...\n",
+        "app/admin.py": head + "router = APIRouter()\n@router.get('')\ndef staff(): ...\n",
+        "app/alone.py": head + "router = APIRouter()\n@router.get('')\ndef alone(): ...\n",
+        "tests/test_users.py": "from fastapi import FastAPI\nfrom app.users import router\napp = FastAPI()\n"
+        "app.include_router(router, prefix='/t')\n",
+        "web/a.js": "export function f(id) {\n  fetch('/api/v0/users');\n  fetch('/users');\n\n"
+        "  fetch(`/x/v1/items/${id}`);\n  fetch(`/items/${id}`);\n  fetch('/x/v1/staff');\n  fetch('/admin/roles');\n"
+        "  fetch('/t/users');\n  fetch('/');\n}\n"
+        "export function g(id) {\n  fetch(`/v2/items/${id}`);\n}\n",
+    }
+    wid = _index(services, tmp_path, files)
+    assert _routes(services, wid) == {
+        "users": "GET /api/v0/users",
+        "item": "GET /v2/items/{id}, GET /x/v1/items/{id}",
+        "staff": "GET /x/v1/staff",
+        "roles": "GET /admin/roles",
+        "alone": "GET …",
+    }
+    assert _links(services, wid, "js:web/a.js:f") == {
+        (2, "users"), (5, "item"), (7, "staff"), (8, "roles"),
+    }  # fmt: skip
+    assert _links(services, wid, "js:web/a.js:g") == {(13, "item")}
+
+
+def test_a_changed_prefix_moves_the_routes_of_the_files_it_covers(tmp_path: Path, services: Services) -> None:
+    main = "from fastapi import FastAPI\nimport users\napp = FastAPI()\napp.include_router(users.router, prefix='/a')\n"
+    users = "from fastapi import APIRouter\nrouter = APIRouter()\n@router.get('/users')\ndef users(): ...\n"
+    client = "export function f() {\n  fetch('/a/users');\n  fetch('/b/users');\n  fetch('/users');\n}\n"
+    wid = _index(services, tmp_path, {"main.py": main, "users.py": users, "web/a.js": client})
+    assert _links(services, wid, "js:web/a.js:f") == {(2, "users")}
+    for text, line, route in [
+        (main.replace("'/a'", "'/b'"), 3, "GET /b/users"),
+        (main.replace("'/a'", "settings.API"), 0, "GET …/users"),
+        ("", 4, "GET /users"),
+    ]:
+        assert _index(services, tmp_path, {"main.py": text}) == wid
+        assert _links(services, wid, "js:web/a.js:f") == ({(line, "users")} if line else set())
+        assert _routes(services, wid) == {"users": route}
+
+
+def test_a_blueprint_is_registered_below_a_prefix(tmp_path: Path, services: Services) -> None:
+    """Flask: `url_prefix` at the registration stands for the blueprint's own one, and a blueprint in another
+    has both. The routes may be in a third file, which imports the blueprint."""
+    files = {
+        "app.py": "from flask import Flask\nfrom auth import bp\nfrom shop import shop\n"
+        "def create_app():\n    app = Flask(__name__)\n    app.register_blueprint(bp, url_prefix='/auth/')\n"
+        "    app.register_blueprint(shop)\n",
+        "auth.py": "from flask import Blueprint\nbp = Blueprint('auth', __name__, url_prefix='/old')\n",
+        "login.py": "from flask import request\nfrom auth import bp\n"
+        "@bp.route('/login', methods=['POST'])\ndef login(): ...\n"
+        "def one():\n    from auth import bp as b\n    @b.route('/one')\n    def first(): ...\n"
+        "def two():\n    from shop import shop as b\n    @b.route('/two')\n    def second(): ...\n"
+        "def late(bp):\n    @bp.route('/late')\n    def later(): ...\n",
+        "shop.py": "from flask import Blueprint\nshop = Blueprint('shop', __name__, url_prefix='/shop')\n"
+        "cart = Blueprint('cart', __name__, url_prefix='/cart')\nshop.register_blueprint(cart)\n"
+        "@cart.get('/')\ndef show(): ...\n",
+        "web/a.js": "export function f() {\n  fetch('/auth/login', { method: 'POST' });\n  fetch('/shop/cart/');\n}\n",
+    }
+    wid = _index(services, tmp_path, files)
+    assert _routes(services, wid) == {
+        "login": "POST /auth/login", "later": "GET /late", "first": "GET /one", "second": "GET /two",
+        "show": "GET /shop/cart/",
+    }  # fmt: skip
+    assert _links(services, wid, "js:web/a.js:f") == {(2, "login"), (3, "show")}
+
+
+def test_django_urls_are_included_below_a_path(tmp_path: Path, services: Services) -> None:
+    head = "from django.urls import include, path\nfrom shop import views\n"
+    files = {
+        "shop/__init__.py": "",
+        "shop/views.py": "".join(f"def {n}(request): ...\n" for n in ("item", "top", "about", "news", "odd")),
+        "shop/urls.py": head + "urlpatterns = [path('items/<int:pk>/', views.item)]\n",
+        "shop/top.py": head + "urlpatterns = [path('', views.top)]\n",
+        "shop/odd.py": head + "urlpatterns = [path('odd/', views.odd)]\n",
+        "site_urls.py": head + "from shop import top\nextra = [path('about/', views.about)]\n"
+        "urlpatterns = [\n    path('shop/', include('shop.urls')),\n    path('top/', include((top, 'top'))),\n"
+        "    path('info/', include(extra)),\n    path('a/', include([path('news/', views.news)])),\n"
+        "    path(ODD, include('shop.odd')),\n]\npath(extra, views)\n",
+        "web/a.js": "export function f(id) {\n  fetch(`/shop/items/${id}/`);\n  fetch('/top/');\n"
+        "  fetch('/info/about/');\n"
+        "  fetch('/a/news/');\n  fetch('/news/');\n  fetch('/odd/');\n}\n",
+    }
+    wid = _index(services, tmp_path, files)
+    assert _routes(services, wid) == {
+        "item": "shop/items/<int:pk>/", "top": "top/", "about": "info/about/", "news": "a/news/", "odd": "…/odd/",
+    }  # fmt: skip
+    assert _links(services, wid, "js:web/a.js:f") == {(2, "item"), (3, "top"), (4, "about"), (5, "news")}
+    included = {e["other_id"] for e in services.get_symbol(wid, "py:site_urls.py:<module>")["callees"]}
+    assert included >= {"py:shop/urls.py:<module>", "py:shop/odd.py:<module>"}  # as Django imports them
+
+
+def test_express_routers_are_used_below_a_path(tmp_path: Path, services: Services) -> None:
+    handler = "function {0}(req, res) {{}}\n"
+    files = {
+        "srv/app.js": "const express = require('express');\nconst users = require('./users');\n"
+        "const app = express();\nmodule.exports = app;\napp.use(express.json());\napp.use('/api', check, users);\n"
+        "app.use('/v1', require('./routes'));\napp.use(['/p', '/q'], require('./many'));\nfunction check() {}\n",
+        "srv/users.js": "const router = require('express').Router();\nrouter.get('/users/:id', user);\n"
+        + handler.format("user") + "module.exports = router;\n",
+        "srv/routes.js": "const { Router } = require('express');\nconst items = require('./items');\n"
+        "const all = Router();\nall.use('/items/', items);\nmodule.exports = all;\n",
+        "srv/items.js": "const r = require('express').Router();\nr.post('/', add);\n"
+        + handler.format("add") + "module.exports = r;\n",
+        "srv/many.js": "const r = require('express').Router();\nr.get('/many', many);\n"
+        + handler.format("many") + "module.exports = r;\n",
+        "srv/app.ts": "import express from 'express';\nimport shop, { admin } from './shop';\nconst app = express();\n"
+        "app.use('/shop', shop);\napp.use(admin);\n",
+        "srv/shop.ts": "import { Router } from 'express';\nconst shop = Router();\nexport const admin = Router();\n"
+        "shop.get('/list', list);\nadmin.get('/admin', staff);\n"
+        + handler.format("list") + handler.format("staff") + "export default shop;\n",
+        "web/a.js": "export function f(id) {\n  fetch(`/api/users/${id}`);\n  fetch(`/users/${id}`);\n"
+        "  fetch('/v1/items/', { method: 'POST' });\n  fetch('/shop/list');\n  fetch('/admin');\n"
+        "  fetch('/many');\n}\n",
+    }  # fmt: skip
+    wid = _index(services, tmp_path, files)
+    assert _routes(services, wid) == {
+        "user": "GET /api/users/:id", "add": "POST /v1/items/", "many": "GET …/many",
+        "list": "GET /shop/list", "staff": "GET /admin",
+    }  # fmt: skip
+    assert _links(services, wid, "js:web/a.js:f") == {(2, "user"), (4, "add"), (5, "list"), (6, "staff")}
+
+
+def test_routers_that_serve_each_other_end(tmp_path: Path, services: Services) -> None:
+    code = (
+        "from fastapi import APIRouter\na = APIRouter(prefix='/a')\nb = APIRouter(prefix='/b')\n"
+        "a.include_router(b)\nb.include_router(a)\n@a.get('/x')\ndef x(): ...\n"
+    )
+    wid = _index(services, tmp_path, {"m.py": code})
+    assert _routes(services, wid)["x"] in {"GET /a/x", "GET /b/a/x"}
+
+
+def test_an_exported_router_is_not_served_twice(tmp_path: Path, services: Services) -> None:
+    code = (
+        "const express = require('express');\nconst app = express();\nconst r = express.Router();\n"
+        "r.get('/x', x);\napp.use('/a', r);\nmodule.exports = r;\nfunction x() {}\n"
+    )
+    assert _routes(services, _index(services, tmp_path, {"m.js": code})) == {"x": "GET /a/x"}

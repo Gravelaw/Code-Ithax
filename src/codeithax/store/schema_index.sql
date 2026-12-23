@@ -202,11 +202,31 @@ CREATE TABLE IF NOT EXISTS entry_points (
   kind TEXT NOT NULL,                            -- main|cli|route
   framework TEXT NOT NULL,                       -- fastapi|flask|django|click|typer|express|'' (a main)
   detail TEXT NOT NULL,                          -- "GET /users/{id}", a command name, "__main__"
-  line INTEGER NOT NULL
+  line INTEGER NOT NULL,
+  written TEXT,                                  -- a route without any prefix; every pass works out detail from it
+  router TEXT,                                   -- a route: its router, made in this file (routers.name)
+  router_ref INTEGER                             -- or the refs.id that leads to it
 );
 CREATE INDEX IF NOT EXISTS entry_points_file ON entry_points(file_id);
 CREATE INDEX IF NOT EXISTS entry_points_sid ON entry_points(sid);
 CREATE INDEX IF NOT EXISTS entry_points_ref ON entry_points(ref_id);
+
+-- Routers a file makes, each with the prefix it is made with, and where one is served below another, which may be
+-- in another file (ADR-92). Every pass works out the paths of the routes from them (store/routes.py).
+CREATE TABLE IF NOT EXISTS routers (
+  file_id INTEGER NOT NULL REFERENCES files(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  prefix TEXT NOT NULL,
+  PRIMARY KEY (file_id, name)
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS mounts (
+  file_id INTEGER NOT NULL REFERENCES files(id) ON DELETE CASCADE,
+  router TEXT, router_ref INTEGER,               -- as in entry_points
+  parent TEXT, parent_ref INTEGER,               -- what serves it; neither: the site itself, or not known
+  prefix TEXT,                                   -- NULL: not given
+  replaces INTEGER NOT NULL                      -- 1: prefix stands for the router's own one (Flask)
+);
+CREATE INDEX IF NOT EXISTS mounts_file ON mounts(file_id);
 
 -- The HTTP request a call makes, `api.GET("/users/{id}")` (ADR-90). Every pass matches them to the routes of
 -- entry_points (store/routes.py).

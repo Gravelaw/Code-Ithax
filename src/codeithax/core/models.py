@@ -146,6 +146,11 @@ class ImportFact:
     line: int = 0
 
 
+# What holds routes: its name in the file that makes it ("<module>" for the file itself: Django's urlpatterns, a
+# CommonJS module), or the reference (line, column, name) that leads to it.
+Router = str | tuple[int, int, str]
+
+
 @dataclass(slots=True)
 class EntryFact:
     """Where execution can start (ADPT-02, ADR-51): a ``main`` guard or function, a CLI command or an HTTP
@@ -158,6 +163,19 @@ class EntryFact:
     line: int
     target: str | None = None
     ref_col: int | None = None
+    router: Router | None = None  # a route: what it is declared on, when that is known
+    written: str = ""  # a route: its detail without the prefix of its router
+
+
+@dataclass(slots=True)
+class MountFact:
+    """A router whose routes another one serves below a prefix (ADR-92): `app.include_router(users, prefix="/users")`,
+    `path("users/", include("users.urls"))` or `app.use("/users", users)`."""
+
+    router: Router
+    on: Router | None  # None: not known, or the site itself
+    prefix: str | None  # None: not given
+    replaces: bool = False  # Flask: the prefix stands for the blueprint's own one
 
 
 @dataclass(slots=True)
@@ -171,6 +189,8 @@ class FileFacts:
     imports: list[ImportFact] = field(default_factory=list)
     using_scopes: list[str] = field(default_factory=list)  # C++: namespaces ("" the file) with a `using`
     entries: list[EntryFact] = field(default_factory=list)  # entry points of execution flows (ADR-51)
+    routers: dict[str, str] = field(default_factory=dict)  # a router this file makes -> its own prefix
+    mounts: list[MountFact] = field(default_factory=list)  # routers served below a prefix (ADR-92)
     parse_errors: int = 0
     parse_error: str | None = None  # the first syntax error, e.g. "syntax error near line 3, column 5"
     loc_code: int = 0
