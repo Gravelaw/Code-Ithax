@@ -24,30 +24,29 @@ def _ring(names: list[str], weight: int = 3) -> list[tuple[str, str, int]]:
 A = [f"shop/cart/m{i}.py" for i in range(5)]
 B = [f"shop/pay/m{i}.py" for i in range(5)]
 LINKS = [*_ring(A), *_ring(B), (A[0], B[0], 1)]  # one weak link between the groups
-NAMES = {**{p: ["CartItem", "add_to_cart"] for p in A}, **{p: ["charge_card", "PaymentCard"] for p in B}}
 
 
-def test_dense_groups_become_clusters_named_by_folder_and_symbol_words() -> None:
-    out = cluster_files("", A + B, LINKS, NAMES)
+def test_dense_groups_become_clusters_named_by_folder_and_most_linked_file() -> None:
+    out = cluster_files("", A + B, LINKS)
     assert sorted(c.members for c in out) == [tuple(A), tuple(B)]
     named = {c.members: (c.name, c.folder) for c in out}
-    assert named[tuple(A)] == ("cart", "shop/cart")  # the folder already says cart
-    assert named[tuple(B)] == ("pay: card", "shop/pay")  # "card" is in every file's symbols
-    assert cluster_files("", A + B, LINKS, NAMES) == out  # the same input gives the same clusters
-    assert cluster_files("", list(reversed(A + B)), list(reversed(LINKS)), NAMES) == out
+    assert named[tuple(A)] == ("cart: m0.py", "shop/cart")
+    assert named[tuple(B)] == ("pay: m0.py", "shop/pay")
+    assert cluster_files("", A + B, LINKS) == out  # the same input gives the same clusters
+    assert cluster_files("", list(reversed(A + B)), list(reversed(LINKS))) == out
 
 
 def test_a_cluster_keeps_its_id_while_most_of_its_files_stay() -> None:
-    first = cluster_files("", A + B, LINKS, NAMES)
+    first = cluster_files("", A + B, LINKS)
     grown = [*A, "shop/cart/m5.py"]
     links = [*_ring(grown), *_ring(B), (A[0], B[0], 1)]
-    second = cluster_files("", grown + B, links, NAMES, previous=first)
+    second = cluster_files("", grown + B, links, previous=first)
     assert {c.id for c in second} == {c.id for c in first}
     assert (
         next(c for c in second if "shop/cart/m5.py" in c.members).id == next(c for c in first if A[0] in c.members).id
     )
     # Ids another sub-project uses are never taken, even by a new cluster.
-    fresh = cluster_files("", A + B, LINKS, NAMES, taken={c.id for c in first})
+    fresh = cluster_files("", A + B, LINKS, taken={c.id for c in first})
     assert not {c.id for c in fresh} & {c.id for c in first}
 
 
@@ -63,7 +62,7 @@ def test_a_hub_joins_the_cluster_it_depends_on_most(monkeypatch: pytest.MonkeyPa
         return louvain(graph, **kw)  # type: ignore[arg-type]
 
     monkeypatch.setattr(gc.nx.community, "louvain_communities", spy)
-    out = cluster_files("", [*A, *B, hub], links, NAMES)
+    out = cluster_files("", [*A, *B, hub], links)
     assert seen == [set(A + B)]  # the hub is left out of community detection (it slows it down)
     assert len(out) == 2
     assert hub in next(c for c in out if B[0] in c.members).members
@@ -71,17 +70,57 @@ def test_a_hub_joins_the_cluster_it_depends_on_most(monkeypatch: pytest.MonkeyPa
 
 def test_files_without_links_are_grouped_by_folder() -> None:
     loose = ["docs/a.py", "docs/b.py", "tools/x.py"]
-    out = cluster_files("", A + loose, _ring(A), {})
+    out = cluster_files("", A + loose, _ring(A))
     assert sorted(c.members for c in out) == [("docs/a.py", "docs/b.py"), tuple(A), ("tools/x.py",)]
+
+
+def test_a_file_without_links_joins_the_group_with_most_files_near_it() -> None:
+    near = ["shop/cart/__init__.py", "shop/__init__.py", "shop/pay/deep/down/x.py", "setup.py"]
+    out = cluster_files("", A + B + near, LINKS)
+    assert sorted(c.members for c in out) == [
+        ("setup.py",),  # never by the root alone: that folder holds everything
+        tuple(sorted([*A, "shop/__init__.py", "shop/cart/__init__.py"])),  # shop/: a tie, so the first group
+        tuple(sorted([*B, "shop/pay/deep/down/x.py"])),
+    ]
+
+
+def test_files_linked_only_to_a_hub_are_grouped_by_folder_or_go_with_it() -> None:
+    core, pair = "src/core.py", ("src/x.py", "src/y.py")
+    plugins = [f"src/plugins/p{i:02}.py" for i in range(60)]
+    files = [core, *pair, *plugins, "tools/only.py"]
+    links = [(*pair, 1), *((p, core, 1) for p in plugins), ("tools/only.py", core, 1)]
+    out = cluster_files("", files, links)
+    # The pair is linked to none of them, so it stays a cluster of its own.
+    assert sorted(c.members for c in out) == [(core, *plugins, "tools/only.py"), pair]
+
+
+def test_a_cluster_is_named_by_places_in_the_file_tree() -> None:
+    def name(links: list[tuple[str, str, int]]) -> str:
+        [only] = cluster_files("", sorted({f for a, b, _n in links for f in (a, b)}), links)
+        return only.name
+
+    # The file most links meet at, not the first; the folder most of the code is in, not the common one.
+    hub = [("web/ui/src/a.ts", "web/ui/src/z.ts", 2), ("web/ui/src/b.ts", "web/ui/src/z.ts", 2)]
+    assert name(hub) == "ui: z.ts"  # src/ says where the code is, not what it is
+    assert name([*hub, ("tools/x.py", "web/ui/src/z.ts", 1)]) == "ui: z.ts"
+    # Tests and index files do not name code, however linked they are.
+    more = [("web/ui/src/z.test.ts", "web/ui/src/a.ts", 3), ("web/ui/src/index.ts", "web/ui/src/a.ts", 3)]
+    more += [("web/ui/src/z.test.ts", "web/ui/src/z.ts", 9), ("web/ui/src/index.ts", "web/ui/src/z.ts", 9)]
+    assert name([*hub, *more]) == "ui: z.ts"
+    assert name([("tests/test_a.py", "tests/test_b.py", 1)]) == "tests: test_a.py"  # nothing else to name it by
+    assert name([("a.py", "b.py", 1)]) == "a.py"
 
 
 def test_names_are_unique_and_folders_common() -> None:
     assert folder_of(["a/b/c.py", "a/b/d/e.py"]) == "a/b"
     assert folder_of(["a/x.py", "b/y.py"]) == "."
     out = cluster_files(
-        "", ["x/a.py", "x/b.py", "x/c.py", "x/d.py"], [("x/a.py", "x/b.py", 1), ("x/c.py", "x/d.py", 1)], {}
+        "", ["x/a.py", "x/b.py", "x/c.py", "x/d.py"], [("x/a.py", "x/b.py", 1), ("x/c.py", "x/d.py", 1)]
     )
-    assert len({c.name for c in out}) == 2 and all(c.name.startswith("x") for c in out)
+    assert sorted(c.name for c in out) == ["x: a.py", "x: c.py"]
+    twins = [("a/x/m.py", "a/x/n.py", 1), ("b/x/m.py", "b/x/n.py", 1)]
+    out = cluster_files("", ["a/x/m.py", "a/x/n.py", "b/x/m.py", "b/x/n.py"], twins)
+    assert sorted(c.name for c in out) == ["x: m.py", "x: m.py 2"]
 
 
 FILES = {
@@ -117,11 +156,11 @@ def test_the_module_graph_by_cluster(ws: tuple[Services, str, Path]) -> None:
     by_file = {p: c["id"] for c in listing for p in c["members"]}
     assert by_file["cart/m0.py"] == by_file["cart/m3.py"] != by_file["pay/p0.py"] == by_file["pay/p2.py"]
     cart = next(c for c in listing if "cart/m0.py" in c["members"])
-    assert (cart["folder"], cart["subproject"], cart["files"]) == ("cart", "", 4)
+    assert (cart["folder"], cart["subproject"], cart["files"]) == ("cart", "", 5)  # with its empty __init__.py
     graph = services.module_graph(wid, level="cluster")
     assert graph["level"] == "cluster"
     node = next(n for n in graph["nodes"] if n["id"] == f"cluster:{cart['id']}")
-    assert (node["name"], node["folder"], node["files"]) == (cart["name"], "cart", 4)
+    assert (node["name"], node["folder"], node["files"]) == (cart["name"], "cart", 5)
     # Files carry their cluster, and one cluster's files can be drawn alone.
     files = services.module_graph(wid, level="file")["nodes"]
     assert {n["id"]: n.get("cluster") for n in files}["cart/m1.py"] == cart["id"]
@@ -195,27 +234,27 @@ def test_a_dense_group_is_split_by_louvain_not_taken_out_whole_as_hubs() -> None
     left = [f"left/f{i:02}.py" for i in range(60)]
     right = [f"right/f{i:02}.py" for i in range(60)]
     links = [*_ring(left, 1), *_ring(right, 1), (left[0], right[0], 1)]  # every file has degree 59 or more
-    out = cluster_files("", left + right, links, {})
+    out = cluster_files("", left + right, links)
     assert sorted(c.members for c in out) == [tuple(left), tuple(right)]
 
 
-def test_the_input_key_covers_symbol_names_and_pins() -> None:
-    base = gc.input_key(A, LINKS, NAMES)
-    assert gc.input_key(A, LINKS, NAMES) == base
-    assert gc.input_key(A, LINKS, {**NAMES, A[0]: ["Basket"]}) != base  # a rename with the same links
-    assert gc.input_key(A, LINKS, NAMES, [Cluster("c1", "", "", "", (A[0],))]) != base
+def test_the_input_key_covers_files_links_and_pins() -> None:
+    base = gc.input_key(A, LINKS)
+    assert gc.input_key(A, LINKS) == base
+    assert gc.input_key(A[1:], LINKS) != base and gc.input_key(A, LINKS[1:]) != base
+    assert gc.input_key(A, LINKS, [Cluster("c1", "", "", "", (A[0],))]) != base
 
 
 def test_a_pinned_cluster_keeps_its_id_and_files() -> None:
     pin = Cluster("cpinned", "", "", "", (A[0], A[1], B[0], "gone.py"))
-    out = cluster_files("", A + B, LINKS, NAMES, pinned=[pin])
+    out = cluster_files("", A + B, LINKS, pinned=[pin])
     held = next(c for c in out if c.id == "cpinned")
     assert held.members == (A[0], A[1], B[0])  # files that no longer exist drop out
     rest = [c for c in out if c.id != "cpinned"]
     assert sorted(c.members for c in rest) == [tuple(A[2:]), tuple(B[1:])]  # the others clustered without it
     assert not {p for c in rest for p in c.members} & set(held.members)
     # An old cluster with the pinned id is not matched again.
-    again = cluster_files("", A + B, LINKS, NAMES, previous=out, pinned=[pin])
+    again = cluster_files("", A + B, LINKS, previous=out, pinned=[pin])
     assert again == out
 
 
@@ -265,17 +304,15 @@ def test_a_pinned_cluster_keeps_its_files_when_links_change(ws: tuple[Services, 
     assert not unpinned["pinned"] and services.workspaces.get(wid).store.cluster_overrides() == []
 
 
-def test_a_symbol_rename_renames_the_cluster(ws: tuple[Services, str, Path]) -> None:
+def test_a_cluster_is_named_again_when_its_links_meet_elsewhere(ws: tuple[Services, str, Path]) -> None:
     services, wid, root = ws
     before = next(c for c in services.clusters(wid)["clusters"] if "pay/p0.py" in c["members"])
-    for i in range(4):  # the same links, other symbol words
-        (root / "pay" / f"p{i}.py").write_text(
-            f"from pay.p{(i + 1) % 4} import invoice{(i + 1) % 4}\n\n"
-            f"def invoice{i}():\n    return invoice{(i + 1) % 4}()\n"
-        )
+    assert before["name"] == "pay: p0.py"
+    for i in (0, 1, 3):
+        (root / "pay" / f"p{i}.py").write_text(f"from pay.p2 import g2\n\n\ndef g{i}():\n    return g2()\n")
     index_workspace(services.workspaces.get(wid).root, services.workspaces.get(wid).store)
     after = next(c for c in services.clusters(wid)["clusters"] if "pay/p0.py" in c["members"])
-    assert after["id"] == before["id"] and after["name"] != before["name"] and "invoice" in after["name"]
+    assert after["id"] == before["id"] and after["name"] == "pay: p2.py"
 
 
 def test_changing_an_unknown_cluster_or_a_long_name_is_refused(ws: tuple[Services, str, Path]) -> None:

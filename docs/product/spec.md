@@ -234,7 +234,7 @@ These features exist in GitNexus or NumbatUI. Code-Ithax rewrites them from scra
 
 | ID | Feature | Origin | Improvement in Code-Ithax | Priority |
 | --- | --- | --- | --- | --- |
-| ADPT-01 | Module clusters: group files into communities for the overview graph | GitNexus | Clusters are named from folder and symbol names, updated incrementally, and can be renamed or pinned by the user | Must |
+| ADPT-01 | Module clusters: group files into communities for the overview graph | GitNexus | Clusters are named from folder and file names, updated incrementally, and can be renamed or pinned by the user | Must |
 | ADPT-02 | Execution flows: paths from entry points (main, CLI commands, HTTP routes, tests) through the call graph | GitNexus | Entry points detected per framework (FastAPI, Flask, Django, Express); flows confirmed by coverage; C++ included | Must |
 | ADPT-03 | Change detection: symbols and flows affected by a diff | GitNexus | Tests to run come from coverage links, not only graph reachability | Must |
 | ADPT-04 | Free-form graph queries for agents | GitNexus | Read-only queries over documented views, with row and time limits | Should |
