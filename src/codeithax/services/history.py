@@ -582,7 +582,8 @@ def _last(name: str) -> str:
 
 
 def _in_modules(paths: set[str], vias: set[tuple[str, str]]) -> set[tuple[str, str]]:
-    """The (language, import binding module.name) pairs whose module is one of these files, or several."""
+    """The (language, import binding module.name) pairs whose module is one of these files, or several. A
+    member of an imported class (``b.Box.make``) is its module's too."""
     adapters = default_adapters()
     langs = {p: ad.lang_id for p in paths if (ad := adapter_for(Path(p).name, adapters))}
     out: set[tuple[str, str]] = set()
@@ -590,7 +591,12 @@ def _in_modules(paths: set[str], vias: set[tuple[str, str]]) -> set[tuple[str, s
         files = sorted(p for p, one in langs.items() if one in MODULE_SPACES[lang])
         entries = [(p, n, n) for n, p in enumerate(files)]
         names = ModuleIndex(entries, MODULE_NAMERS[lang], python=lang == "py").by_name
-        out |= {(one, via) for one, via in vias if one == lang and via.rpartition(".")[0] in names}
+        for one, via in vias:
+            module = via.rpartition(".")[0] if one == lang else ""
+            while module and module not in names:
+                module = module.rpartition(".")[0]
+            if module:
+                out.add((one, via))
     return out
 
 

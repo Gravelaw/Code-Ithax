@@ -139,8 +139,14 @@ def _communities(files: Sequence[str], links: Sequence[tuple[str, str, int]]) ->
     found = [set(c) for c in nx.community.louvain_communities(rest, weight="weight", seed=SEED)]
     # In an order of their own, so that joining by count breaks ties the same way each time.
     groups = sorted((c for c in found if len(c) > 1), key=min)
-    # One-file communities (files with no links to other non-hub files) say nothing on a map of groups.
-    _join_loose((path for c in found if len(c) == 1 for path in c), groups)
+    # One-file communities (files with no links to other non-hub files) say nothing on a map of groups:
+    # those linked only to hubs are grouped by folder, or go with their hub when alone in it.
+    loose = sorted(path for c in found if len(c) == 1 for path in c)
+    by_folder: dict[str, set[str]] = {}
+    for path in loose:
+        if graph[path]:
+            by_folder.setdefault(path.rpartition("/")[0], set()).add(path)
+    groups += [by_folder[k] for k in sorted(by_folder) if len(by_folder[k]) > 1]
     where = {path: i for i, c in enumerate(groups) for path in c}
     for hub in hubs:  # the cluster with the most weight to the hub, else a cluster of its own
         weight: Counter[int] = Counter()
@@ -154,6 +160,9 @@ def _communities(files: Sequence[str], links: Sequence[tuple[str, str, int]]) ->
             groups.append(set())
         groups[best].add(hub)
         where[hub] = best
+    for path in (next(iter(g)) for _k, g in sorted(by_folder.items()) if len(g) == 1):
+        groups[where[min(graph[path], key=lambda h: (-graph[path][h]["weight"], h))]].add(path)
+    _join_loose((path for path in loose if not graph[path]), groups)
     return [g for g in groups if g]
 
 

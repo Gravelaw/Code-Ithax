@@ -144,11 +144,21 @@ def test_measuring_says_how_many_tests_are_done_as_each_finishes(
     def spy(kind: str, workspace: str | None, **data: object) -> object:
         if kind == "job.progress":
             said.append((round(float(str(data["progress"])), 2), str(data["detail"])))
+            if len(said) == 1:
+                (project / "told").touch()
         return publish(kind, workspace, **data)
 
     monkeypatch.setattr(services.bus, "publish", spy)
+    # Pytest goes first. Its second test ends only once the first one's progress is out, so progress that comes when
+    # pytest has ended is too late.
+    (project / "test_calc.py").write_text(
+        TESTS + "    import pathlib, time\n    here = pathlib.Path(__file__).parent\n    end = time.monotonic() + 30\n"
+        "    while not (here / 'told').exists() and time.monotonic() < end:\n        time.sleep(0.02)\n"
+        "    (here / ('in_time' if (here / 'told').exists() else 'late')).touch()\n"
+    )
     _done(services, wid, services.start_test_coverage(wid)["job_id"])
-    # Two Jest tests, each run alone, then pytest's two in one run: one count over both frameworks.
+    assert (project / "in_time").exists() and not (project / "late").exists()
+    # Pytest's two in one run, then two Jest tests, each run alone: one count over both frameworks.
     assert said == [(n / 4 if n < 4 else 0.99, f"{n} tests measured") for n in (1, 2, 3, 4)]
 
 

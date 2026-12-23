@@ -81,7 +81,7 @@ def edits(ws: Workspace, error_id: str) -> dict[str, str]:
         return {}
     # Only these files are compared, so "added" may also be moved here from another.
     modules = {
-        sym.id: "code outside its functions and classes changed since the last commit"
+        sym.id: "code outside its functions and classes differs from the last commit"
         for sym in symbols
         if sym.kind == "module" and sym.path in found["elsewhere"]
     }

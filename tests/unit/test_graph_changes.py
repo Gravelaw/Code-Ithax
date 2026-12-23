@@ -127,18 +127,23 @@ def test_what_was_deleted_since_is_the_projects_own_under_any_name(tmp_path: Pat
 
 def test_a_name_from_a_file_that_was_not_compared_is_the_projects_own(tmp_path: Path, services: Services) -> None:
     r = Repo(tmp_path)
-    r.commit("first", {"a.py": "def f():\n    pass\n", "b.py": "def helper():\n    return 1\n"})
     r.commit(
-        "second", {"a.py": "from b import helper\nfrom lib import other\n\n\ndef f():\n    helper()\n    other()\n"}
+        "first",
+        {
+            "a.py": "def f():\n    pass\n",
+            "b.py": "def helper():\n    return 1\n\n\nclass Box:\n    def make(self): ...\n",
+        },
     )
+    calls = "    helper()\n    Box.make()\n    other()\n    Other.make()\n"
+    r.commit("second", {"a.py": f"from b import Box, helper\nfrom lib import Other, other\n\n\ndef f():\n{calls}"})
     r.commit("third", {"a.py": "def f():\n    pass\n", "b.py": "x = 1\n"})
     wid = _index(services, tmp_path)
     older = services.graph_changes(wid, "HEAD~2", "HEAD~1")
-    assert ("calls", "helper") in {(e["kind"], e["name"]) for e in older["added"]}
-    assert older["outside"] == 1  # other
+    assert {"helper", "Box.make"} <= {e["name"] for e in older["added"] if e["kind"] == "calls"}
+    assert older["outside"] == 2, older  # other, Other.make
     one = services.graph_changes(wid, path_prefix="a.py")
-    assert ("calls", "helper") in {(e["kind"], e["name"]) for e in one["removed"]}
-    assert one["outside"] == 1
+    assert {"helper", "Box.make"} <= {e["name"] for e in one["removed"] if e["kind"] == "calls"}
+    assert one["outside"] == 2
 
 
 def test_a_default_export_under_another_name_is_the_projects_own(tmp_path: Path, services: Services) -> None:

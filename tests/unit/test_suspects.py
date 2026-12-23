@@ -222,9 +222,12 @@ def test_an_edit_that_is_not_committed_makes_a_suspect_changed(proj: tuple[Servi
     index_workspace(ws.root, ws.store)
     trace = f'Traceback (most recent call last):\n  File "{script}", line 2, in <module>\n    print(1 / X)\n'
     err = services.trace_error(wid, trace + "ZeroDivisionError: division by zero\n")
-    assert changed() == {
-        "py:app/script.py:<module>": "code outside its functions and classes changed since the last commit"
-    }
+    differs = {"py:app/script.py:<module>": "code outside its functions and classes differs from the last commit"}
+    assert changed() == differs
+    # The words hold for a script the last commit does not have, too.
+    repo.index.remove("app/script.py")
+    repo.create_commit("HEAD", who, who, "third", repo.index.write_tree(), [repo.head.target])
+    assert changed() == differs
 
 
 def test_suspects_of_an_unknown_error_and_bad_limits(proj: tuple[Services, str, Path]) -> None:

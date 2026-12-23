@@ -1241,7 +1241,8 @@ history is slow, so it cannot be redone on every request, and it must not run th
   deepest folder that holds more than half of its code (tests and samples aside; not a mere `src` or `lib`) and
   the file with the most link weight inside the cluster: "services: core.py". A file with no links joins the
   group with the most files in its folder, or in the nearest folder above it that has any; only files with no
-  such folder below the root are still grouped by folder. This repository has 26 clusters then. Symbol names no longer
+  such folder below the root are still grouped by folder. A file linked only to a hub is grouped with the others of its
+  folder that are, or goes with its hub when it is the only one. This repository has 28 clusters then. Symbol names no longer
   take part, so a rename of symbols alone computes nothing again; the digest starts with a rules number, so
   stored clusters are computed again once. The user's own names and pins are kept as before (ADR-47).
 

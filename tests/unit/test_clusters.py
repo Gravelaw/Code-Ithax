@@ -84,6 +84,16 @@ def test_a_file_without_links_joins_the_group_with_most_files_near_it() -> None:
     ]
 
 
+def test_files_linked_only_to_a_hub_are_grouped_by_folder_or_go_with_it() -> None:
+    core, pair = "src/core.py", ("src/x.py", "src/y.py")
+    plugins = [f"src/plugins/p{i:02}.py" for i in range(60)]
+    files = [core, *pair, *plugins, "tools/only.py"]
+    links = [(*pair, 1), *((p, core, 1) for p in plugins), ("tools/only.py", core, 1)]
+    out = cluster_files("", files, links)
+    # The pair is linked to none of them, so it stays a cluster of its own.
+    assert sorted(c.members for c in out) == [(core, *plugins, "tools/only.py"), pair]
+
+
 def test_a_cluster_is_named_by_places_in_the_file_tree() -> None:
     def name(links: list[tuple[str, str, int]]) -> str:
         [only] = cluster_files("", sorted({f for a, b, _n in links for f in (a, b)}), links)
