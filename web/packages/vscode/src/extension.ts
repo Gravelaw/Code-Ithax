@@ -513,9 +513,8 @@ export function activate(context: vscode.ExtensionContext): void {
     return ask(() => connection.workspace(folder.uri.fsPath));
   }
   /** ask(), saying also what it keeps quiet about: these are answers to something the person asked for. */
-  const askAloud = <T>(work: (client: Server["client"]) => Promise<T>): Promise<T | null> => {
-    shownError = ""; // ask() says a failure once; asked for again, it is said again
-    return ask(async (client) => {
+  const askAloud = <T>(work: (client: Server["client"]) => Promise<T>): Promise<T | null> =>
+    ask(async (client) => {
       try {
         return await work(client);
       } catch (e) {
@@ -524,7 +523,6 @@ export function activate(context: vscode.ExtensionContext): void {
         return null;
       }
     });
-  };
   const answered = (a: Answer): a is { text: string; model: string } => {
     if ("text" in a) return true;
     if (a.problem) void vscode.window.showWarningMessage(`Code-Ithax: ${a.problem}`);
