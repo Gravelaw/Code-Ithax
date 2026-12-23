@@ -64,9 +64,34 @@ export function TutorialCard({
   const title = useRef<HTMLHeadingElement>(null);
   const was = useRef(t.step);
   useEffect(() => {
-    if (t.step > was.current) title.current?.focus();
+    if (t.step > was.current) {
+      pressed.current = false;
+      title.current?.focus();
+    }
     was.current = t.step;
   }, [t.step]);
+  // A button of the card that did its work is gone from the page, and the focus with it. It goes on in the card then,
+  // but only then: a step done in the app itself leaves the focus where the person works.
+  const pressed = useRef(false);
+  const next = useRef<HTMLButtonElement>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: what is drawn changes with these.
+  useEffect(() => {
+    if (!pressed.current || document.activeElement !== document.body) return;
+    pressed.current = false;
+    (next.current ?? title.current)?.focus();
+  }, [here, t.done]);
+  useEffect(() => {
+    // Once the person has put the focus elsewhere, it is no longer the card's to move.
+    const elsewhere = (e: FocusEvent) => {
+      if (!(e.target instanceof Element && e.target.closest(".cx-tutorial"))) pressed.current = false;
+    };
+    document.addEventListener("focusin", elsewhere);
+    return () => document.removeEventListener("focusin", elsewhere);
+  }, []);
+  const start = () => {
+    pressed.current = true;
+    tutorial.start();
+  };
   const failed = tutorial.error && (
     <p className="cx-empty" role="alert">
       Could not open the sample project. {tutorial.error.message}
@@ -78,6 +103,7 @@ export function TutorialCard({
     t.end();
   };
   const back = () => {
+    pressed.current = true;
     if (t.ws) choose(t.ws);
     // Without what the other project had open, which the sample does not have (as the workspace menu does).
     navigate(path === "/workspaces" ? { to: "/explorer" } : { to: ".", search: {} });
@@ -101,7 +127,7 @@ export function TutorialCard({
         <p>Learn the basics in five small steps, on a sample project. It takes a few minutes.</p>
         {failed}
         <div className="cx-tutorial-actions">
-          <Button className="cx-button cx-primary" isDisabled={tutorial.starting} onPress={tutorial.start}>
+          <Button className="cx-button cx-primary" isDisabled={tutorial.starting} onPress={start}>
             Start the tutorial
           </Button>
           <Button className="cx-button cx-ghost" onPress={end}>
@@ -122,7 +148,7 @@ export function TutorialCard({
               Go back to it
             </Button>
           ) : (
-            <Button className="cx-button" isDisabled={tutorial.starting} onPress={tutorial.start}>
+            <Button className="cx-button" isDisabled={tutorial.starting} onPress={start}>
               Start it again
             </Button>
           )}
@@ -169,11 +195,11 @@ export function TutorialCard({
       {failed}
       <div className="cx-tutorial-actions">
         {t.done ? (
-          <Button className="cx-button cx-primary" onPress={t.next}>
+          <Button ref={next} className="cx-button cx-primary" onPress={t.next}>
             Next
           </Button>
         ) : (
-          <Link {...step.show} className="cx-button cx-tutorial-show">
+          <Link {...step.show} className="cx-button cx-tutorial-show" onClick={() => (pressed.current = !counting)}>
             Take me there
           </Link>
         )}
