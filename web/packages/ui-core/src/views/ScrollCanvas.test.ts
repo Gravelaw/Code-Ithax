@@ -17,7 +17,6 @@ describe("a drawing wider than its pane", () => {
     expect(moreText({ left: false, right: false })).toBeUndefined();
     expect(moreText({ left: false, right: true })).toMatch(/wider than this pane: scroll sideways/);
     expect(moreText({ left: false, right: true })).toMatch(/Show as table/);
-    expect(moreText({ left: false, right: true }, false)).toMatch(/to see the rest\.$/);
     expect(moreText({ left: true, right: true })).toMatch(/wider than this pane/);
     expect(moreText({ left: true, right: false })).toMatch(/scroll back to the left/);
   });

@@ -6,11 +6,11 @@ import { Button } from "react-aria-components";
 import { must, useApi } from "../api.tsx";
 import { useWorkspace } from "../workspace.ts";
 import "./notes/notes.css";
-import { among, useAddress, useDraft } from "./address.ts";
+import { among, useAddress } from "./address.ts";
 import { DisputedNote, useHiddenCalls } from "./explorer/disputed.tsx";
 import { disputedParam, type Filters } from "./explorer/FocusFilters.tsx";
-import { useClearPlace, useFilesSide, useFollow } from "./files/FilesPane.tsx";
-import { useFolderHint } from "./folderHint.ts";
+import { FolderChip } from "./FolderChip.tsx";
+import { useFilesSide, useFollow } from "./files/FilesPane.tsx";
 import { Panes } from "./Panes.tsx";
 import { Segmented } from "./Segmented.tsx";
 
@@ -227,7 +227,6 @@ export function FlowsScreen() {
   const api = useApi();
   const { workspace } = useWorkspace();
   const ws = workspace?.id ?? "";
-  const hint = useFolderHint(ws);
   const [given, set] = useAddress(route.useSearch(), ws, ["kind", "in"]);
   const { entry: selected, in: prefix = "" } = given;
   const kind = among(
@@ -235,7 +234,6 @@ export function FlowsScreen() {
     given.kind,
     "",
   );
-  const [draft, setDraft] = useDraft(prefix, ws);
   // Pages by offset, since the server lists at most 1000 at a time.
   const entries = useInfiniteQuery({
     queryKey: ["flows", ws, kind, prefix],
@@ -267,9 +265,9 @@ export function FlowsScreen() {
   const [step, setStep] = useState<{ entry?: string; id?: string }>({});
   const picked = step.entry === selected ? step.id : undefined;
   useFollow(ws, picked ? { symbol: picked } : selected ? { symbol: selected } : undefined);
-  const clearPlace = useClearPlace();
   const side = useFilesSide(ws, {
     selected: picked ?? selected,
+    within: prefix,
     onPath: (p) => void set({ in: p.path }),
   });
   return (
@@ -299,22 +297,7 @@ export function FlowsScreen() {
           options={KINDS}
           onChange={(k) => void set({ kind: k || undefined })}
         />
-        <form
-          className="cx-note-fields"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (draft.trim() !== prefix) clearPlace(); // typed over: the row picked in Files no longer filters
-            void set({ in: draft.trim() || undefined });
-          }}
-        >
-          <label className="cx-field-label">
-            Folder or file
-            <input className="cx-input" value={draft} placeholder={hint} onChange={(e) => setDraft(e.target.value)} />
-          </label>
-          <Button type="submit" className="cx-button">
-            Filter
-          </Button>
-        </form>
+        <FolderChip value={prefix} onClear={() => void set({ in: undefined })} />
       </div>
       {entries.isError && <p className="cx-empty">Could not load the entry points. {entries.error.message}</p>}
       {entries.data && items.length === 0 && (

@@ -10,6 +10,7 @@ import { act, cleanup, render, renderHook, screen, waitFor, within } from "@test
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
 import { App } from "../App.tsx";
+import { inFolder } from "./inFolder.ts";
 
 // Ids as the server stores them: `pytest:<node id>`, and `pytest:<file>` for a file that failed to collect.
 const row = (id: string, more: Partial<TestRow> = {}): TestRow => ({
@@ -435,6 +436,25 @@ describe("Tests screen", () => {
     expect(open()).toEqual(["tests/b.py", "tests/c.py"]);
   });
 
+  it("lists only the tests in the folder picked in Files, with their counts, in every view (D9)", async () => {
+    const user = userEvent.setup();
+    const { history } = setup(undefined, {
+      tests: [row("tests/unit/a.py::t1", { last_status: "failed" }), row("tests/unit2/b.py::t2"), row("lib/c.py::t3")],
+    });
+    await screen.findByRole("rowgroup", { name: "tests/unit/a.py" });
+    expect(screen.getByText(/^Pick a folder or file in Files/)).toBeTruthy();
+    inFolder(history, "tests/unit");
+    await waitFor(() => expect(filesShown()).toEqual(["tests/unit/a.py"]));
+    expect(screen.getByRole("radio", { name: /^All/ }).textContent).toBe("All 1");
+    await user.click(screen.getByRole("radio", { name: "Coverage gaps" }));
+    expect(await screen.findByText("In tests/unit")).toBeTruthy();
+    await user.click(screen.getByRole("radio", { name: "List" }));
+    inFolder(history, "docs");
+    expect(await screen.findByText("No tests in docs.")).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "All folders" }));
+    await waitFor(() => expect(filesShown()).toHaveLength(3));
+  });
+
   it("starts another workspace with no file folded by hand", () => {
     const groups = [{ file: "tests/a.py", tests: [row("tests/a.py::one")] }];
     const { result, rerender } = renderHook(({ ws }) => useFolds(ws, groups), { initialProps: { ws: "w1" } });
@@ -791,9 +811,8 @@ describe("Tests screen", () => {
     await user.click(within(panel).getByRole("button", { name: "Show more (1 left)" }));
     const shapes = await within(panel).findByRole("region", { name: "app/shapes.py" });
     expect(within(shapes).getByText("Outside any function: lines 3")).toBeTruthy();
-    // A folder narrows the files once applied with Enter.
-    const field = within(panel).getByRole("searchbox", { name: "Folder or file" });
-    await user.type(field, "docs{Enter}");
+    // A folder narrows the files.
+    inFolder(history, "docs");
     expect(await within(panel).findByText("No measured files under docs.")).toBeTruthy();
     expect(within(panel).getByText(/Measure coverage from a test/)).toBeTruthy();
     expect(
@@ -802,18 +821,23 @@ describe("Tests screen", () => {
         .at(-1)
         ?.url.searchParams.get("prefix"),
     ).toBe("docs");
-    await user.clear(field);
-    await user.type(field, "lib{Enter}");
+    inFolder(history, "lib");
     expect(await within(panel).findByText("Every measured line under lib is reached by a test.")).toBeTruthy();
-    await user.clear(field);
-    await user.type(field, "broken{Enter}");
+    inFolder(history, "broken");
     expect(await within(panel).findByText(/Could not load the unreached lines\./)).toBeTruthy();
     // A function opens on the graph.
-    await user.click(field);
-    await user.keyboard("{Escape}");
+    await user.click(screen.getByRole("button", { name: "All folders" }));
     await user.click(await within(panel).findByRole("button", { name: /total_area.*lines 5-7/ }));
     await waitFor(() => expect(history.location.pathname).toBe("/explorer"));
     expect(history.location.search).toContain("total_area");
+  });
+
+  it("lets go of a folder on Coverage gaps while no tests are found", async () => {
+    const user = userEvent.setup();
+    const { history } = setup(undefined, { tests: [], path: "/tests?view=gaps&in=lib" });
+    expect(await screen.findByText("In lib")).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "All folders" }));
+    await waitFor(() => expect(history.location.search).not.toContain("in="));
   });
 
   it("words line numbers as runs", () => {
@@ -912,8 +936,8 @@ describe("Tests screen", () => {
         .getByRole("button", { name: /test_scale/ })
         .getAttribute("aria-current"),
     ).toBe("true");
-    // A folder narrows the map once applied with Enter.
-    await user.type(within(map).getByRole("searchbox", { name: "Folder or file" }), "docs{Enter}");
+    // A folder narrows the map.
+    inFolder(history, "docs");
     expect(await within(map).findByText("No functions under docs.")).toBeTruthy();
     expect(
       seen
@@ -921,9 +945,7 @@ describe("Tests screen", () => {
         .at(-1)
         ?.url.searchParams.get("prefix"),
     ).toBe("docs");
-    const field = within(map).getByRole("searchbox", { name: "Folder or file" });
-    await user.click(field);
-    await user.keyboard("{Escape}");
+    await user.click(screen.getByRole("button", { name: "All folders" }));
     await user.click(await within(map).findByRole("button", { name: /^area / }));
     await waitFor(() => expect(history.location.pathname).toBe("/explorer"));
     expect(history.location.search).toContain("area");
@@ -942,8 +964,8 @@ describe("Tests screen", () => {
     expect(within(gaps).getByRole("button", { name: /area.*app\/area\.py:4/ })).toBeTruthy();
     await user.click(within(gaps).getByRole("button", { name: "Show more (1 left)" }));
     expect(await within(gaps).findByRole("button", { name: /perimeter.*app\/area\.py:9/ })).toBeTruthy();
-    // A folder narrows the gaps once applied with Enter.
-    await user.type(within(gaps).getByRole("searchbox", { name: "Folder or file" }), "docs{Enter}");
+    // A folder narrows the gaps.
+    inFolder(history, "docs");
     expect(await within(gaps).findByText("No functions under docs.")).toBeTruthy();
     expect(
       seen
@@ -951,12 +973,9 @@ describe("Tests screen", () => {
         .at(-1)
         ?.url.searchParams.get("prefix"),
     ).toBe("docs");
-    const field = within(gaps).getByRole("searchbox", { name: "Folder or file" });
-    await user.clear(field);
-    await user.type(field, "lib{Enter}");
+    inFolder(history, "lib");
     expect(await within(gaps).findByText("Every function under lib has a linked test.")).toBeTruthy();
-    await user.clear(field);
-    await user.type(field, "broken{Enter}");
+    inFolder(history, "broken");
     expect(await within(gaps).findByText(/Could not load the coverage gaps\./)).toBeTruthy();
     // Finding tests reads the gaps again, since links may change.
     const asked = () => seen.filter((x) => x.url.pathname.endsWith("/tests/gaps")).length;
@@ -964,8 +983,7 @@ describe("Tests screen", () => {
     await user.click(screen.getByRole("button", { name: "Find tests" }));
     await waitFor(() => expect(asked()).toBeGreaterThan(before));
     // Escape clears the folder; a function opens on the graph.
-    await user.click(field);
-    await user.keyboard("{Escape}");
+    await user.click(screen.getByRole("button", { name: "All folders" }));
     await user.click(await within(gaps).findByRole("button", { name: /area.*app\/area\.py:4/ }));
     await waitFor(() => expect(history.location.pathname).toBe("/explorer"));
     expect(history.location.search).toContain("area");

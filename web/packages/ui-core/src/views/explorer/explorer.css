@@ -586,6 +586,14 @@ textarea.cx-input {
   font-size: var(--type-meta-size);
   fill: var(--text-muted);
   text-anchor: middle;
+  /* An outline in the page's colour, drawn under the digits, clears the line behind them. */
+  stroke: var(--ground);
+  stroke-width: 5px;
+  stroke-linejoin: round;
+  paint-order: stroke;
+}
+.cx-level-table {
+  margin: 0 0 var(--space-3);
 }
 /* Function level: callers left, the symbol with its reads and tests in the middle, callees right. */
 .cx-callcards {

@@ -2,11 +2,10 @@ import type { components } from "@codeithax/api-client";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
-import { Input, Label, SearchField, ToggleButton } from "react-aria-components";
+import { ToggleButton } from "react-aria-components";
 import { must, useApi } from "../api.tsx";
 import type { TestRow } from "../model.ts";
 import { CONFIDENCE_MARK } from "./explorer/Evidence.tsx";
-import { useFolderHint } from "./folderHint.ts";
 import { testName, testStatus } from "./Tests.tsx";
 
 type MapOut = components["schemas"]["TestMapOut"];
@@ -97,20 +96,19 @@ const LINKED_BY: Record<string, string> = { static: "a call", naming: "its name"
  * symbol opens on the Explorer. "Show as table" lists the same links as rows. */
 export function TestMap({
   ws,
+  prefix,
   live,
   selected,
   onSelect,
 }: {
   ws: string;
+  prefix: string;
   live: TestRow[];
   selected?: string;
   onSelect: (test: string) => void;
 }) {
   const api = useApi();
   const navigate = useNavigate();
-  const hint = useFolderHint(ws, " (Enter to apply)");
-  const [draft, setDraft] = useState("");
-  const [prefix, setPrefix] = useState("");
   const [table, setTable] = useState(false);
   const [hot, setHot] = useState<string | null>(null);
   const map = useQuery({
@@ -143,16 +141,6 @@ export function TestMap({
   return (
     <section aria-label="Test map" className="cx-tmap-section">
       <div className="cx-tmap-bar">
-        <SearchField
-          className="cx-field"
-          value={draft}
-          onChange={setDraft}
-          onSubmit={() => setPrefix(draft.trim())}
-          onClear={() => setPrefix("")}
-        >
-          <Label className="cx-field-label">Folder or file</Label>
-          <Input className="cx-input" placeholder={hint} />
-        </SearchField>
         {layout && layout.lines.length > 0 && (
           <ToggleButton className="cx-button" isSelected={table} onChange={setTable}>
             Show as table

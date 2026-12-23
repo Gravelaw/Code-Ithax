@@ -60,7 +60,7 @@ const shortRev = (rev: string) => rev.slice(0, 7);
 /** How the project changed over its recent commits (STATS-08; Screens.md "Project stats"): one small line
  * per measure over the stats snapshots, oldest first (`GET /stats/trend`), with the first and latest
  * values in words and every snapshot in a table. */
-export function StatsTrend({ ws }: { ws: string }) {
+export function StatsTrend({ ws, prefix = "" }: { ws: string; prefix?: string }) {
   const api = useApi();
   const trend = useQuery({
     queryKey: ["stats-trend", ws],
@@ -78,6 +78,7 @@ export function StatsTrend({ ws }: { ws: string }) {
       <h2 id="cx-trend-title" className="cx-block-title">
         Trend
       </h2>
+      {prefix && <p className="cx-faint">Of the whole project: snapshots are not kept per folder.</p>}
       {trend.isError && <p className="cx-empty">Could not load the trend. {trend.error.message}</p>}
       {trend.data && items.length === 0 && (
         <p className="cx-empty">No snapshots yet: one is kept for each commit the index sees, and after test runs.</p>
