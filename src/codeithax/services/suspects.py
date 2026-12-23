@@ -62,8 +62,33 @@ def _candidates(ws: Workspace, frames: list[dict[str, Any]]) -> tuple[dict[str, 
     return distance, writers
 
 
-def suspects(ws: Workspace, error_id: str, limit: int = 20) -> dict[str, Any]:
-    """The error's suspects, highest score first, each with its reasons."""
+def edits(ws: Workspace, error_id: str) -> dict[str, str]:
+    """The candidates that differ from HEAD, with how: the edits likeliest to have broken something are often
+    the ones just made. None in a folder without git or before its first commit. Reads git and parses, so
+    call it outside a snapshot, which would keep every other read waiting."""
+    with ws.store.snapshot():
+        err = ws.store.get_error(error_id)
+        distance, writers = _candidates(ws, err["frames"] if err else [])
+        paths = {sym.path for sid in {*distance, *writers} if (sym := ws.store.get_symbol(sid))}
+    if not paths:
+        return {}
+    try:
+        found = history.uncommitted(ws, limit=history.MAX_CHANGES, only=paths)
+    except CodeIthaxError:
+        return {}
+    if found["head"] is None:
+        return {}
+    # Only these files are compared, so "added" may also be moved here from another.
+    return {
+        i["symbol_id"]: "not in this file at the last commit"
+        if i["change"] == "added"
+        else "changed since the last commit"
+        for i in found["items"]
+    }
+
+
+def suspects(ws: Workspace, error_id: str, edited: dict[str, str], limit: int = 20) -> dict[str, Any]:
+    """The error's suspects, highest score first, each with its reasons; ``edited`` is what ``edits`` gave."""
     if not 1 <= limit <= MAX_SUSPECTS:
         raise CodeIthaxError("bad_request", f"limit is 1 to {MAX_SUSPECTS}")
     err = ws.store.get_error(error_id)
@@ -76,7 +101,6 @@ def suspects(ws: Workspace, error_id: str, limit: int = 20) -> dict[str, Any]:
     last = {t.id: t for t in tests}
     failing = ws.store.tests(last="failed", limit=1)[1] + ws.store.tests(last="error", limit=1)[1]
     symbols = {sid: sym for sid in ids if (sym := ws.store.get_symbol(sid))}
-    edits = _uncommitted(ws, {sym.path for sym in symbols.values()})
     items = []
     for sid, sym in symbols.items():
         reasons: list[dict[str, Any]] = []
@@ -96,7 +120,7 @@ def suspects(ws: Workspace, error_id: str, limit: int = 20) -> dict[str, Any]:
                 {"signal": "distance", "value": round(1 / (1 + d), 4),
                  "detail": "raised the error" if d == 0 else f"{d} call{'s' * (d > 1)} from the raising frame"}
             )  # fmt: skip
-        changed = edits.get(sid) or _changed(ws, sid, mine, last)
+        changed = edited.get(sid) or _changed(ws, sid, mine, last)
         if changed:
             reasons.append({"signal": "changed", "value": 1.0, "detail": changed})
         if sid in writers:
@@ -117,22 +141,6 @@ def suspects(ws: Workspace, error_id: str, limit: int = 20) -> dict[str, Any]:
         )  # fmt: skip
     items.sort(key=lambda s: (-s["score"], distance.get(s["symbol_id"], len(distance)), s["symbol_id"]))
     return {"error_id": error_id, "failing_tests": failing, "weights": WEIGHTS, "items": items[:limit]}
-
-
-def _uncommitted(ws: Workspace, paths: set[str]) -> dict[str, str]:
-    """The symbols of these files that differ from HEAD, with how: the edits likeliest to have broken
-    something are often the ones just made. None in a folder without git or before its first commit."""
-    try:
-        found = history.uncommitted(ws, only=paths)
-    except CodeIthaxError:
-        return {}
-    if found["head"] is None:
-        return {}
-    new = {i["symbol_id"] for i in found["items"] if i["change"] == "added"}
-    return {
-        i["symbol_id"]: "new since the last commit" if i["symbol_id"] in new else "changed since the last commit"
-        for i in found["items"]
-    }
 
 
 def _changed(ws: Workspace, sid: str, mine: list[tuple[str, bool]], last: dict[str, Any]) -> str | None:

@@ -11,6 +11,7 @@ import re
 from collections.abc import Iterator
 from typing import Any
 
+from codeithax.index.indexer import content_hash
 from codeithax.runner.cpp_blocks import named as cpp_named
 from codeithax.services.blocks import _decorator_name, _overload_key, says_static, target
 from codeithax.services.workspaces import Workspace
@@ -44,10 +45,11 @@ def _param(name: str, kind: str = "positional", type_: str | None = None, defaul
 
 def _python(ws: Workspace, sym: SymbolRow) -> tuple[list[Param] | None, list[Param] | None]:
     try:
-        tree = ast.parse((ws.root / sym.path).read_bytes())
+        source = (ws.root / sym.path).read_bytes()
+        tree = ast.parse(source)
     except (OSError, SyntaxError, ValueError):
         return None, None
-    found = _find(tree, sym)
+    found = _find(tree, sym, ws.store.file_hash(sym.path) == content_hash(source))
     if found is None:
         return None, None
     fn, owner = found
@@ -64,13 +66,13 @@ def _python(ws: Workspace, sym: SymbolRow) -> tuple[list[Param] | None, list[Par
 _Def = tuple[ast.FunctionDef | ast.AsyncFunctionDef, ast.ClassDef | None]
 
 
-def _find(tree: ast.Module, sym: SymbolRow) -> _Def | None:
-    """The ``def`` of the symbol's qualified name and the class it is in; its lines, which may be out of date,
-    only choose between several of that name."""
-    name = re.sub(r"~\d+$", "", sym.qualname)
+def _find(tree: ast.Module, sym: SymbolRow, as_indexed: bool) -> _Def | None:
+    """The ``def`` of the symbol's qualified name and the class it is in. Its lines choose between several of
+    that name, in a file that is still as it was indexed."""
+    name = re.sub(r"~\d+(?=\.|$)", "", sym.qualname)
     named = [(fn, owner) for path, fn, owner in _defs(tree) if path == name]
     if len(named) > 1:
-        named = [d for d in named if sym.start_line <= d[0].lineno <= sym.end_line]
+        named = [d for d in named if as_indexed and sym.start_line <= d[0].lineno <= sym.end_line]
     return named[0] if len(named) == 1 else None
 
 

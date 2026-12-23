@@ -1973,7 +1973,7 @@ helper in `benchmarks/` with any other name. Ruled out: reading `asv.conf.json` 
   never resolves across languages. This replaces the first addendum's path matching. Bare specifiers
   that tsconfig paths or workspace packages map to project files are not followed here.
 - Addendum 3 (2026-12-23, names outside the project): a call, read, reference or write whose name (its last part)
-  no indexed symbol and no symbol of the versions compared has is counted in `outside` and left out of the lists
+  no indexed symbol and nothing the compared versions of the files define has is counted in `outside` and left out of the lists
   and `total`, unless `include_outside` is set. Imports and bases stay: a new library or base says something
   about the project. A library's name that the project has too (`json.loads` beside its own `loads`) stays as well.
 

@@ -17,6 +17,7 @@ from typing import Any
 
 from codeithax.core.errors import CodeIthaxError
 from codeithax.core.ids import SymbolId, SymbolIdError
+from codeithax.core.models import SymbolKind
 from codeithax.history.graph import FileEdge, edges_from, extract
 from codeithax.history.source import GitSource, HistoryError, blob_id, blob_limit, open_source
 from codeithax.history.walker import Commit, compare, first_parents, folder_prefix, symbols_from, symbols_of, walk
@@ -111,6 +112,8 @@ def timeline(ws: Workspace, symbol_id: str, limit: int) -> dict[str, Any]:
     }
 
 
+# Names a file has that are not its own code's: they say nothing about what the project defines.
+_NOT_OWN = frozenset({SymbolKind.IMPORT, SymbolKind.MODULE})
 MAX_CHANGES = 5000  # uncommitted symbol changes one answer lists
 
 
@@ -479,6 +482,7 @@ def graph_changes(
         changed = changed[:MAX_GRAPH_FILES]
         before_syms: dict[str, Any] = {}
         after_syms: dict[str, Any] = {}
+        own: set[str] = set()  # what the versions compared define: a constant deleted since is ours too
         before: list[FileEdge] = []
         after: list[FileEdge] = []
         compared = 0
@@ -494,6 +498,7 @@ def graph_changes(
             sa = symbols_from(fa, rel, a) if fa is not None and a is not None else {}
             sb = symbols_from(fb, rel, b) if fb is not None and b is not None else {}
             compared += 1
+            own.update(d.name for f in (fa, fb) if f is not None for d in f.definitions if d.kind not in _NOT_OWN)
             before += ea
             after += eb
             before_syms.update(sa)
@@ -534,11 +539,13 @@ def graph_changes(
         return out
 
     was, now_ = side(before, renamed), side(after, {})
-    # Also what only the versions compared define: a function deleted since is the project's own.
-    own = found.keys() | {s.name for s in (*before_syms.values(), *after_syms.values())}
+    own |= found.keys()
 
     def outside(k: tuple[str, str, str], e: FileEdge) -> bool:
-        return k[2].startswith("?") and e.kind not in ("imports", "inherits") and _last(e.name) not in own
+        if not k[2].startswith("?") or e.kind in ("imports", "inherits"):
+            return False
+        # `from b import helper as h`: the name it has there counts as well as the one used here.
+        return own.isdisjoint({_last(e.name), _last(e.via or "")})
 
     def row(k: tuple[str, str, str], e: FileEdge) -> dict[str, Any]:
         target = None if k[2].startswith("?") else k[2]

@@ -211,6 +211,13 @@ if B:
     def pick(one): ...
 else:
     def pick(two): ...
+
+if B:
+    class C:
+        def go(self, three): ...
+else:
+    class C:
+        def go(self, four): ...
 """
     wid = _open(services, tmp_path / "q", {"q.py": text})
 
@@ -219,10 +226,10 @@ else:
         return [None if ps is None else [p["name"] for p in ps] for ps in (out["params"], out["init"])]
 
     assert names("B.go") == [["y"], ["b"]]
-    assert [names("pick")[0], names("pick~2")[0]] == [["one"], ["two"]]
-    (tmp_path / "q" / "q.py").write_text("\n" * 4 + text)
+    assert [names(s)[0] for s in ("pick", "pick~2", "C.go", "C~2.go")] == [["one"], ["two"], ["three"], ["four"]]
+    (tmp_path / "q" / "q.py").write_text("\n" * 2 + text)
     assert names("B.go") == [["y"], ["b"]]
-    assert names("pick")[0] is None  # two of that name, and which is which is not known now
+    assert names("pick")[0] is names("pick~2")[0] is None  # two of that name, and which is which is not known now
 
 
 def test_javascript_lets_any_argument_be_left_out(services: Services, tmp_path: Path) -> None:

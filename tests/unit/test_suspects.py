@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import threading
 import traceback
 from collections.abc import Iterator
 from pathlib import Path
@@ -168,6 +169,28 @@ def test_changed_signals_and_no_failing_tests(proj: tuple[Services, str, Path]) 
     assert all("coverage" not in _reasons(s) for s in calm["items"])
 
 
+def test_other_reads_go_on_while_git_is_read(proj: tuple[Services, str, Path], monkeypatch: pytest.MonkeyPatch) -> None:
+    services, wid, calc = proj
+    lock = services.workspaces.get(wid).store._rlock
+    free: list[bool] = []
+
+    def other_thread() -> None:
+        if got := lock.acquire(blocking=False):
+            lock.release()
+        free.append(got)
+
+    def uncommitted(*_a: object, **_k: object) -> dict[str, object]:
+        t = threading.Thread(target=other_thread)
+        t.start()
+        t.join()
+        return {"head": None, "items": []}
+
+    monkeypatch.setattr(history, "uncommitted", uncommitted)
+    err = services.trace_error(wid, _trace(calc))
+    services.error_suspects(wid, err["id"])
+    assert free == [True, True]
+
+
 def test_an_edit_that_is_not_committed_makes_a_suspect_changed(proj: tuple[Services, str, Path]) -> None:
     services, wid, calc = proj
     err = services.trace_error(wid, _trace(calc))
@@ -185,7 +208,7 @@ def test_an_edit_that_is_not_committed_makes_a_suspect_changed(proj: tuple[Servi
     repo.create_commit("HEAD", who, who, "first", repo.index.write_tree(), [])
     calc.write_text(CALC)
     (calc.parent / "other.py").write_text("def price(n): ...\n")
-    assert changed() == {PRICE: "changed since the last commit", CHECKOUT: "new since the last commit"}
+    assert changed() == {PRICE: "changed since the last commit", CHECKOUT: "not in this file at the last commit"}
     ws = services.workspaces.get(wid)
     index_workspace(ws.root, ws.store)
     assert {i["path"] for i in history.uncommitted(ws)["items"]} == {"app/calc.py", "app/other.py"}

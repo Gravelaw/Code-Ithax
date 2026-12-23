@@ -115,6 +115,16 @@ def test_names_no_symbol_or_many_symbols_have_stay_names(tmp_path: Path, service
     assert _edges(got["removed"]) == [("py:a.py:f", "calls", None, "g", None)]
 
 
+def test_what_was_deleted_since_is_the_projects_own_under_any_name(tmp_path: Path, services: Services) -> None:
+    r = Repo(tmp_path)
+    a = "from b import LIMIT\nfrom b import helper as h\n\n\ndef f():\n    return h() + LIMIT\n"
+    r.commit("first", {"a.py": a, "b.py": "LIMIT = 3\n\n\ndef helper():\n    return 1\n"})
+    r.commit("second", {"a.py": "def f():\n    return len('')\n", "b.py": "x = 1\n"})
+    got = services.graph_changes(_index(services, tmp_path))
+    assert {(e["kind"], e["name"]) for e in got["removed"]} >= {("calls", "h"), ("reads", "LIMIT")}
+    assert (got["added"], got["outside"]) == ([], 1)  # len
+
+
 def test_uses_of_names_outside_the_project_are_counted_and_left_out(tmp_path: Path, services: Services) -> None:
     r = Repo(tmp_path)
     first = "import os\n\n\ndef f(o):\n    return gone() + len(o)\n"
