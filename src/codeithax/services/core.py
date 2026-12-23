@@ -33,6 +33,7 @@ from codeithax.precise.scip_run import ScipMissing, ScipRun, run_indexer
 from codeithax.runner.jobs import JobContext, JobFailed, JobManager
 from codeithax.services import (
     approvals,
+    block_params,
     blocks,
     bookmarks,
     call_suggest,
@@ -1368,6 +1369,11 @@ class Services:
             "max_rss_mb": lim.max_rss_mb,
         }
         return {"job_id": self.jobs.submit(ws.id, ws.store, "blocks.run", run, params, started_by, exclusive=False)}
+
+    def block_params(self, wid: str, symbol_id: str) -> dict[str, Any]:
+        """What a block takes, a name, type and default for each parameter (RUN-01)."""
+        self._check_id(symbol_id)
+        return block_params.describe(self.workspaces.get(wid), symbol_id)
 
     def list_block_cases(self, wid: str, symbol_id: str) -> dict[str, Any]:
         """A block's saved input cases, oldest first (RUN-02)."""

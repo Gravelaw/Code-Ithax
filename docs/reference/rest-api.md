@@ -23,6 +23,7 @@ schema is `web/packages/api-client/openapi.json` in the repository.
 | POST | `/api/v1/ws/{ws}/blocks/cases` | Add Block Case |
 | DELETE | `/api/v1/ws/{ws}/blocks/cases/{case_id}` | Delete Block Case |
 | POST | `/api/v1/ws/{ws}/blocks/cases/{case_id}/export` | A case as a pytest file (RUN-02, ADR-57 addendum): returned, and written into the project with write (never over a file: conflict). |
+| GET | `/api/v1/ws/{ws}/blocks/params` | The parameters a function or method takes, and its class's constructor, each with its type and default as written, for a form (RUN-01). |
 | POST | `/api/v1/ws/{ws}/blocks/run` | Call one Python, JavaScript, TypeScript or C++ function or method with JSON inputs, or a saved case's, as a blocks.run job (trusted workspaces only, RUN-01, RUN-03, RUN-04, ADR-59, ADR-63); the job's result has the value, output and traceback. |
 | GET | `/api/v1/ws/{ws}/bookmarks` | Bookmarks, newest first, narrowed by symbol, category, anchor state (attached, moved, needs_review) and folder or file, with every category in use (ADPT-08). |
 | POST | `/api/v1/ws/{ws}/bookmarks` | A bookmark on a symbol, kept on it through edits, moves and renames as a note is (ADR-48). |

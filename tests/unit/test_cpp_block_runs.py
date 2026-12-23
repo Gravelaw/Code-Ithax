@@ -57,6 +57,8 @@ class Cart {
   explicit Cart(std::string owner) : owner_(owner) {}
   std::string greet(const std::string& word) const { return word + ", " + owner_; }
   static int zero() { return 0; }
+  inline static int tri(int n) { return n * 3; }
+  inline static int tri(double) { return 1; }
   void touch() {}
   int peek() { return 1; }
   int peek() const { return 2; }
@@ -221,6 +223,9 @@ def test_cpp_functions_and_methods_build_and_run(project: Path, services: Servic
     )
     put = _run(services, wid, _id(services, wid, "K::put", path=".cpp"), inputs={"args": [1], "init_args": [5]})
     assert put["value"]["json"] == 6, put.get("build")  # an overload declared only in the header
+    # #373 review: `static` after another specifier, in a class made with an argument
+    tri = _run(services, wid, _id(services, wid, "shop::Cart::tri", "int n"), inputs={"args": [4]})
+    assert tri["status"] == "returned" and tri["value"]["json"] == 12, tri
     # #231 review: const overloads count as overloads; an overloaded static method defined out of line
     peek = _run(services, wid, _id(services, wid, "shop::Cart::peek", "const"), inputs={"init_args": ["x"]})
     assert peek["value"]["json"] == 2, peek.get("build")  # the const overload asked for

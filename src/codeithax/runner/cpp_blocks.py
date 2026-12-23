@@ -127,13 +127,13 @@ def parameters(signature: str, name: str) -> list[str] | None:
         if not p or "..." in p or "(" in p or "[" in p:
             return None
         words = re.match(r"^(.*?)([A-Za-z_]\w*)$", p)
-        if words and _named(words.group(1).strip(), words.group(2)):
+        if words and named(words.group(1).strip(), words.group(2)):
             p = words.group(1).strip()  # drop the parameter's name
         out.append(p)
     return out
 
 
-def _named(head: str, last: str) -> bool:
+def named(head: str, last: str) -> bool:
     """Whether ``last`` is a parameter's name after the type ``head``: a type must come before it, ending
     in a name, ``*``, ``&`` or ``>``, and not in ``::`` or a lone qualifier such as ``const``."""
     if not head or last in _BUILTIN or head.endswith("::"):

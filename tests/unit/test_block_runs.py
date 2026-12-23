@@ -318,6 +318,17 @@ def test_rest_routes_for_blocks(project: Path, services: Services) -> None:
         wid = c.post("/api/v1/ws", json={"root": str(project)}).json()["id"]
         services.jobs.wait(services.start_index(wid)["job_id"], timeout=60)
         sid = "py:src/shop/cart.py:total"
+        takes = c.get(f"/api/v1/ws/{wid}/blocks/params", params={"id": sid})  # reads only: no trust needed
+        assert takes.status_code == 200 and takes.json()["init"] == []
+        assert [(p["name"], p["kind"], p["required"]) for p in takes.json()["params"]] == [
+            ("prices", "positional", True),
+            ("tax", "positional", False),
+        ]
+        (project / "src/shop/cart.py").write_bytes((cart := (project / "src/shop/cart.py").read_bytes()) + b"\ndef (")
+        assert c.get(f"/api/v1/ws/{wid}/blocks/params", params={"id": sid}).json() == {"params": None, "init": []}
+        (project / "src/shop/cart.py").write_bytes(cart)
+        r = c.get(f"/api/v1/ws/{wid}/blocks/params", params={"id": "py:src/shop/cart.py:<module>"})
+        assert r.status_code == 400
         r = c.post(f"/api/v1/ws/{wid}/blocks/run", json={"symbol_id": sid})
         assert r.status_code >= 400 and r.json()["code"] == "untrusted_workspace"
         set_trusted(project, True)

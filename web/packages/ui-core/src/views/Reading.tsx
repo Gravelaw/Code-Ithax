@@ -23,10 +23,10 @@ const route = getRouteApi("/read");
 export const noteLine = (n: Note, starts: Map<string, number>): number | undefined =>
   n.block_lines?.[0] ?? (n.anchor_symbol ? starts.get(n.anchor_symbol) : undefined);
 
-const HOLDS = new Set(["class", "struct", "interface", "namespace"]);
+const HOLDS = new Set(["class", "struct", "interface", "namespace", "cell"]);
 
-/** What a file offers to read, in its order: functions, classes and what a class holds (not what is
- * nested in a function, which is read with it). */
+/** What a file offers to read, in its order: functions, classes, a notebook's cells, and what a class or a
+ * cell holds (not what is nested in a function, which is read with it). */
 export function readable(items: OutlineItem[]): OutlineItem[] {
   return items.flatMap((s) => {
     const inner = HOLDS.has(s.kind) || s.kind === "module" ? readable(s.children) : [];

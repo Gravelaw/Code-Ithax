@@ -361,6 +361,12 @@ def create_app(services: Services, token: str, port: int, webui: Path = WEBUI) -
             body.max_rss_mb, started_by,
         )  # fmt: skip
 
+    @app.get("/api/v1/ws/{ws}/blocks/params", response_model=m.BlockParamsOut)
+    async def block_params(ws: str, id: str) -> dict[str, Any]:
+        """The parameters a function or method takes, and its class's constructor, each with its type and
+        default as written, for a form (RUN-01)."""
+        return await call(services.block_params, ws, id)
+
     @app.get("/api/v1/ws/{ws}/blocks/cases", response_model=m.BlockCasesOut)
     async def list_block_cases(ws: str, id: str) -> dict[str, Any]:
         """A block's saved input cases, oldest first (RUN-02)."""

@@ -364,6 +364,23 @@ textarea.cx-input {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* The Run tab's fields, one per parameter. */
+.cx-run-params {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.cx-run-params legend {
+  padding: 0;
+  margin-bottom: var(--space-2);
+}
+.cx-run-params p {
+  margin: 0;
+}
 .cx-calltree-panel .cx-segmented {
   margin: 0 0 var(--space-3);
 }
