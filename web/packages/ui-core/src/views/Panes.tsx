@@ -181,7 +181,7 @@ function showPick(own: HTMLElement | null | undefined, inspector: HTMLElement | 
   if (!own || !list) {
     if (isStacked()) inspector?.scrollIntoView({ block: "nearest" });
   } else if (list.getBoundingClientRect().bottom <= own.getBoundingClientRect().top)
-    own.scrollIntoView({ block: "nearest" });
+    own.scrollIntoView({ block: "start" }); // its top: what it shows below (a path) may still be loading
 }
 
 /** Main pane, an inspector (left out on screens that have none) and an optional list of the screen's own
@@ -199,6 +199,7 @@ export function Panes({
   foldInspector = false,
   picked,
   pickedIn,
+  pickedReady = true,
 }: {
   /** The row picked in the main pane's list, shown in the inspector: with the panes stacked, picking another
    * scrolls the inspector into view. A screen that keeps the pick in its URL navigates with
@@ -207,6 +208,8 @@ export function Panes({
   /** Where the main pane itself shows the pick (an error's headline and path): scrolled to instead of the
    * inspector, in a window of any width where it lies under the list before it, not beside it. */
   pickedIn?: RefObject<HTMLElement | null>;
+  /** Whether that part shows the new pick already: until its data is there, there is nothing to scroll to. */
+  pickedReady?: boolean;
   /** What the inspector shows (the open symbol and tab): a folded inspector opens when it changes, so a
    * symbol or tab link is never opened out of sight. */
   inspectorFor?: string;
@@ -240,12 +243,12 @@ export function Panes({
     if (foldInspector ? newTab : inspectorFor !== undefined && inspectorFor !== before.inspectorFor) setOpen(true);
   }, [inspectorFor, askedTab, foldInspector, setOpen]);
   const pane = useRef<HTMLElement>(null);
-  const shownPick = useRef(picked);
+  const shownPick = useRef(picked); // a deep link opens at the top of the page
   useEffect(() => {
-    if (picked === shownPick.current) return; // a deep link opens at the top of the page
+    if (picked === shownPick.current || (picked !== undefined && !pickedReady)) return;
     shownPick.current = picked;
     if (picked !== undefined) showPick(pickedIn?.current, pane.current);
-  }, [picked, pickedIn]);
+  }, [picked, pickedIn, pickedReady]);
   const main = useRef<HTMLElement>(null);
   useEffect(() => {
     // Picking the row that is picked already changes nothing above, yet its inspector can be out of sight.

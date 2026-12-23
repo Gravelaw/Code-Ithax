@@ -593,7 +593,9 @@ describe("errors", () => {
     const user = userEvent.setup();
     const scrolled: string[] = [];
     Element.prototype.scrollIntoView = function (this: Element) {
-      scrolled.push(this.className);
+      // Only once the headline is there: before its data came, the part was short and grew out of view.
+      if (this.querySelector(".cx-errors-head")) scrolled.push(this.className);
+      else scrolled.push("too early");
     };
     // One column: the list ends at 500 and the headline starts there. Two: both start at the top.
     let top = 500;

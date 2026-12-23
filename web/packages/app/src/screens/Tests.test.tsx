@@ -1,12 +1,12 @@
 import { createApiClient } from "@codeithax/api-client";
 import { applyEvent, useLive } from "@codeithax/ui-core/live.ts";
 import type { TestRow } from "@codeithax/ui-core/model.ts";
-import { groupTests, openAtFirst, testName, testStatus } from "@codeithax/ui-core/views/Tests.tsx";
+import { groupTests, openAtFirst, testName, testStatus, useFolds } from "@codeithax/ui-core/views/Tests.tsx";
 import { lineRuns } from "@codeithax/ui-core/views/TestUnreached.tsx";
 import { trustCommandFor } from "@codeithax/ui-core/views/TrustNotice.tsx";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory } from "@tanstack/react-router";
-import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
 import { App } from "../App.tsx";
@@ -416,6 +416,29 @@ describe("Tests screen", () => {
     await user.type(screen.getByRole("searchbox", { name: "Filter tests by name" }), "test_59");
     expect(filesShown()).toEqual(["tests/a.py", "tests/b.py", "tests/c.py"]);
     expect(open()).toEqual(["tests/b.py", "tests/c.py"]);
+  });
+
+  it("starts another workspace with no file folded by hand", () => {
+    const groups = [{ file: "tests/a.py", tests: [row("tests/a.py::one")] }];
+    const { result, rerender } = renderHook(({ ws }) => useFolds(ws, groups), { initialProps: { ws: "w1" } });
+    act(() => result.current[1]("tests/a.py", false));
+    expect(result.current[0]).toEqual({ "tests/a.py": false });
+    rerender({ ws: "w2" });
+    expect(result.current[0]).toEqual({});
+  });
+
+  it("opens a file folded by hand when one of its tests is picked elsewhere", async () => {
+    const user = userEvent.setup();
+    const { history } = setup(undefined, { tests: [row("tests/a.py::one"), row("tests/b.py::two")] });
+    const fold = async () =>
+      within(await screen.findByRole("rowgroup", { name: "tests/a.py" })).getAllByRole("button")[0];
+    await user.click((await fold()) as HTMLElement);
+    expect((await fold())?.getAttribute("aria-expanded")).toBe("false");
+    act(() => history.push(`/tests?test=${encodeURIComponent(row("tests/a.py::one").id)}`));
+    await waitFor(async () => expect((await fold())?.getAttribute("aria-expanded")).toBe("true"));
+    // It is not held open: the person can fold it again.
+    await user.click((await fold()) as HTMLElement);
+    expect((await fold())?.getAttribute("aria-expanded")).toBe("false");
   });
 
   it("opens the picked test's file, however far down it is", () => {

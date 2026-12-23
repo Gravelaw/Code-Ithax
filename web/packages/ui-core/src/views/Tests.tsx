@@ -118,6 +118,20 @@ function useFirstOpen(key: string, groups: { file: string; tests: TestRow[] }[],
   return first.files;
 }
 
+/** Files the person folded or unfolded in this workspace; the others follow useFirstOpen. A test picked in a
+ * folded file, on the Map say, takes that file's fold back, so the pick can be seen. */
+export function useFolds(ws: string | undefined, groups: { file: string; tests: TestRow[] }[], selected?: string) {
+  const [folds, setFolds] = useState({ ws, selected, by: {} as Record<string, boolean> });
+  const picked = selected === folds.selected ? undefined : groups.find((g) => g.tests.some((t) => t.id === selected));
+  if (folds.ws !== ws) setFolds({ ws, selected, by: {} });
+  else if (picked) {
+    const { [picked.file]: _open, ...by } = folds.by;
+    setFolds({ ws, selected, by });
+  }
+  const fold = (file: string, open: boolean) => setFolds((f) => ({ ...f, by: { ...f.by, [file]: open } }));
+  return [folds.by, fold] as const;
+}
+
 /** The files that start open: failing ones and the picked test's, then the others in order while the tests
  * drawn stay within DRAWN. The rest start folded, with their counts. */
 export function openAtFirst(groups: { file: string; tests: TestRow[] }[], selected?: string): Set<string> {
@@ -458,8 +472,6 @@ export function TestsScreen() {
   const ws = workspace?.id;
   const [show, setShow] = useState<Show>("all");
   const [view, setView] = useState<View>("list");
-  // Files the person folded or unfolded; the others follow useFirstOpen.
-  const [folds, setFolds] = useState<Record<string, boolean>>({});
   const [name, setName] = useState("");
   const navigate = useNavigate();
   const selected = route.useSearch().test;
@@ -488,6 +500,7 @@ export function TestsScreen() {
   const flakyUnknown = listed && show === "flaky" && !flakyQuery.data;
   const groups = listed ? groupTests(rows, show, flaky, name) : [];
   const first = useFirstOpen(JSON.stringify([ws, show, name]), groups, selected);
+  const [folds, fold] = useFolds(ws, groups, selected);
   // Each view's count, on its tab (the name filter does not change them).
   const counts = Object.fromEntries(
     (["all", "failed", "flaky", "broken", "none"] as const).map((v) => [
@@ -617,7 +630,7 @@ export function TestsScreen() {
                 file={g.file}
                 tests={g.tests}
                 open={open}
-                onFold={() => setFolds((f) => ({ ...f, [g.file]: !open }))}
+                onFold={() => fold(g.file, !open)}
                 flaky={flaky}
                 selected={selected}
                 onSelect={setSelected}
