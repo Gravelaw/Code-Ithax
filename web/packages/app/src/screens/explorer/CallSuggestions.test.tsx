@@ -124,6 +124,10 @@ describe("suggested call targets (TRACE-09, ADR-78)", () => {
     expect(suggestWords({ calls: 3, suggestions: 0 })).toBe(
       "The model picked no target for the 3 calls it was asked about.",
     );
+    expect(suggestWords({ calls: 1420, suggestions: 1001 })).toBe(
+      "The model suggested targets for 1,001 of 1,420 calls.",
+    );
+    expect(suggestWords({ calls: 1, suggestions: 1 })).toBe("The model suggested targets for 1 of 1 call.");
     expect(suggestWords({})).toBe("The request was stopped before the model answered.");
   });
 

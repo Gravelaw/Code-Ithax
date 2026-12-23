@@ -428,3 +428,18 @@ def test_a_module_with_doctests_is_still_code_under_test(tmp_path: Path) -> None
     got = PytestAdapter(venv_python(root)).batch_coverage(SubProject(root, ".", "python"), [], RunOptions())
     assert got is not None and got["test_calc.py::test_add"] == {"calc.py": [5]}
     assert got["calc.py::calc.add"] == {"calc.py": [5]}  # the doctest ran add too
+
+
+def test_only_tests_that_ran_count_as_measured(tmp_path: Path) -> None:
+    root = tmp_path / "p"
+    root.mkdir()
+    (root / "pytest.ini").write_text("[pytest]\naddopts = -x\n")
+    (root / "test_stop.py").write_text(
+        "def test_a(): ...\n\n\ndef test_b():\n    assert False\n\n\ndef test_c(): ...\n"
+    )
+    make_venv(root)
+    told: list[int] = []
+    opts = RunOptions(on_test=lambda: told.append(1))
+    got = PytestAdapter(venv_python(root)).batch_coverage(SubProject(root, ".", "python"), [], opts)
+    assert set(got or {}) == {"test_stop.py::test_a", "test_stop.py::test_b"}  # -x: test_c never ran
+    assert len(told) == 2

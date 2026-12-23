@@ -49,6 +49,7 @@ describe("note marks", () => {
 
   it("words a marker", () => {
     expect(markWords({ open: 1, review: 0 })).toBe("1 open note");
+    expect(markWords({ open: 1420, review: 1001 })).toBe("1,420 open notes, 1,001 needing review");
     expect(markWords({ open: 3, review: 2 })).toBe("3 open notes, 2 needing review");
   });
 });

@@ -1,4 +1,5 @@
 import { useMemo } from "react";
+import { num, plural } from "../words.ts";
 import { useNotes } from "./NoteParts.tsx";
 
 /** Open notes on one symbol, or on the symbols of a file or folder; how many of them need review. */
@@ -78,8 +79,8 @@ export function useNoteMarks(ws: string, hideLangs: readonly string[] = NO_LANGS
 
 /** Words for a marker, for its label and tooltip. */
 export function markWords(m: Mark): string {
-  const n = `${m.open} open ${m.open === 1 ? "note" : "notes"}`;
-  return m.review ? `${n}, ${m.review} needing review` : n;
+  const n = plural(m.open, "open note");
+  return m.review ? `${n}, ${num(m.review)} needing review` : n;
 }
 
 /** A small note marker: the count of open notes, flagged when some need review. */

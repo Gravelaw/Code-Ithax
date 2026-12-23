@@ -111,3 +111,8 @@
   min-width: 16rem;
   max-width: 28rem;
 }
+.cx-note-ignored {
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--warn);
+}

@@ -7,14 +7,16 @@ import { useJobRun } from "../jobs.ts";
 import { pathOf } from "../notes/marks.tsx";
 import { setupCommand, useLlm, whereTo } from "../summaries/WriteSummary.tsx";
 import { When } from "../time.tsx";
+import { num, plural } from "../words.ts";
 
 type Done = { suggestions?: number; batch?: string; calls?: number };
 
 /** What a finished `suggest_calls` job did (TRACE-09). */
 export function suggestWords(done: Done | null | undefined): string {
   if (!done || done.suggestions === undefined) return "The request was stopped before the model answered.";
-  if (done.suggestions === 0) return `The model picked no target for the ${done.calls ?? 0} calls it was asked about.`;
-  return `The model suggested targets for ${done.suggestions} of ${done.calls ?? done.suggestions} calls.`;
+  if (done.suggestions === 0)
+    return `The model picked no target for the ${plural(done.calls ?? 0, "call")} it was asked about.`;
+  return `The model suggested targets for ${num(done.suggestions)} of ${plural(done.calls ?? done.suggestions, "call")}.`;
 }
 
 /** The model's guesses at where a symbol's unsure calls go (TRACE-09, ADR-78): calls bound only by a bare

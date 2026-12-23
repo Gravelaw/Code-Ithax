@@ -471,6 +471,7 @@ class NoteOut(BaseModel):
 
 class NotesSyncOut(BaseModel):
     enabled: bool
+    ignored: bool | None = None  # true when git ignores .codeithax/notes, so shared notes reach nobody
     read: int | None = None  # notes updated or added from their files
     written: int | None = None  # files written from notes
     deleted: int | None = None  # notes whose file someone removed

@@ -4,15 +4,22 @@ NOTE-06; ADR-45)."""
 from __future__ import annotations
 
 import json
+import os
+import shutil
+import subprocess
 import sys
 from collections.abc import Iterator
 from pathlib import Path
 
+import pygit2
 import pytest
 
 from codeithax.core.errors import CodeIthaxError
 from codeithax.core.ids import make_id
+from codeithax.history import source
+from codeithax.index.ignore import gitignored
 from codeithax.mcp.lean import unpack
+from codeithax.services import notes_share
 from codeithax.services.core import Services
 
 BODY = "    total = 0\n    for x in items:\n        total += x * weight\n    return total\n"
@@ -450,6 +457,67 @@ def test_notes_shared_through_git_files(tmp_path: Path, services: Services) -> N
     got = services.set_notes_sharing(wid, True)
     assert got["deleted"] == 0 and got["written"] == 2
     assert json.loads(path.read_text())["body"] == "Not written"
+
+
+@pytest.mark.parametrize("by", ["pygit2", "git"])
+def test_sharing_says_when_git_ignores_the_notes_folder(
+    tmp_path: Path, services: Services, monkeypatch: pytest.MonkeyPatch, by: str
+) -> None:
+    if by == "git":
+        if shutil.which("git") is None:
+            pytest.skip("needs the git program")
+        monkeypatch.setattr(notes_share, "open_source", lambda root: source._GitProgram(root, "forced"))
+    root = _project(tmp_path)
+    wid = str(services.open_workspace(root)["id"])
+    if by == "pygit2":  # no repository yet: nothing to say
+        assert "ignored" not in services.notes_sharing(wid)
+    repo = pygit2.init_repository(str(tmp_path))  # the workspace is a folder of the repository
+    # What a person ignores on their own machine says nothing about the others.
+    Path(repo.path, "info").mkdir(exist_ok=True)
+    Path(repo.path, "info", "exclude").write_text(".codeithax/\n")
+    assert "ignored" not in services.notes_sharing(wid)
+    (tmp_path / ".gitignore").write_text(".codeithax/\n")
+    assert services.notes_sharing(wid) == {"enabled": False, "ignored": True}
+    assert services.set_notes_sharing(wid, True)["ignored"] is True
+    # What the Notes screen says to write, but in the wrong file: the folder above still leaves it all out.
+    advice = ".codeithax/*\n!.codeithax/notes/\n"
+    (root / ".gitignore").write_text(advice)
+    assert services.notes_sharing(wid) == {"enabled": True, "ignored": True}
+    (tmp_path / ".gitignore").write_text(advice)
+    assert services.notes_sharing(wid) == {"enabled": True}
+    (root / ".gitignore").write_text("notes/*.json\n")  # the deeper file has the last word
+    assert services.notes_sharing(wid) == {"enabled": True}  # `notes/*.json` holds a slash: this folder's own
+    (root / ".codeithax").mkdir(exist_ok=True)
+    (root / ".codeithax" / ".gitignore").write_text("notes/*.json\n")
+    assert services.notes_sharing(wid) == {"enabled": True, "ignored": True}
+
+
+@pytest.mark.parametrize(
+    ("lines", "ignored"),
+    [
+        (".codeithax/*\n!.codeithax/notes/**", True),  # what is inside comes back, the folder itself does not
+        (".codeithax/*\n!.codeithax/", True),
+        ("notes/\n!.codeithax/", True),
+        ("*\n!*/\n!*.json", False),
+        ("**/notes/*.json", True),
+        (".codeithax/**/note.json", True),
+        ("n?te.[jx]son\n!not[!e].json", True),
+        ("**\n!**/", True),
+        ("/note.json\n.codeithax/note.json", False),  # not in those folders
+        ("notes/note.json/", False),  # for a folder of that name
+        ("!\n\\\n[\n# notes\n\\#x\n\nnotes  ", True),  # lines that say nothing, then trailing spaces
+        ("*.json\n!note.json", False),
+    ],
+)
+def test_ignore_lines_are_read_as_git_reads_them(tmp_path: Path, lines: str, ignored: bool) -> None:
+    (tmp_path / ".gitignore").write_text(lines + "\n")
+    rel = ".codeithax/notes/note.json"
+    assert gitignored(tmp_path, rel) is ignored
+    if (git := shutil.which("git")) is not None:  # the program agrees
+        pygit2.init_repository(str(tmp_path))
+        env = {**os.environ, "HOME": str(tmp_path), "XDG_CONFIG_HOME": str(tmp_path)}
+        res = subprocess.run([git, "check-ignore", "-q", "--no-index", rel], cwd=tmp_path, env=env, check=False)
+        assert (res.returncode == 0) is ignored
 
 
 def test_notes_sharing_over_rest(tmp_path: Path, services: Services) -> None:
