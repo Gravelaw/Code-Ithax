@@ -2,11 +2,10 @@ import { getRouteApi } from "@tanstack/react-router";
 import { useEffect } from "react";
 import { ToggleButton } from "react-aria-components";
 import { useWorkspace } from "../workspace.ts";
-import { BookmarkView, useBookmarks } from "./bookmarks/BookmarkParts.tsx";
-import { useFilesSide, useFollow } from "./files/FilesPane.tsx";
-import "./notes/notes.css";
 import { useAddress } from "./address.ts";
+import { BookmarkView, useBookmarks } from "./bookmarks/BookmarkParts.tsx";
 import { FolderChip } from "./FolderChip.tsx";
+import { useFilesSide, useFollow } from "./files/FilesPane.tsx";
 import { symbolName } from "./notes/NoteParts.tsx";
 import { Panes } from "./Panes.tsx";
 

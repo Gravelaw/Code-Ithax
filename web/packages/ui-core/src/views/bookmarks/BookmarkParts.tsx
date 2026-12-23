@@ -8,6 +8,7 @@ import { localDate } from "../explorer/History.tsx";
 import { MoveTo } from "../notes/MoveTo.tsx";
 import { pathOf } from "../notes/marks.tsx";
 import { symbolName } from "../notes/NoteParts.tsx";
+import { plural } from "../words.ts";
 
 export type Bookmark = components["schemas"]["BookmarkOut"];
 export type BookmarkFilters = { id?: string; category?: string; state?: string; prefix?: string };
@@ -71,7 +72,7 @@ export function countBookmarks(items: Bookmark[], boxOf: (path: string) => strin
 
 /** A bookmark count in words. */
 export function countWords(c: BookmarkCount): string {
-  return `${c.count} ${c.count === 1 ? "bookmark" : "bookmarks"}${c.review ? `, ${c.review} needing review` : ""}`;
+  return `${plural(c.count, "bookmark")}${c.review ? `, ${c.review} needing review` : ""}`;
 }
 
 /** A star with the number of bookmarks in a file or folder; in the warning colour when some need review. */

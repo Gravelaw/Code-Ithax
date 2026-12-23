@@ -1,8 +1,7 @@
 import type { ReactNode } from "react";
 import { ToggleButton } from "react-aria-components";
 import { KIND_TAG } from "../../model.ts";
-import { Segmented } from "./FocusGraph.tsx";
-import "./focus/focus.css";
+import { Segmented } from "../Segmented.tsx";
 
 export type ViewMode = "graph" | "code" | "split";
 export const VIEW_MODES: ViewMode[] = ["graph", "code", "split"];

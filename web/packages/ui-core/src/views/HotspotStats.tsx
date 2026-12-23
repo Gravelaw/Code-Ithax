@@ -7,6 +7,7 @@ import { parentLabel } from "./explorer/focus/layout.ts";
 import { localDate } from "./explorer/History.tsx";
 import { JobRetry } from "./JobRetry.tsx";
 import { useJobRun } from "./jobs.ts";
+import { num } from "./words.ts";
 
 /** How many hotspots the block lists; the count is always whole. */
 export const HOTSPOT_LIMIT = 20;
@@ -14,8 +15,6 @@ export const HOTSPOT_LIMIT = 20;
 export const WINDOWS = [100, 500, 2000] as const;
 
 type Props = { ws: string; prefix?: string; commits?: number; onCommits?: (n: number) => void };
-
-const fmt = new Intl.NumberFormat("en");
 
 /** Hotspots (HIST-05, ADR-55; Screens.md "Project stats"): symbols that change often and are large,
  * scored by their changes over the newest walked commits times their lines now (`GET /history/hotspots`).
@@ -59,7 +58,7 @@ function WorkspaceHotspots({ ws, prefix = "", commits = 500, onCommits }: Props)
         Over the latest{" "}
         <select className="cx-input" value={commits} onChange={(e) => onCommits?.(Number(e.target.value))}>
           {WINDOWS.map((n) => (
-            <option key={n} value={n}>{`${fmt.format(n)} commits`}</option>
+            <option key={n} value={n}>{`${num(n)} commits`}</option>
           ))}
         </select>
       </label>
@@ -80,8 +79,8 @@ function WorkspaceHotspots({ ws, prefix = "", commits = 500, onCommits }: Props)
         <>
           <p className="cx-faint">
             {h.total === 0
-              ? `No symbol ${where} changed in the latest ${fmt.format(Math.min(h.commits, h.walked))} commits read.`
-              : `Score: changes in the latest ${fmt.format(Math.min(h.commits, h.walked))} commits read times lines now, highest first.`}
+              ? `No symbol ${where} changed in the latest ${num(Math.min(h.commits, h.walked))} commits read.`
+              : `Score: changes in the latest ${num(Math.min(h.commits, h.walked))} commits read times lines now, highest first.`}
           </p>
           {h.items.length > 0 && (
             <table className="cx-table">
@@ -110,17 +109,17 @@ function WorkspaceHotspots({ ws, prefix = "", commits = 500, onCommits }: Props)
                       </button>
                       <span className="cx-hot-path cx-faint">{`${s.path}:${s.start_line}`}</span>
                     </td>
-                    <td className="cx-num">{fmt.format(s.changes)}</td>
-                    <td className="cx-num">{fmt.format(s.lines)}</td>
-                    <td className="cx-num">{fmt.format(s.churn)}</td>
+                    <td className="cx-num">{num(s.changes)}</td>
+                    <td className="cx-num">{num(s.lines)}</td>
+                    <td className="cx-num">{num(s.churn)}</td>
                     <td>{s.last_changed ? localDate(s.last_changed) : "no date"}</td>
-                    <td className="cx-num">{fmt.format(s.score)}</td>
+                    <td className="cx-num">{num(s.score)}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
           )}
-          {h.total > h.items.length && <p className="cx-faint">and {fmt.format(h.total - h.items.length)} more</p>}
+          {h.total > h.items.length && <p className="cx-faint">and {num(h.total - h.items.length)} more</p>}
         </>
       )}
     </section>

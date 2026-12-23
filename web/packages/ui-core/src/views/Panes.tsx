@@ -1,6 +1,4 @@
 import { type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
-import "./frame.css";
-import "./a11y.css";
 
 const WIDTH_KEY = "codeithax.inspectorWidth";
 /** The inspector's default width (the `inspector-width` token) and the widest it is let go, as a share of

@@ -1,6 +1,6 @@
 import { createApiClient, type SocketLike } from "@codeithax/api-client";
 import { applyEvent, useLive } from "@codeithax/ui-core/live.ts";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClient, QueryClientProvider, type QueryKey } from "@tanstack/react-query";
 import { createMemoryHistory } from "@tanstack/react-router";
 import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
@@ -202,7 +202,7 @@ describe("live updates", () => {
 describe("job end", () => {
   it("marks the files, tests and every test-link query stale, and only when the job ends", () => {
     const client = new QueryClient();
-    const keys = [
+    const keys: QueryKey[] = [
       ["files", "w1"],
       ["tests", "w1"],
       ["test-status", "w1"],
@@ -247,8 +247,8 @@ describe("job end", () => {
 
   it("reads the Overview's No test marks again when a tests job ends, and no other module graph (VIEW-07)", () => {
     const client = new QueryClient();
-    const marked = ["modules", "w1", "", "file", false, "low", undefined, "untested"];
-    const plain = ["modules", "w1", "", "file", false, "low", undefined, "none"];
+    const marked: QueryKey = ["modules", "w1", "", "file", false, "low", undefined, "untested"];
+    const plain: QueryKey = ["modules", "w1", "", "file", false, "low", undefined, "none"];
     for (const k of [marked, plain]) client.setQueryData(k, {});
     applyEvent(client, {
       seq: 1,
@@ -262,17 +262,17 @@ describe("job end", () => {
 
   it("reads every view of edges again when a precise check ends, wherever it was started (IDX-07)", () => {
     const client = new QueryClient();
-    const edges = [
+    const edges: QueryKey[] = [
       ["symbol", "w1", "py:a.py:f", false],
       ["references", "w1", "py:a.py:f"],
       ["calls", "w1", "py:a.py:f", "out", 2],
       ["focus", "w1", "py:a.py:f", 1],
       ["modules", "w1", "", "file"],
     ];
-    const other = ["focus", "w2", "py:a.py:f", 1];
-    const summaries = ["summaries", "w1", "draft"];
+    const other: QueryKey = ["focus", "w2", "py:a.py:f", 1];
+    const summaries: QueryKey = ["summaries", "w1", "draft"];
     for (const k of [...edges, other, summaries]) client.setQueryData(k, {});
-    const stale = (k: unknown[]) => client.getQueryState(k)?.isInvalidated;
+    const stale = (k: QueryKey) => client.getQueryState(k)?.isInvalidated;
     const ev = (seq: number, type: string, data: Record<string, unknown>) =>
       applyEvent(client, { seq, at: "2026-12-13T00:00:00Z", type, workspace: "w1", data });
     // A tests run ending leaves edges alone.
@@ -301,10 +301,10 @@ describe("job end", () => {
 
   it("reads an error's suggested causes again when an explanation ends or a batch comes in (TRACE-06)", () => {
     const client = new QueryClient();
-    const e1 = ["error-hypotheses", "w1", "e1"];
-    const e2 = ["error-hypotheses", "w1", "e2"];
+    const e1: QueryKey = ["error-hypotheses", "w1", "e1"];
+    const e2: QueryKey = ["error-hypotheses", "w1", "e2"];
     for (const k of [e1, e2]) client.setQueryData(k, {});
-    const stale = (k: unknown[]) => client.getQueryState(k)?.isInvalidated;
+    const stale = (k: QueryKey) => client.getQueryState(k)?.isInvalidated;
     applyEvent(client, {
       seq: 1,
       at: "2026-12-13T00:00:00Z",
@@ -335,11 +335,11 @@ describe("job end", () => {
 
   it("reads a symbol's suggested call targets again when the model answers (TRACE-09)", () => {
     const client = new QueryClient();
-    const a = ["call-suggestions", "w1", "py:a.py:f"];
-    const b = ["call-suggestions", "w1", "py:a.py:g"];
-    const edges = ["symbol", "w1", "py:a.py:f", false];
+    const a: QueryKey = ["call-suggestions", "w1", "py:a.py:f"];
+    const b: QueryKey = ["call-suggestions", "w1", "py:a.py:g"];
+    const edges: QueryKey = ["symbol", "w1", "py:a.py:f", false];
     for (const k of [a, b, edges]) client.setQueryData(k, {});
-    const stale = (k: unknown[]) => client.getQueryState(k)?.isInvalidated;
+    const stale = (k: QueryKey) => client.getQueryState(k)?.isInvalidated;
     applyEvent(client, {
       seq: 1,
       at: "2026-12-13T00:00:00Z",
@@ -387,7 +387,7 @@ describe("test results", () => {
 describe("error traced", () => {
   it("reads the errors list and that error again (TRACE-10)", () => {
     const client = new QueryClient();
-    const keys = [
+    const keys: QueryKey[] = [
       ["errors", "w1"],
       ["error", "w1", "e1"],
       ["error", "w1", "e2"],
@@ -409,7 +409,7 @@ describe("error traced", () => {
 describe("index pass", () => {
   it("marks the project stats, trend, health and test stats stale, since a pass may take a snapshot", () => {
     const client = new QueryClient();
-    const keys = [
+    const keys: QueryKey[] = [
       ["start-here", "w1", ""],
       ["stats", "w1", "folder", true, false],
       ["stats-trend", "w1"],
@@ -454,8 +454,8 @@ describe("note events", () => {
   it("marks the workspace's notes stale when a note moves, comes from a file or is deleted there", () => {
     for (const type of ["note.anchor_changed", "note.updated", "note.deleted"]) {
       const client = new QueryClient();
-      const mine = ["notes", "w1", { status: "open" }];
-      const other = ["notes", "w2", {}];
+      const mine: QueryKey = ["notes", "w1", { status: "open" }];
+      const other: QueryKey = ["notes", "w2", {}];
       client.setQueryData(mine, {});
       client.setQueryData(other, {});
       applyEvent(client, { seq: 1, at: "2026-12-11T00:00:00Z", type, workspace: "w1", data: { notes: ["n1"] } });
@@ -470,8 +470,8 @@ describe("note events", () => {
 describe("node style events", () => {
   it("marks the workspace's node styles stale when one changes (ADPT-07)", () => {
     const client = new QueryClient();
-    const mine = ["node-styles", "w1"];
-    const other = ["node-styles", "w2"];
+    const mine: QueryKey = ["node-styles", "w1"];
+    const other: QueryKey = ["node-styles", "w2"];
     client.setQueryData(mine, {});
     client.setQueryData(other, {});
     applyEvent(client, {
@@ -491,7 +491,7 @@ describe("node style events", () => {
 describe("saved view events", () => {
   it("marks the workspace's saved views stale when another window saves or deletes one (VIEW-09)", () => {
     const client = new QueryClient();
-    const [mine, other] = [
+    const [mine, other]: [QueryKey, QueryKey] = [
       ["views", "w1"],
       ["views", "w2"],
     ];
@@ -514,8 +514,8 @@ describe("saved view events", () => {
 describe("bookmark events", () => {
   it("marks the workspace's bookmarks stale when one follows its code or loses it (ADPT-08)", () => {
     const client = new QueryClient();
-    const mine = ["bookmarks", "w1", { category: "Docs" }];
-    const other = ["bookmarks", "w2", {}];
+    const mine: QueryKey = ["bookmarks", "w1", { category: "Docs" }];
+    const other: QueryKey = ["bookmarks", "w2", {}];
     client.setQueryData(mine, {});
     client.setQueryData(other, {});
     applyEvent(client, {

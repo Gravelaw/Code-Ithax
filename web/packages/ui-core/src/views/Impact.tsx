@@ -6,19 +6,16 @@ import { Button } from "react-aria-components";
 import { must, useApi } from "../api.tsx";
 import { useLiveJob } from "../live.ts";
 import { useWorkspace } from "../workspace.ts";
+import { useSetSearch } from "./address.ts";
+import { entryKey } from "./entry.ts";
+import { useFilesSide, useFollow } from "./files/FilesPane.tsx";
 import { JobRetry } from "./JobRetry.tsx";
 import { useJobRun } from "./jobs.ts";
-import "./notes/notes.css";
-import { entryKey } from "./Flows.tsx";
-import { useFilesSide, useFollow } from "./files/FilesPane.tsx";
 import { symbolName } from "./notes/NoteParts.tsx";
 import { Panes } from "./Panes.tsx";
-import { MAX_IDS, testName } from "./Tests.tsx";
+import { MAX_IDS, testName } from "./testRow.tsx";
 import { distanceText, noTestsText, useTestsFound } from "./testsFound.ts";
-import "./explorer/explorer.css";
-import "./overview/overview.css";
-import "./impact.css";
-import { useSetSearch } from "./address.ts";
+import { num, plural } from "./words.ts";
 
 export type ImpactResult = components["schemas"]["ImpactOut"];
 type TestToRun = components["schemas"]["ImpactTestOut"];
@@ -120,7 +117,7 @@ export function ImpactScreen() {
       >
         {DEPTHS.map((d) => (
           <option key={d} value={d}>
-            {`${d} ${d === 1 ? "call" : "calls"}`}
+            {`${plural(d, "call")}`}
           </option>
         ))}
       </select>
@@ -281,9 +278,8 @@ export function ImpactScreen() {
             )}
             {hidden > 0 && (
               <p className="cx-warn-note">
-                {hidden === 1 ? "1 possible caller is" : `${hidden.toLocaleString("en")} possible callers are`} left
-                out, because the index is not sure of {hidden === 1 ? "it" : "them"}. Entry points and tests may be
-                missing too.{" "}
+                {hidden === 1 ? "1 possible caller is" : `${num(hidden)} possible callers are`} left out, because the
+                index is not sure of {hidden === 1 ? "it" : "them"}. Entry points and tests may be missing too.{" "}
                 <button type="button" className="cx-link" onClick={() => void set({ unsure: true })}>
                   Include {hidden === 1 ? "it" : "them"}
                 </button>
@@ -299,8 +295,8 @@ export function ImpactScreen() {
             )}
             {(r.unfollowed ?? 0) > 0 && (
               <p className="cx-warn-note">
-                {r.unfollowed === 1 ? "1 call" : `${r.unfollowed.toLocaleString("en")} calls`} named like the changed
-                code or its callers could not be followed, so callers, entry points and tests may be missing.
+                {r.unfollowed === 1 ? "1 call" : `${num(r.unfollowed)} calls`} named like the changed code or its
+                callers could not be followed, so callers, entry points and tests may be missing.
               </p>
             )}
             <ul className="cx-rel-list">

@@ -9,9 +9,9 @@ import { CONFIDENCE_MARK, ConfidenceLegend, means } from "./explorer/Evidence.ts
 import { useDefinition } from "./explorer/SourceNames.tsx";
 import { splitDocstring } from "./explorer/SymbolInspector.tsx";
 import { MarkedLines, MarksLegend, useLineMarks } from "./MarkedCode.tsx";
-import { type Note, useNotes } from "./notes/NoteParts.tsx";
-import "./reading.css";
 import { Markdown } from "./notes/markdown.tsx";
+import { type Note, useNotes } from "./notes/NoteParts.tsx";
+import { num } from "./words.ts";
 
 const SURE: Edge["confidence"][] = ["low", "medium", "high"];
 const NONE = { id: "", path: "" };
@@ -154,7 +154,7 @@ export function ReadingScreen() {
       <p className="cx-faint cx-reading-meta">
         {KIND_TAG[s.kind] === "fn" ? (s.kind === "method" ? "Method" : "Function") : s.kind} ·{" "}
         {callers === 1 ? "1 caller" : `${callers} callers`}
-        {possible > 0 && ` · ${possible.toLocaleString("en")} more not confirmed`}
+        {possible > 0 && ` · ${num(possible)} more not confirmed`}
         {s.is_test ? " · a test" : testCount !== undefined && ` · ${testCount === 1 ? "1 test" : `${testCount} tests`}`}
       </p>
       <h1 className="cx-reading-name">{s.qualname}</h1>

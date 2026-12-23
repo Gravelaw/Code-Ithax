@@ -2,6 +2,7 @@ import type { components } from "@codeithax/api-client";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { Button } from "react-aria-components";
 import { must, useApi } from "../../api.tsx";
+import { plural } from "../words.ts";
 import { DisputedNote, useHiddenCalls } from "./disputed.tsx";
 import { ConfidenceLegend, Evidence } from "./Evidence.tsx";
 import {
@@ -126,9 +127,7 @@ export function References({
   ].filter((g) => g.sites.length > 0);
   return (
     <>
-      <p className="cx-faint">
-        {total} {total === 1 ? "use" : "uses"}
-      </p>
+      <p className="cx-faint">{plural(total, "use")}</p>
       <DisputedNote count={disputed} />
       {groups.map((g) => (
         <section key={g.label} className="cx-rel" aria-label={g.label}>

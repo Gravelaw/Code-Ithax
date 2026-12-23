@@ -1,6 +1,6 @@
 // Every screen's stylesheet, in the order they apply. The screens load on demand and share rules, and a
 // bundler orders styles by chunk: without this list `.cx-button` came after the toolbars that adjust it.
-// Each page's entry imports this before the app; a screen's own import of its stylesheet then moves nothing.
+// Each page's entry imports this before the app, and no screen imports a stylesheet itself.
 import "./frame.css";
 import "./a11y.css";
 import "./syntax.css";

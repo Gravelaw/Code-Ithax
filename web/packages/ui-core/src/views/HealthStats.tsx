@@ -2,16 +2,14 @@ import type { components } from "@codeithax/api-client";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { must, useApi } from "../api.tsx";
+import { num, plural } from "./words.ts";
 
 /** How many items of each list the block asks for; the counts are always whole. */
 export const HEALTH_LIMIT = 20;
 
-const fmt = new Intl.NumberFormat("en");
-const plural = (n: number, one: string, many: string) => `${fmt.format(n)} ${n === 1 ? one : many}`;
-
 /** "and N more" under a list cut at the limit. */
 function More({ shown, count }: { shown: number; count: number }) {
-  return count > shown ? <p className="cx-faint">and {fmt.format(count - shown)} more</p> : null;
+  return count > shown ? <p className="cx-faint">and {num(count - shown)} more</p> : null;
 }
 
 /** A list of functions, each opening in the Explorer; nothing when it is empty. */
@@ -82,14 +80,14 @@ function WorkspaceHealth({ ws, prefix = "" }: { ws: string; prefix?: string }) {
           <div className="cx-kpis">
             <div className="cx-kpi">
               <span className="cx-kpi-label">Import cycles</span>
-              <span className="cx-kpi-value">{fmt.format(h.cycles.count)}</span>
+              <span className="cx-kpi-value">{num(h.cycles.count)}</span>
               <span className="cx-faint">
                 {h.cycles.count === 0 ? `none ${where}` : `${plural(h.cycles.files, "file", "files")} ${where}`}
               </span>
             </div>
             <div className="cx-kpi">
               <span className="cx-kpi-label">Unused functions</span>
-              <span className="cx-kpi-value">{fmt.format(h.unused.count)}</span>
+              <span className="cx-kpi-value">{num(h.unused.count)}</span>
               <span className="cx-faint">{where}; nothing calls or uses them</span>
               {(h.unused.disputed ?? 0) > 0 && (
                 <span className="cx-faint">
@@ -99,14 +97,14 @@ function WorkspaceHealth({ ws, prefix = "" }: { ws: string; prefix?: string }) {
             </div>
             <div className="cx-kpi">
               <span className="cx-kpi-label">Unreadable files</span>
-              <span className="cx-kpi-value">{fmt.format(h.unreadable.count)}</span>
+              <span className="cx-kpi-value">{num(h.unreadable.count)}</span>
               <span className="cx-faint">
-                {h.unreadable.count === 0 ? `none ${where}` : `${fmt.format(h.unreadable.failed)} could not be indexed`}
+                {h.unreadable.count === 0 ? `none ${where}` : `${num(h.unreadable.failed)} could not be indexed`}
               </span>
             </div>
             <div className="cx-kpi">
               <span className="cx-kpi-label">Notes needing review</span>
-              <span className="cx-kpi-value">{fmt.format(h.notes_needing_review)}</span>
+              <span className="cx-kpi-value">{num(h.notes_needing_review)}</span>
               <span className="cx-faint">on symbols {where}</span>
             </div>
           </div>

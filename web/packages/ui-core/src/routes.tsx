@@ -9,10 +9,14 @@ export const FALLBACKS = { defaultNotFoundComponent: NotFound, defaultErrorCompo
 
 type Given = Record<string, unknown>;
 
-/** The named parameters that hold text (the router reads `?q=12` as a number). */
+/** The named parameters that hold text (the router reads `?q=12` as a number). The folder or file picked in
+ * Files (`in`) loses the slashes around it, as on the server, so that a typed `?in=tests/` is that folder. */
 function text<K extends string>(s: Given, ...keys: K[]): { [P in K]?: string } {
-  const held = keys.filter((k) => ["string", "number"].includes(typeof s[k]) && s[k] !== "");
-  return Object.fromEntries(held.map((k) => [k, String(s[k])])) as { [P in K]?: string };
+  const held = keys
+    .filter((k) => ["string", "number"].includes(typeof s[k]))
+    .map((k) => [k, k === "in" ? String(s[k]).replace(/^\/+|\/+$/g, "") : String(s[k])])
+    .filter(([, v]) => v !== "");
+  return Object.fromEntries(held) as { [P in K]?: string };
 }
 
 /** The named parameters that are switched on. */

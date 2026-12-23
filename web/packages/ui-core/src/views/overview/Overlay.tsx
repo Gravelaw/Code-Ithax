@@ -3,7 +3,6 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { must, useApi } from "../../api.tsx";
 import { useTestsFound } from "../testsFound.ts";
-import "./overview.css";
 
 export type OverlayKind = "none" | "cycles" | "unused" | "untested";
 export type OverlayData = components["schemas"]["OverlayOut"];
