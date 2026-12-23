@@ -7,6 +7,7 @@ import { must, useApi } from "../api.tsx";
 import type { TestRow } from "../model.ts";
 import { CONFIDENCE_MARK } from "./explorer/Evidence.tsx";
 import { testName, testStatus } from "./testRow.tsx";
+import { num, plural } from "./words.ts";
 
 type MapOut = components["schemas"]["TestMapOut"];
 type Link = components["schemas"]["TestMapLinkOut"];
@@ -152,7 +153,7 @@ export function TestMap({
         <p className="cx-faint" role="status" aria-busy={map.isPlaceholderData || undefined}>
           {map.data.functions === 0
             ? `No functions ${where}.`
-            : `${layout.symbols.length} of ${map.data.functions} functions ${where} · ${layout.tests.length} linked tests · ${untested} untested`}
+            : `${num(layout.symbols.length)} of ${num(map.data.functions)} functions ${where} · ${plural(layout.tests.length, "linked test")} · ${num(untested)} untested`}
           {map.data.truncated && " · showing the first ones; name a folder or file to see the rest"}
         </p>
       )}

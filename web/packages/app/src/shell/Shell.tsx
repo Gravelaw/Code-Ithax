@@ -81,9 +81,9 @@ export const TRAIL_SHOWN = 3;
 
 type Counted = "errors" | "tests" | "notes";
 const COUNT_TITLE: Record<Counted, (n: number) => string> = {
-  errors: (n) => `${n} traced ${n === 1 ? "error" : "errors"}`,
+  errors: (n) => plural(n, "traced error"),
   tests: (n) => `${plural(n, "test")} found`,
-  notes: (n) => `${n} open ${n === 1 ? "note" : "notes"}`,
+  notes: (n) => plural(n, "open note"),
 };
 
 /** A count beside a rail entry: traced errors, tests found, open notes. Errors and notes are keyed under

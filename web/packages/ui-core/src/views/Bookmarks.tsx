@@ -8,6 +8,7 @@ import { FolderChip } from "./FolderChip.tsx";
 import { useFilesSide, useFollow } from "./files/FilesPane.tsx";
 import { symbolName } from "./notes/NoteParts.tsx";
 import { Panes } from "./Panes.tsx";
+import { plural } from "./words.ts";
 
 const route = getRouteApi("/bookmarks");
 
@@ -48,7 +49,7 @@ export function BookmarksScreen() {
       picked={selected}
       title="Bookmarks"
       side={side}
-      meta={marks.data ? `${marks.data.total} bookmarks` : undefined}
+      meta={marks.data ? plural(marks.data.total, "bookmark") : undefined}
       inspector={
         ws ? (
           chosen ? (

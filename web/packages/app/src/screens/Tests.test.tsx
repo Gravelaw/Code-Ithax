@@ -1066,8 +1066,8 @@ describe("Tests screen", () => {
   it("asks for a full run when more tests failed than one run can name", async () => {
     const many = Array.from({ length: 1001 }, (_, i) => row(`tests/t.py::t${i}`, { last_status: "failed" }));
     setup(undefined, { tests: many });
-    expect(await screen.findByText("More than 1000 tests failed: run all tests instead.")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Run failed tests (1001)" }).hasAttribute("disabled")).toBe(true);
+    expect(await screen.findByText("More than 1,000 tests failed: run all tests instead.")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Run failed tests (1,001)" }).hasAttribute("disabled")).toBe(true);
   });
 
   it("shows how to trust the workspace, up front and where a start is refused, until it is trusted", async () => {

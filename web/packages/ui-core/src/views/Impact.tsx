@@ -133,7 +133,7 @@ export function ImpactScreen() {
     <Panes
       title="Impact"
       side={side}
-      meta={r ? `${r.changed.length} changed · ${r.tests.length} tests to run` : undefined}
+      meta={r ? `${num(r.changed.length)} changed · ${plural(r.tests.length, "test")} to run` : undefined}
     >
       <p className="cx-intro">
         What a change reaches: the tests to run first, the symbols it changes, their callers and the entry points among
@@ -212,7 +212,7 @@ export function ImpactScreen() {
             ) : (
               <>
                 <Button className="cx-button" isDisabled={busy} onPress={run.run}>
-                  {r.tests.length > MAX_IDS ? `Run the first ${MAX_IDS}` : `Run these ${r.tests.length}`}
+                  {r.tests.length > MAX_IDS ? `Run the first ${num(MAX_IDS)}` : `Run these ${num(r.tests.length)}`}
                 </Button>
                 {run.error && <p className="cx-empty">{run.error}</p>}
                 <JobRetry run={run} />

@@ -3,7 +3,7 @@ import { must, useApi } from "../../api.tsx";
 import { JobRetry } from "../JobRetry.tsx";
 import { useJobRun } from "../jobs.ts";
 import { TrustNotice } from "../TrustNotice.tsx";
-import { plural } from "../words.ts";
+import { num, plural } from "../words.ts";
 
 // The files a language server is asked about (precise/lsp.py SUFFIXES), and the servers it looks for.
 const SERVERS: [string[], string][] = [
@@ -26,7 +26,9 @@ export function lspWords(done: Record<string, unknown>): string {
   if (done.changed)
     return "The file changed since it was indexed, so nothing was recorded. Try again after it is indexed.";
   if (n("sites") === 0) return `${server} had nothing to check: this symbol makes no calls or reads the index knows.`;
-  const parts = [`${server} answered for ${n("looked")} of ${plural(n("sites"), "call or read", "calls and reads")}`];
+  const parts = [
+    `${server} answered for ${num(n("looked"))} of ${plural(n("sites"), "call or read", "calls and reads")}`,
+  ];
   parts.push(
     `confirmed ${plural(n("confirmed"), "call", "calls")} and ${plural(n("confirmed_reads"), "read", "reads")}`,
   );

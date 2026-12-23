@@ -211,8 +211,9 @@ describe("flows", () => {
     app(many);
     const list = await screen.findByRole("list", { name: "Entry points" });
     await waitFor(() => expect(within(list).getAllByRole("button")).toHaveLength(100));
+    expect(screen.getByText(/^1,050 entry points/)).toBeTruthy();
     for (let shown = 100; shown < 1050; shown += 100) {
-      await user.click(screen.getByRole("button", { name: `Show more (${shown} of 1050)` }));
+      await user.click(screen.getByRole("button", { name: `Show more (${shown.toLocaleString("en")} of 1,050)` }));
       await waitFor(() => expect(within(list).getAllByRole("button")).toHaveLength(Math.min(shown + 100, 1050)));
     }
     expect(within(list).getAllByRole("button").at(-1)?.textContent).toContain("r1049");

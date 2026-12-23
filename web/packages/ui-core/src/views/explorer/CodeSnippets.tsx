@@ -5,7 +5,7 @@ import { Button } from "react-aria-components";
 import { must, useApi } from "../../api.tsx";
 import { SyntaxText } from "../Syntax.tsx";
 import { highlight, langOf } from "../syntax.ts";
-import { plural } from "../words.ts";
+import { num, plural } from "../words.ts";
 import { DisputedNote, useHiddenCalls } from "./disputed.tsx";
 import { Evidence } from "./Evidence.tsx";
 import { type Filters, isNarrowed } from "./FocusFilters.tsx";
@@ -161,8 +161,8 @@ export function CodeSnippets({
     return (
       <>
         <p className="cx-faint">
-          {sites.length < total ? `${sites.length} of ${total} uses loaded` : `${plural(total, "use")}`}
-          {noLine > 0 && ` · ${noLine} without a line, listed under References`}
+          {sites.length < total ? `${num(sites.length)} of ${num(total)} uses loaded` : plural(total, "use")}
+          {noLine > 0 && ` · ${num(noLine)} without a line, listed under References`}
         </p>
         <DisputedNote count={disputed} />
         <ul className="cx-snippets">

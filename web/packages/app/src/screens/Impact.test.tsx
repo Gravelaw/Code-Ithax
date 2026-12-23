@@ -310,7 +310,7 @@ describe("impact", () => {
       stale: false,
     }));
     const { seen } = app("/impact?symbol=py%3Aapp%2Farea.py%3Aarea", { result: { ...RESULT, tests: many } });
-    await user.click(await screen.findByRole("button", { name: "Run the first 1000" }));
+    await user.click(await screen.findByRole("button", { name: "Run the first 1,000" }));
     await waitFor(() => expect(seen.some((x) => x.url.pathname.endsWith("/tests/run"))).toBe(true));
     const ids =
       (seen.find((x) => x.url.pathname.endsWith("/tests/run"))?.body as { test_ids?: string[] } | undefined)

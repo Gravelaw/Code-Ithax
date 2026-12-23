@@ -15,7 +15,7 @@ export type { Suspects };
 
 import { Panes } from "./Panes.tsx";
 import { When } from "./time.tsx";
-import { langName, plural } from "./words.ts";
+import { langName, num, plural } from "./words.ts";
 
 export type TracedError = components["schemas"]["ErrorOut"];
 type Page = components["schemas"]["ErrorsOut"];
@@ -151,7 +151,7 @@ function SuspectList(props: {
         <p className="cx-faint">
           {s.failing_tests === 0
             ? "No test is failing, so coverage does not rank them yet: run the tests to sharpen this."
-            : `Ranked with ${s.failing_tests} failing ${s.failing_tests === 1 ? "test" : "tests"}.`}
+            : `Ranked with ${plural(s.failing_tests, "failing test")}.`}
         </p>
       )}
       <ol className="cx-rel-list" aria-label="Suspect symbols">
@@ -243,7 +243,7 @@ export function ErrorView(props: {
         onOpen={(symbol) => navigate({ to: "/explorer", search: { symbol } })}
       />
       <h3>Frames</h3>
-      <p className="cx-faint">{`${mapped} of ${e.frames.length} frames mapped to symbols, outermost first.`}</p>
+      <p className="cx-faint">{`${num(mapped)} of ${plural(e.frames.length, "frame")} mapped to symbols, outermost first.`}</p>
       <ol className="cx-rel-list" aria-label="Frames">
         {e.frames.map((f) => (
           <li key={f.idx}>
@@ -286,7 +286,7 @@ function ErrorHeadline({ ws, id }: { ws: string; id: string }) {
       <h2 className="cx-mono">{e.message || "(no message)"}</h2>
       {errorMeaning(e.error_type, e.lang) && <p>{errorMeaning(e.error_type, e.lang)}</p>}
       <p className="cx-faint">
-        {e.count === 1 ? "Seen once" : `Seen ${e.count} times`}, last <When iso={e.last_seen} />
+        {e.count === 1 ? "Seen once" : `Seen ${num(e.count)} times`}, last <When iso={e.last_seen} />
         {e.count > 1 && (
           <>
             , first <When iso={e.first_seen} />
@@ -429,7 +429,7 @@ export function ErrorsScreen() {
           </form>
           {trace.isError && tracedIn === ws && <p className="cx-empty">Could not trace it. {trace.error.message}</p>}
           {trace.data?.e.repeated && trace.data.ws === ws && trace.data.e.id === shown && (
-            <p className="cx-faint">{`Seen before: now ${trace.data.e.count} times.`}</p>
+            <p className="cx-faint">{`Seen before: now ${plural(trace.data.e.count, "time")}.`}</p>
           )}
           {list.isError && <p className="cx-empty">Could not load the errors. {list.error.message}</p>}
           {list.data && items.length === 0 && (
@@ -447,7 +447,7 @@ export function ErrorsScreen() {
                   <span className="cx-tag">{e.error_type ?? "Error"}</span>{" "}
                   <span className="cx-mono cx-error-message">{e.message ?? ""}</span>{" "}
                   <span className="cx-faint">
-                    {e.count > 1 ? `×${e.count} · ` : ""}last <When iso={e.last_seen} />
+                    {e.count > 1 ? `×${num(e.count)} · ` : ""}last <When iso={e.last_seen} />
                     {e.test_id ? ` · in ${testName(e.test_id)}` : ""}
                   </span>
                 </button>
@@ -460,7 +460,7 @@ export function ErrorsScreen() {
               isDisabled={list.isFetchingNextPage}
               onPress={() => void list.fetchNextPage()}
             >
-              {`Show more (${items.length} of ${total})`}
+              {`Show more (${num(items.length)} of ${num(total)})`}
             </Button>
           )}
         </div>

@@ -6,6 +6,7 @@ import { must, useApi } from "../../api.tsx";
 import { KindTag } from "../explorer/KindTag.tsx";
 import { SyntaxText } from "../Syntax.tsx";
 import { highlight, langOf } from "../syntax.ts";
+import { num } from "../words.ts";
 
 type Answer = components["schemas"]["ExploreOut"];
 type Step = Answer["steps"][number];
@@ -71,7 +72,7 @@ function StepCode({ ws, step }: { ws: string; step: Step }) {
       </figure>
       {end < step.end_line && (
         <button type="button" className="cx-button" onClick={() => setAll(true)}>
-          Show all {total} lines{later > 0 && ` (${later} more marked)`}
+          Show all {num(total)} lines{later > 0 && ` (${num(later)} more marked)`}
         </button>
       )}
     </>
@@ -121,7 +122,7 @@ export function Found({ answer: { steps, missing } }: { answer: Answer }) {
     );
   return (
     <p className="cx-faint">
-      {steps.length === 1 ? "1 place to read." : `${steps.length} places to read, callers before what they call.`}
+      {steps.length === 1 ? "1 place to read." : `${num(steps.length)} places to read, callers before what they call.`}
       {missing.length > 0 && ` Not found in the code: ${missing.join(", ")}.`}
     </p>
   );

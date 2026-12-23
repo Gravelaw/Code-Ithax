@@ -8,7 +8,7 @@ import { localDate } from "../explorer/History.tsx";
 import { MoveTo } from "../notes/MoveTo.tsx";
 import { pathOf } from "../notes/marks.tsx";
 import { symbolName } from "../notes/NoteParts.tsx";
-import { plural } from "../words.ts";
+import { num, plural } from "../words.ts";
 
 export type Bookmark = components["schemas"]["BookmarkOut"];
 export type BookmarkFilters = { id?: string; category?: string; state?: string; prefix?: string };
@@ -86,7 +86,7 @@ export function BookmarkCountMark({ count }: { count?: BookmarkCount }) {
       aria-label={words}
       title={words}
     >
-      ★{count.count}
+      ★{num(count.count)}
     </span>
   );
 }

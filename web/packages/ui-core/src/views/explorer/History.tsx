@@ -5,7 +5,7 @@ import { must, useApi } from "../../api.tsx";
 import { useLiveJob } from "../../live.ts";
 import { JobRetry } from "../JobRetry.tsx";
 import { useJobRun } from "../jobs.ts";
-import { plural } from "../words.ts";
+import { num, plural } from "../words.ts";
 
 type Change = components["schemas"]["HistoryChangeOut"];
 
@@ -88,7 +88,7 @@ export function History({ ws, id }: { ws: string; id: string }) {
           {items.length === 0
             ? `No change to this symbol in the ${plural(walked, "commit")} read.`
             : more
-              ? `The ${items.length} latest changes in the ${walked} commits read, newest first; older ones are not shown`
+              ? `The ${num(items.length)} latest changes in the ${num(walked)} commits read, newest first; older ones are not shown`
               : `${plural(items.length, "change")} in the ${plural(walked, "commit")} read, newest first`}
         </p>
       )}
