@@ -823,6 +823,25 @@ describe("explorer", () => {
     await screen.findByRole("region", { name: "Folder web" });
   });
 
+  it("leaves a folder the person folded alone when the files are read again", async () => {
+    const user = userEvent.setup();
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    setup("/explorer?in=web%2Farea.ts", { client });
+    const tree = await screen.findByRole("treegrid", { name: "Files" });
+    await within(tree).findByText("area.ts"); // opened down to the picked file
+    await user.click(within(tree).getByText("web/"));
+    await user.keyboard("{ArrowLeft}");
+    await waitFor(() => expect(within(tree).queryByText("area.ts")).toBeNull());
+    // An index pass: the same files, one of them read again.
+    act(() => {
+      client.setQueryData(["files", "w1"], (old: FileItem[] | undefined) =>
+        old?.map((f) => (f.path === "app/area.py" ? { ...f, status: "stale" as const } : f)),
+      );
+    });
+    expect(await screen.findByRole("region", { name: "Folder web" })).toBeTruthy();
+    expect(within(tree).queryByText("area.ts")).toBeNull();
+  });
+
   it("drops the picked folder when another workspace opens, though it has the same folder", async () => {
     const user = userEvent.setup();
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });

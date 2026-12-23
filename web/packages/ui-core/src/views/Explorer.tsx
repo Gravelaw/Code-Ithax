@@ -145,9 +145,11 @@ export function ExplorerScreen() {
     if (!symbol && path !== (within ?? "")) void setAddress({ in: path || undefined }, true);
   };
   // Files opens to the place shown and picks its row, however it was reached (a click, Back, a link).
+  // Only for another place: a new list of files must not open again what the person folded.
+  const [placePath, placeFolder] = [place?.path, place?.folder];
   useEffect(() => {
-    if (!symbol && place) reveal(place, "/explorer");
-  }, [symbol, place]);
+    if (!symbol && placePath !== undefined) reveal({ path: placePath, folder: placeFolder === true }, "/explorer");
+  }, [symbol, placePath, placeFolder]);
   const bare = !symbol && !within;
   // biome-ignore lint/correctness/useExhaustiveDependencies: only as the screen opens, not after Back clears it
   useEffect(() => {

@@ -77,7 +77,7 @@ def test_impact_of_the_uncommitted_changes(tmp_path: Path, services: Services, v
             "eol.py": SUB,
             "gone.py": SUB,
             "shrunk.py": large,
-            "nul.py": ADD,
+            "zero.py": ADD,
         },
     )
     body = "MAX = 3\n\n" + ADD.replace("a + b", "b + a") + "\n\n" + SUB  # add edited, sub's last line removed
@@ -86,7 +86,7 @@ def test_impact_of_the_uncommitted_changes(tmp_path: Path, services: Services, v
     (tmp_path / "new.py").write_text("def fresh():\n    return 2\n")
     (tmp_path / "gone.py").unlink()
     (tmp_path / "shrunk.py").write_text(ADD)
-    (tmp_path / "nul.py").write_text(ADD.replace("a + b", "a + b  # \0"))  # text all the same
+    (tmp_path / "zero.py").write_text(ADD.replace("a + b", "a + b  # \0"))  # text all the same
     (tmp_path / "never.py").write_text(ADD)
     wid = _index(services, tmp_path)
     (tmp_path / "never.py").unlink()  # indexed, never committed, gone again: no change
@@ -95,7 +95,7 @@ def test_impact_of_the_uncommitted_changes(tmp_path: Path, services: Services, v
     at = body.split("\n").index("    total = b + a") + 1
     assert lines["py:calc.py:add"] == [at] and "py:calc.py:sub" in lines
     assert {k for k in lines if k.endswith(("fresh", "sub", "total", "add"))} == {
-        "py:calc.py:add", "py:calc.py:sub", "py:new.py:fresh", "py:nul.py:add",
+        "py:calc.py:add", "py:calc.py:sub", "py:new.py:fresh", "py:zero.py:add",
     }  # fmt: skip
     assert "py:calc.py:<module>" not in lines and "never.py" not in str(got)
     assert [(a["id"], a["via"]) for a in got["affected"]] == [("py:use.py:total", "py:calc.py:add")]
