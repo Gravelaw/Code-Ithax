@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sqlite3
 from collections.abc import Iterator
 from pathlib import Path
 from types import SimpleNamespace
@@ -14,7 +15,7 @@ from codeithax.services import testing
 from codeithax.services.core import Services
 from codeithax.store.repo import Store
 from codeithax.store.repo import TestRow as Row
-from codeithax.store.test_links import code_names, file_stem
+from codeithax.store.test_links import _reached, code_names, file_stem
 from codeithax.tests_sub.adapters.pytest_adapter import PytestAdapter, _read
 
 GEOMETRY = """import math
@@ -195,6 +196,31 @@ def test_a_name_links_only_when_one_symbol_or_file_has_it(tmp_path: Path, store:
         ("cpp:tests/vec_test.cpp:<module>", "cpp:src/vec.cpp:<module>"),  # a header and its source are one
         ("cpp:tests/vec_test.cpp:<module>", "cpp:include/vec.hpp:<module>"),
     }  # two geo.py files and two area functions: no link by name
+
+
+def test_the_best_of_several_ways_from_a_test_to_code_counts() -> None:
+    """The weakest step of a way is its confidence; the strongest way wins, and of equal ones the better resolver."""
+    c = sqlite3.connect(":memory:")
+    c.executescript("""ATTACH ':memory:' AS idx;
+        CREATE TABLE idx.files(id INTEGER PRIMARY KEY, is_test_file INT);
+        CREATE TABLE idx.symbols(sid INTEGER PRIMARY KEY, file_id INT);
+        CREATE TABLE idx.edges(src INT, dst INT, kind INT, state INT, confidence INT, resolver INT);
+        INSERT INTO idx.files VALUES (1, 1), (2, 0);
+        INSERT INTO idx.symbols VALUES (10, 1), (11, 1), (20, 2), (21, 2), (22, 2);""")
+    calls = int(EdgeKind.CALLS)
+    ways = [
+        (10, 11, 3, 2),
+        (10, 20, 1, 3),
+        (11, 20, 2, 1),
+        (20, 21, 3, 3),
+        (10, 22, 2, 1),
+        (11, 22, 2, 2),
+        (21, 22, 3, 3),
+    ]
+    c.executemany(f"INSERT INTO idx.edges VALUES (?, ?, {calls}, 0, ?, ?)", ways)
+    c.execute(f"INSERT INTO idx.edges VALUES (10, 21, {calls}, 1, 3, 3)")  # disputed: no way
+    # 20: by the helper 11 (2), not directly (1). 21: through 20 only. 22: both ways are 2, the better resolver wins.
+    assert _reached(c, [10]) == {(10, 20): (2, 1), (10, 21): (1, 3), (10, 22): (2, 2)}
 
 
 def test_names_and_file_stems() -> None:

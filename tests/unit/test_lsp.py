@@ -578,7 +578,6 @@ def test_a_run_over_the_project_asks_about_every_file(tmp_path: Path, store: Sto
             root, store, threading.Lock(), lambda: nullcontext(client), lambda p, _: steps.append(p)
         )
         assert not client._opened  # none is held after its turn
-        assert "textDocument/didClose" in log.read_text()
         assert (rep.confirmed, rep.disputed, rep.skipped, rep.cancelled) == (2, 1, 1, False), rep
         assert rep.server == Path(sys.executable).name and rep.looked == 3 and rep.calls >= 3 and steps
         edges = _edges(store)
@@ -590,6 +589,7 @@ def test_a_run_over_the_project_asks_about_every_file(tmp_path: Path, store: Sto
         assert stopped.cancelled and stopped.files == 0
     finally:
         client.close()
+    assert "textDocument/didClose" in log.read_text()  # has no reply: the server has read it once it ended
 
 
 @pytest.mark.parametrize(
@@ -644,11 +644,11 @@ def test_a_file_whose_question_fails_is_closed_too(tmp_path: Path, store: Store)
     try:
         rep = upgrade_with_pyright(root, store, threading.Lock(), lambda: nullcontext(client))
         assert (rep.skipped, rep.confirmed) == (1, 1), rep
-        asked = log.read_text()
-        assert asked.count("textDocument/didOpen") == asked.count("textDocument/didClose") == 2
         assert not client._opened
     finally:
         client.close()
+    asked = log.read_text()  # after the end: didClose has no reply to wait for
+    assert asked.count("textDocument/didOpen") == asked.count("textDocument/didClose") == 2
 
 
 def test_a_server_that_fails_on_the_only_files_is_an_error(tmp_path: Path, store: Store) -> None:

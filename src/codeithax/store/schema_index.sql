@@ -139,6 +139,8 @@ CREATE INDEX IF NOT EXISTS refs_name ON refs(name_sid);
 CREATE INDEX IF NOT EXISTS refs_dst ON refs(dst);
 CREATE INDEX IF NOT EXISTS refs_file ON refs(file_id);
 CREATE INDEX IF NOT EXISTS refs_how ON refs(how);   -- the import tier reads refs by how on every pass
+CREATE INDEX IF NOT EXISTS refs_open ON refs(name_sid) WHERE dst IS NULL AND how IS NULL AND kind <> 2;  -- not IMPORTS
+CREATE INDEX IF NOT EXISTS refs_lookup ON refs(file_id) WHERE lookup IS NOT NULL;  -- C++ calls only
 CREATE INDEX IF NOT EXISTS refs_src ON refs(src, kind);  -- the C++ scope tier asks whether a class has a base
 
 -- Namespace scopes ("" for the file) where a C++ file has a `using` declaration or directive. The C++

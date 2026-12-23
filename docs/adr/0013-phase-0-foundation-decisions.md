@@ -3705,7 +3705,7 @@ helper in `benchmarks/` with any other name. Ruled out: reading `asv.conf.json` 
      written over.
   4. `codeithax rules FOLDER` indexes a folder and prints each break as `path:line: ...`. It ends with 1 when a
      rule is broken and with 2 when rules, or a file under a rule's folder, could not be checked, so a CI job can use
-     it.
+     it. A file with syntax errors is named but does not change that: most of them lose no use.
 - Consequences: this repository's own layers, written as five rules, take 24 ms to check. Libraries from outside the
   project are not covered, because the index holds no file of theirs. Rules are the same for test files and
   application code under a folder.
