@@ -81,6 +81,26 @@ def _py_methods(args: Node | None) -> str:
     return "|".join(names) or "GET"
 
 
+def _assigned(scope: Node, name: str) -> bool:
+    found = _walk(scope, frozenset({"assignment"}))
+    return any(_text(n.child_by_field_name("left")) == name and _binder(n) == scope for n in found)
+
+
+def _owner(at: Node, name: str) -> Node:
+    """The function or file that an assignment to ``name`` at ``at`` binds it in, `global` and `nonlocal` followed."""
+    scope = _binder(at)
+    while scope.parent is not None:
+        said = [
+            n.type
+            for n in _walk(scope, frozenset({"global_statement", "nonlocal_statement"}))
+            if _binder(n) == scope and name in map(_text, n.named_children)
+        ]
+        if not said and (scope == _binder(at) or name in _parameters(scope) or _assigned(scope, name)):
+            break  # else a `nonlocal` below looks further out
+        scope = list(_scopes(scope))[-1] if "global_statement" in said else _binder(scope)
+    return scope
+
+
 def _py_prefixes(root: Node) -> dict[tuple[int, str], str]:
     """(function or file, router name) -> the path before its routes: `users = APIRouter(prefix="/users")` (FastAPI) and
     `users = Blueprint("users", __name__, url_prefix="/users")` (Flask). ``UNREAD`` for one that is there but
@@ -98,7 +118,7 @@ def _py_prefixes(root: Node) -> dict[tuple[int, str], str]:
         text = "" if value is None or value.type == "none" else _string(value)
         prefix = UNREAD if text is None else text.rstrip("/")
         name = _text(n.child_by_field_name("left"))
-        router = (root if "." in name else _binder(n)).id, name  # `self.router` is seen from every method
+        router = (root if "." in name else _owner(n, name)).id, name  # `self.router` is seen from every method
         out[router] = prefix if out.get(router, prefix) == prefix else UNREAD
     return out
 

@@ -335,6 +335,22 @@ def test_two_cpp_functions_of_one_name_in_two_files_are_two(services: Services, 
     assert found == {"help_me": [0, 0], "main": [0, 0], "load_all": [1, 1]}
 
 
+def test_cpp_definitions_in_two_files_are_one_when_a_header_declares_them(services: Services, tmp_path: Path) -> None:
+    (tmp_path / "s.h++").write_text("struct Foo { int do_it(int a); int do_it(char* a); };\nint plat_open();\n")
+    (tmp_path / "a.cpp").write_text("int Foo::do_it(int a) { return 1; }\nint plat_open() { return 1; }\n")
+    (tmp_path / "b.cpp").write_text("int Foo::do_it(char* a) { return 2; }\nint plat_open() { return 2; }\n")
+    (tmp_path / "v.tcc").write_text("int load_tcc();\n")
+    (tmp_path / "v.cpp").write_text("int load_tcc() { return 1; }\n")
+    (tmp_path / "a.md").write_text("`Foo::do_it`, `plat_open` and `load_tcc`\n")
+    wid = str(services.open_workspace(tmp_path)["id"])
+    services.jobs.wait(services.start_index(wid)["job_id"], timeout=60)
+    found = {}
+    for name in ("do_it", "plat_open", "load_tcc"):
+        ids = {i["id"] for i in services.search_symbols(wid, name)["items"] if i["name"] == name}
+        found[name] = [services.symbol_docs(wid, i)["total"] for i in ids]
+    assert found == {"do_it": [1] * 4, "plat_open": [1] * 3, "load_tcc": [1, 1]}
+
+
 def test_a_type_stub_is_no_rival_of_what_it_declares(services: Services, tmp_path: Path) -> None:
     (tmp_path / "a.py").write_text("def load_all(): ...\n")
     (tmp_path / "a.pyi").write_text("def load_all() -> None: ...\n")
