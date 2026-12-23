@@ -8,7 +8,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory } from "@tanstack/react-router";
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { App } from "../../App.tsx";
 import { filter } from "./filterBar.ts";
 import { openTab } from "./inspectorTabs.ts";
@@ -394,6 +394,21 @@ describe("Explorer zoom levels", () => {
     expect(await screen.findByRole("region", { name: "Focus" })).toBeTruthy();
   });
 
+  it("offers no table for a Project level wider than its pane, since it has none", async () => {
+    // jsdom lays nothing out: give every box the sizes of a wide graph in a narrow pane.
+    for (const [name, value] of [
+      ["scrollWidth", 4096],
+      ["clientWidth", 600],
+    ] as const) {
+      const spy = vi.spyOn(Element.prototype, name, "get").mockReturnValue(value);
+      onTestFinished(() => spy.mockRestore());
+    }
+    setup(`/explorer?symbol=${encodeURIComponent(ID)}&zoom=project`);
+    const project = await screen.findByRole("region", { name: "Project level" });
+    const hint = await within(project).findByText(/wider than this pane/);
+    expect(hint.textContent).not.toContain("Show as table");
+  });
+
   it("opens another file's summary from the Project level, and deep links to a level", async () => {
     const user = userEvent.setup();
     const { history } = setup(`/explorer?symbol=${encodeURIComponent(ID)}&zoom=project`);
@@ -677,6 +692,19 @@ describe("call cards", () => {
     const code = await screen.findByRole("region", { name: "Where it is used" });
     expect(await within(code).findByText("1 use")).toBeTruthy();
     expect(within(code).getByText(/^1 possible caller is hidden/)).toBeTruthy();
+  });
+
+  it("shows a disputed caller even when the Symbols filter would still hide it", async () => {
+    const user = userEvent.setup();
+    setup(`/explorer?symbol=${encodeURIComponent(ID)}`, { doubted: true });
+    await screen.findByText("No confirmed caller.");
+    await user.keyboard("f");
+    await user.click(await screen.findByRole("button", { name: /^Symbols/ }));
+    await user.click(await screen.findByRole("checkbox", { name: "Functions" }));
+    await user.keyboard("{Escape}");
+    const level = screen.getByRole("region", { name: "Function level" });
+    await user.click(await within(level).findByRole("button", { name: "Show it" }));
+    expect(await screen.findByRole("region", { name: "Called by · 1" })).toBeTruthy();
   });
 
   it("says so in Flows, and follows disputed calls there once they are shown", async () => {

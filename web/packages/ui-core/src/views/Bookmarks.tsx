@@ -67,12 +67,8 @@ export function BookmarksScreen() {
               categories={categories}
               onDeleted={() => navigate({ to: "/bookmarks", resetScroll: false, search: {} })}
             />
-          ) : (
-            <p className="cx-empty">
-              Select a bookmark to edit its category and comment. Bookmark a symbol from its inspector in the Explorer.
-            </p>
-          )
-        ) : null
+          ) : undefined
+        ) : undefined
       }
     >
       <div className="cx-note-filters">

@@ -182,7 +182,8 @@ function SuspectList(props: {
   );
 }
 
-/** One traced error: its type and message, how often it was seen, and its frames from the outermost call to
+/** What the headline and the path in the main pane do not say about a traced error: the line that failed,
+ * its suspects, what may explain it, and its frames from the outermost call to
  * the one that raised it, each opening on the Explorer when it maps to a symbol. */
 export function ErrorView(props: {
   ws: string;
@@ -217,9 +218,6 @@ export function ErrorView(props: {
   const mapped = e.frames.filter((f) => f.state === "mapped").length;
   return (
     <section aria-label="Error">
-      <p>
-        <span className="cx-tag">{e.error_type ?? "Error"}</span> <span className="cx-mono">{e.message ?? ""}</span>
-      </p>
       {e.causes.length > 0 && <p className="cx-faint">{`Caused by ${e.causes.join(", then ")}`}</p>}
       <FailedLine ws={ws} frames={e.frames} raw={e.raw_trace} />
       {e.test_id && (
@@ -232,15 +230,6 @@ export function ErrorView(props: {
           {e.count > 1 && " (the latest)"}
         </p>
       )}
-      <p className="cx-faint">
-        {e.count === 1 ? "Seen once" : `Seen ${e.count} times`}, last <When iso={e.last_seen} />
-        {e.count > 1 && (
-          <>
-            , first <When iso={e.first_seen} />
-          </>
-        )}
-        {` · ${LANG[e.lang ?? ""] ?? e.lang ?? "unknown language"} · ${SOURCE[e.source] ?? e.source}`}
-      </p>
       <SuspectList
         ws={ws}
         id={e.id}
@@ -286,7 +275,7 @@ export function ErrorView(props: {
   );
 }
 
-/** The selected error as the headline of the screen: its type and message, and when it was last seen.
+/** The selected error as the headline of the screen: its type and message, when it was seen and where it came from.
  * Reads the inspector's query, so it costs no request of its own. */
 function ErrorHeadline({ ws, id }: { ws: string; id: string }) {
   const err = useTracedError(ws, id);
@@ -299,6 +288,12 @@ function ErrorHeadline({ ws, id }: { ws: string; id: string }) {
       {errorMeaning(e.error_type, e.lang) && <p>{errorMeaning(e.error_type, e.lang)}</p>}
       <p className="cx-faint">
         {e.count === 1 ? "Seen once" : `Seen ${e.count} times`}, last <When iso={e.last_seen} />
+        {e.count > 1 && (
+          <>
+            , first <When iso={e.first_seen} />
+          </>
+        )}
+        {` · ${LANG[e.lang ?? ""] ?? e.lang ?? "unknown language"} · ${SOURCE[e.source] ?? e.source}`}
         {e.test_id ? ` · in ${testName(e.test_id)}` : ""}
       </p>
     </header>
@@ -400,10 +395,8 @@ export function ErrorsScreen() {
               onMoreSuspects={() => setSuspectLimit(50)}
               onDeleted={() => select()}
             />
-          ) : (
-            <p className="cx-empty">Select an error to see its frames.</p>
-          )
-        ) : null
+          ) : undefined
+        ) : undefined
       }
     >
       <div className="cx-errors-cols">
@@ -449,7 +442,7 @@ export function ErrorsScreen() {
                   onClick={() => select(e.id)}
                 >
                   <span className="cx-tag">{e.error_type ?? "Error"}</span>{" "}
-                  <span className="cx-mono">{e.message ?? ""}</span>{" "}
+                  <span className="cx-mono cx-error-message">{e.message ?? ""}</span>{" "}
                   <span className="cx-faint">
                     {e.count > 1 ? `×${e.count} · ` : ""}last <When iso={e.last_seen} />
                     {e.test_id ? ` · in ${testName(e.test_id)}` : ""}

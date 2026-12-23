@@ -27,11 +27,12 @@
   gap: var(--space-2);
 }
 .cx-file-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
   margin: 0 0 var(--space-2);
   font-family: var(--font-mono);
   font-size: var(--type-symbol-size);
   font-weight: var(--type-symbol-weight);
-  overflow-wrap: anywhere;
 }
 .cx-actions {
   display: flex;
