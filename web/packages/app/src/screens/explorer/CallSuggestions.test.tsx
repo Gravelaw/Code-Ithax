@@ -6,6 +6,7 @@ import { cleanup, render, screen, waitFor, within } from "@testing-library/react
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
 import { App } from "../../App.tsx";
+import { aloudAtEnd } from "../../aloud.ts";
 import { openTab } from "./inspectorTabs.ts";
 
 const LLM = { route: "local", model: "qwen", base_url: "http://127.0.0.1:11434/v1", cli: "codeithax llm setup" };
@@ -154,6 +155,7 @@ describe("suggested call targets (TRACE-09, ADR-78)", () => {
     expect((await within(section).findByRole("status")).textContent).toBe(
       "The model suggested targets for 1 of 3 calls.",
     );
+    expect(aloudAtEnd("s1", "suggest_calls", "done", { suggested: 1 })).toBe("");
     const start = seen.find((s) => s.url.pathname.endsWith("/suggest-calls"));
     expect([start?.method, start?.url.searchParams.get("id")]).toEqual(["POST", "py:app/area.py:area"]);
     await waitFor(() => expect(within(list).getAllByRole("listitem")).toHaveLength(2));

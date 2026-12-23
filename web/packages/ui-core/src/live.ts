@@ -10,7 +10,7 @@ import { useEffect, useRef } from "react";
 import { create } from "zustand";
 import type { TestRow } from "./model.ts";
 import { all, outdated } from "./queries.ts";
-import { useSaid } from "./said.ts";
+import { type End, isTold, useSaid } from "./said.ts";
 import { num } from "./views/words.ts";
 
 export type WatchState = "off" | "watching" | "polling" | "stopped";
@@ -60,6 +60,7 @@ const VERB: Record<string, string> = {
   explain: "Explaining an error",
   "hypothesis.check": "Checking a suggested cause",
   suggest_calls: "Asking the model where calls go",
+  "blocks.run": "Running the code",
   "tests.discover": "Finding tests",
   "tests.run": "Running tests",
   "tests.coverage": "Measuring coverage",
@@ -240,9 +241,12 @@ export function applyEvent(
     const unknown = !ENDED.has(ev.type) && !d.type && !useLive.getState().jobs[id];
     const known = useLive.getState().jobs[id];
     const type = d.type ? String(d.type) : (known?.type ?? "");
-    // Not those the server starts itself, after a save for one, nor one that ended before this page knew of it.
-    if (ENDED.has(ev.type) && known && known.startedBy !== "system")
-      useSaid.getState().say(endWords(type, ev.type, d.result));
+    // Only what the person started: not the server's own (after a save, for one), an agent's, nor one whose start
+    // this page does not know. A view that shows the end in a status or an alert of its own says it itself.
+    if (ENDED.has(ev.type) && known?.startedBy === "user") {
+      const end = { state: ev.type.slice("job.".length), result: d.result as End["result"] };
+      if (!isTold(id, end)) useSaid.getState().say(endWords(type, ev.type, d.result));
+    }
     useLive.setState((s) => {
       const jobs = { ...s.jobs };
       if (ENDED.has(ev.type)) delete jobs[id];

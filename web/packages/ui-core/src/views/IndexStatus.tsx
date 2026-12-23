@@ -136,7 +136,7 @@ function PythonCheck(props: {
   children: ReactNode;
 }) {
   const { ws, tool } = props;
-  const run = useJobRun(ws, props.start, `${tool} check`);
+  const run = useJobRun(ws, props.start, `${tool} check`, undefined, undefined, (end) => Boolean(end.result));
   const live = useLiveJob(ws, props.type);
   const ended = run.job?.state === "done" || run.job?.state === "cancelled"; // one stopped keeps what it found
   const done = ended ? (run.job?.result as Record<string, unknown> | null | undefined) : undefined;

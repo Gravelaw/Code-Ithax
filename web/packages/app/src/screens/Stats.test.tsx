@@ -11,6 +11,7 @@ import { cleanup, render, screen, waitFor, within } from "@testing-library/react
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
 import { App } from "../App.tsx";
+import { aloudAtEnd } from "../aloud.ts";
 import { inFolder } from "./inFolder.ts";
 
 const lang = (l: string, code: number, share: number) => ({
@@ -484,6 +485,8 @@ describe("project stats", () => {
     await waitFor(() => expect(asked()).toBeGreaterThan(before)); // drawn again once the read ends
     // Still none: a clone without its history says so, instead of offering the same again.
     expect(await within(block).findByText(/this clone holds no earlier commit that could be counted/)).toBeTruthy();
+    expect(aloudAtEnd("walk1", "history.walk", "done", { commits: 3 })).toBe("");
+    expect(aloudAtEnd("walk1", "history.walk", "done", { trend: 4 })).toBe("Reading the git history: finished");
     expect(within(block).queryByRole("button", { name: "Add earlier commits" })).toBeNull();
   });
 

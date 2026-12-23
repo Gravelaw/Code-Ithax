@@ -419,7 +419,11 @@ export function RunPanel({ ws, id, method, lang = "py" }: { ws: string; id: stri
         </div>
       </form>
       {invalid && <p role="alert">{invalid}</p>}
-      {run.error && <p className="cx-empty">{run.error}</p>}
+      {run.error && (
+        <p className="cx-empty" role="alert">
+          {run.error}
+        </p>
+      )}
       <JobRetry run={run} />
       {stop.isError && <p className="cx-empty">Could not stop the run. {stop.error.message}</p>}
       {result?.status && <RunResult r={result} timeout={limits.timeout} memory={limits.memory} />}

@@ -9,7 +9,8 @@ export const said = <T,>(words: string | ((answer: T) => string)): { said: Said 
 
 /** Says aloud that something is done (WCAG 4.1.3): a screen reader reads this line, which is not drawn. A change
  * says what its mutation's `meta` holds (`said`); a job that the person started says how it ended (`live.ts`).
- * What shows its own status or error does not come here, or it would be read twice. */
+ * What shows its own status or error does not come here, or it would be read twice: a change leaves out its `meta`,
+ * and a view that follows a job says which ends it shows itself (`useJobRun`). */
 export function Announcer() {
   const client = useQueryClient();
   const line = useSaid();

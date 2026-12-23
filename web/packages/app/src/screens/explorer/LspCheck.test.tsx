@@ -6,6 +6,7 @@ import { cleanup, render, screen, waitFor, within } from "@testing-library/react
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
 import { App } from "../../App.tsx";
+import { aloudAtEnd } from "../../aloud.ts";
 import { openTab } from "./inspectorTabs.ts";
 
 const DONE = { server: "basedpyright-langserver", sites: 5, looked: 4, confirmed: 2, confirmed_reads: 1, disputed: 1 };
@@ -137,6 +138,10 @@ describe("language server check (IDX-07, ADR-72)", () => {
     expect(start?.url.searchParams.get("id")).toBe("py:app/area.py:area");
     expect(start?.url.searchParams.get("started_by")).toBe("user");
     await waitFor(() => expect(reads()).toBeGreaterThan(before));
+    expect(aloudAtEnd("job1", "lsp", "done", DONE)).toBe(""); // its own status said it
+    expect(aloudAtEnd("job9", "lsp", "done", DONE)).toBe("Checking calls with a language server: finished");
+    await openTab(user, inspector, /^Notes/);
+    expect(aloudAtEnd("job1", "lsp", "done", DONE)).toBe("Checking calls with a language server: finished"); // gone
   });
 
   it("names a missing server, offers Retry, and asks for trust when the workspace is not trusted", async () => {

@@ -6,6 +6,7 @@ import { cleanup, render, screen, waitFor, within } from "@testing-library/react
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
 import { App } from "../App.tsx";
+import { aloudAtEnd } from "../aloud.ts";
 
 const FILES = [
   { path: "app/ok.py", lang: "py", status: "fresh", parse_errors: 0, error: null, indexed_at: "2026-12-10" },
@@ -254,6 +255,8 @@ describe("index status", () => {
     expect((await within(inspector).findByRole("status", {}, { timeout: 3000 })).textContent).toBe(
       "Jedi confirmed 31 of 40 calls in 3 files.",
     );
+    expect(aloudAtEnd("p1", "precise", "done", { confirmed: 31 })).toBe("");
+    expect(aloudAtEnd("p1", "precise", "cancelled")).toBe("Checking calls with Jedi: stopped"); // no result to show
     expect(within(inspector).getByRole("button", { name: "Check Python calls with Jedi" })).toBeTruthy();
   });
 

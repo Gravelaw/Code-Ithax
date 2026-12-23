@@ -7,6 +7,7 @@ import { act, cleanup, render, screen, waitFor, within } from "@testing-library/
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
 import { App } from "../App.tsx";
+import { aloudAtEnd } from "../aloud.ts";
 
 class FakeSocket implements SocketLike {
   onopen: (() => void) | null = null;
@@ -360,6 +361,8 @@ describe("Summaries screen (DOC-03, DOC-05)", () => {
     expect((await within(cancelled).findByRole("status")).textContent).toBe(
       "The summary was stopped before a draft was saved.",
     );
+    expect(aloudAtEnd("job1", "summary", "cancelled")).toBe("");
+    expect(aloudAtEnd("job1", "summary", "done", { summary_id: "s9" })).toBe("Writing a summary: finished");
     expect(within(cancelled).getByRole("button", { name: "Retry the summary" })).toBeTruthy();
     cleanup();
     // Code leaves the machine only from a trusted folder (ADR-18): the start is refused with the command.

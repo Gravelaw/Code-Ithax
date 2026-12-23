@@ -19,6 +19,7 @@ import { act, cleanup, render, screen, waitFor, within } from "@testing-library/
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { App } from "../../App.tsx";
+import { aloud } from "../../aloud.ts";
 import { filter } from "./filterBar.ts";
 import { openTab } from "./inspectorTabs.ts";
 
@@ -1482,6 +1483,7 @@ describe("explorer", () => {
     // The reader stays where they are: the button now says it is bookmarked, keeps the focus, and leads there.
     const marked = await within(inspector).findByRole("button", { name: "Bookmarked: open in Bookmarks" });
     expect(bookmarks).toEqual([{ id: "b1", anchor_symbol: "py:app/area.py:total_area" }]);
+    expect(aloud()).toBe("Bookmark added");
     expect(history.location.pathname).toBe("/explorer");
     expect(document.activeElement).toBe(marked);
     // Deleted elsewhere: the button adds one again.

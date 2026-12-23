@@ -1,20 +1,24 @@
 import { ApiError } from "@codeithax/api-client";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { must, useApi } from "../api.tsx";
 import { all, type QueryName } from "../queries.ts";
+import { type End, tell } from "../said.ts";
 import { untrustedCommand } from "./TrustNotice.tsx";
 
 const ENDED = ["done", "failed", "cancelled"];
 type JobState = { state: string; progress?: number; detail?: string | null; result?: Record<string, unknown> | null };
 
-/** Starts a workspace job and follows it by polling, so it works without the event stream too. */
+/** Starts a workspace job and follows it by polling, so it works without the event stream too. The view shows
+ * `error` with `role="alert"`; `says` holds for the other ends that it says in a status of its own, which are then
+ * not said a second time (`Announcer`). */
 export function useJobRun(
   ws: string,
   start: () => Promise<unknown>,
   what: string,
   refresh: QueryName[] = ["files"],
   onStarted?: (job: string) => void,
+  says?: (end: End) => boolean,
 ) {
   const api = useApi();
   const client = useQueryClient();
@@ -28,6 +32,13 @@ export function useJobRun(
       onStarted?.(job);
     },
   });
+  const own = useRef(says);
+  own.current = says;
+  const followed = run?.job;
+  useEffect(
+    () => (followed ? tell(followed, (end) => end.state === "failed" || Boolean(own.current?.(end))) : undefined),
+    [followed],
+  );
   const state = useQuery({
     queryKey: ["job", ws, run?.job, run?.n],
     enabled: Boolean(run),

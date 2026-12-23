@@ -44,6 +44,8 @@ export function WriteSummary({ ws, onWritten }: { ws: string; onWritten: (id: st
       must((await api.POST("/api/v1/ws/{ws}/summaries", { params: { path: { ws } }, body: { path: folder } })).data),
     "summary",
     ["summaries"],
+    undefined,
+    (end) => !end.result?.summary_id,
   );
   const result = write.job?.state === "done" ? (write.job.result as { summary_id?: string } | null) : undefined;
   const written = result?.summary_id;

@@ -113,7 +113,8 @@ def checks(command: str, project: Path, home: Path) -> list[tuple[str, bool, str
             return out
         server = Server(int(info["port"]), str(info["token"]))
         found = wait_for(lambda: _finds(server, "area"))
-        out.append(("it indexes a project and finds a function", bool(found), "see the logs folder of ~/.codeithax"))
+        help_ = "run `codeithax index` on a small project to see why"
+        out.append(("it indexes a project and finds a function", bool(found), help_))
         (project / "area.py").write_text("def area(w, h):\n    return w * h\n\n\ndef added():\n    return 1\n", "utf-8")
         help_ = "saves are not noticed in this folder: keep the project on the machine's own disk, or press Sync"
         out.append(("it notices a saved file", bool(wait_for(lambda: _finds(server, "added"))), help_))

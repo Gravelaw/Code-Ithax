@@ -320,9 +320,8 @@ export function BookmarkView({
         </div>
       </form>
       {saved && !error && (
-        <p className="cx-faint" role="status">
-          Saved.
-        </p>
+        // Not a status: the change is said aloud as it is ("Bookmark changed").
+        <p className="cx-faint">Saved.</p>
       )}
       {error && <p role="alert">Could not change the bookmark. {error}</p>}
     </article>

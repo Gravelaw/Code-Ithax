@@ -57,7 +57,7 @@ describe("what is said aloud when something is done (NFR-11, WCAG 4.1.3)", () =>
     expect(status().textContent).toBe("Note added");
   });
 
-  it("says how a job the person started ended, and not the server's own or one it never saw", () => {
+  it("says how a job the person started ended, and not the server's own, an agent's or one it does not know the starter of", () => {
     show();
     const client = new QueryClient();
     const job = (type: string, id: string, data: object = {}) =>
@@ -65,6 +65,11 @@ describe("what is said aloud when something is done (NFR-11, WCAG 4.1.3)", () =>
     job("job.done", "j0", { type: "tests.run" });
     job("job.created", "j1", { type: "index", started_by: "system" });
     job("job.done", "j1", { type: "index" });
+    // An agent's run is not the person's, and a job first seen as it starts does not say whose it is.
+    job("job.created", "a1", { type: "tests.run", started_by: "agent" });
+    job("job.done", "a1", { type: "tests.run" });
+    job("job.started", "s1", { type: "tests.run" });
+    job("job.done", "s1", { type: "tests.run" });
     expect(status().textContent).toBe("");
     job("job.created", "j2", { type: "tests.run", started_by: "user" });
     job("job.done", "j2", { type: "tests.run", result: { counts: { passed: 1204, failed: 2, skipped: 0, error: 1 } } });
@@ -73,6 +78,7 @@ describe("what is said aloud when something is done (NFR-11, WCAG 4.1.3)", () =>
 
   it("has words for each end", () => {
     expect(endWords("tests.discover", "job.done", { counts: { passed: 1 } })).toBe("Finding tests: finished");
+    expect(endWords("blocks.run", "job.done")).toBe("Running the code: finished");
     expect(endWords("tests.run", "job.failed")).toBe("Running tests: failed");
     expect(endWords("explain", "job.cancelled", null)).toBe("Explaining an error: stopped");
   });

@@ -71,10 +71,15 @@ function WorkspaceHotspots({ ws, prefix = "", commits = 500, onCommits }: Props)
           <Button className="cx-button" onPress={walk.run} isDisabled={walking}>
             {walking ? "Reading the git history" : "Read the git history"}
           </Button>
-          {walk.error && <p className="cx-empty">{walk.error}</p>}
-          <JobRetry run={walk} />
         </>
       )}
+      {/* Also once a part was read before the read failed. */}
+      {walk.error && (
+        <p className="cx-empty" role="alert">
+          {walk.error}
+        </p>
+      )}
+      <JobRetry run={walk} />
       {h && h.walked > 0 && (
         <>
           <p className="cx-faint">

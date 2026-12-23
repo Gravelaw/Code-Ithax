@@ -9,6 +9,7 @@ import { cleanup, render, screen, waitFor, within } from "@testing-library/react
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
 import { App } from "../App.tsx";
+import { aloud } from "../aloud.ts";
 
 const W1 = {
   id: "w1",
@@ -253,6 +254,7 @@ describe("Workspaces screen", () => {
     expect(seen.find((s) => s.method === "POST" && s.url.pathname === "/api/v1/ws")?.body).toEqual({
       root: "~/code/new",
     });
+    expect(aloud()).toBe("Folder opened");
     // The new folder is indexed at once, as the screen says.
     expect(seen.some((s) => s.method === "POST" && s.url.pathname === "/api/v1/ws/w3/index")).toBe(true);
   });
