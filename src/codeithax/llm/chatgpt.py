@@ -220,6 +220,7 @@ def login(
         data = _json(r)
         claims = _identity(client, data.get("id_token"), client_id, nonce)
         if known and before.get("subject") not in (None, claims["sub"]):
+            _revoke(client, client_id, str(data.get("refresh_token")))  # it is dropped here: leave no session open
             raise LlmError("that is another ChatGPT account; add --new-account to use it")
         who = {"host_id": host, "client_id": client_id, "subject": claims["sub"], "email": claims.get("email")}
         record = _with_tokens(who, data)

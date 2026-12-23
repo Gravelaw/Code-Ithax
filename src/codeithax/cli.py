@@ -343,7 +343,7 @@ def _llm_account(args: argparse.Namespace) -> int:
     """The ChatGPT account of the subscription route: sign in, sign out, list its models (ADR-95)."""
     from codeithax.core import chatgpt_account, llm_config
     from codeithax.llm import chatgpt
-    from codeithax.llm.client import USAGE_URL
+    from codeithax.llm.client import USAGE_URL, LlmError
 
     if args.action == "logout":
         if chatgpt.logout():
@@ -358,8 +358,15 @@ def _llm_account(args: argparse.Namespace) -> int:
             print(f"Signed in as {who}, but without permission to use your ChatGPT plan.")
             print("Run `codeithax llm login` again to allow it, or set an API key with `codeithax llm set`.")
             return 1
-        models = chatgpt.models()
-        model = args.model or (models[0]["slug"] if models else None)
+        model = args.model
+        if model is None:
+            try:
+                models = chatgpt.models()
+            except LlmError as e:
+                print(f"Signed in as {who}, but the list of models could not be read: {e}")
+                print("Name one yourself: `codeithax llm set --route subscription --provider chatgpt --model NAME`.")
+                return 1
+            model = models[0]["slug"] if models else None
         if model is None:
             print(f"Signed in as {who}, but the account lists no model; name one with --model.")
             return 1

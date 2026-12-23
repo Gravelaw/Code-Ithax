@@ -504,8 +504,8 @@ graph lane (concepts, guided exploring), keep their own lists.
    suspects of an error count code changed since HEAD (TRACE-05), and Edges changed leaves out uses of names
    outside the project unless asked for (HIST-06).
 6. Mid-level: done (this PR): a web client's call to a path (`api.GET("/api/v1/...")`) is linked to the route that
-   serves it, and never to an unrelated constant called `GET` (IDX-10, ADR-90). Left: prefixes that another file
-   gives a router.
+   serves it, and never to an unrelated constant called `GET` (IDX-10, ADR-90). Prefixes that another
+   file gives a router are read too (done, ADR-92). Left: a client's own base path (`baseURL`).
 7. Staff (graph overlays, VIEW-07, and saved views, VIEW-09, are done):
    dependency rules that say which folders may use which, checked on each index pass (an idea for later, 2026-12-23: it helps large
    teams more than a reader);
@@ -646,7 +646,7 @@ A plain `[ ]` is not started. A pull request that finishes or advances a task up
 
 - [x] Line counts per file (code, comment, blank); Project Stats screen with language share, size by folder and symbol counts (#30, #48)
 
-- [ ] *In progress.* Adopted features, part 1 (clean-room): combined graph and code view (browser app, #97), module clusters for the overview (ADR-43, ADR-47), bookmarks and custom node labels, colours and tooltips (ADR-48). Done: the graph and code view in the VS Code panel (#339) and JupyterLab (the Jupyter page and extension)
+- [x] Adopted features, part 1 (clean-room): combined graph and code view (browser app, #97), module clusters for the overview (ADR-43, ADR-47), bookmarks and custom node labels, colours and tooltips (ADR-48). Done: the graph and code view in the VS Code panel (#339) and JupyterLab (the Jupyter page and extension)
 
 ### Phase 2: Tests and test map
 
@@ -707,7 +707,7 @@ A plain `[ ]` is not started. A pull request that finishes or advances a task up
 
 - [ ] LLM summaries on request: provider settings (subscription through MCP sampling or VS Code, own API key, or local model), context builder, README and module drafts with review, get_summary_context and save_summary MCP tools (context builder, drafts with review, the Summaries review screen and the two MCP tools done, ADR-73; API-key and local routes with generation as a job done, ADR-75; the ChatGPT plan by sign-in done, ADR-95; next: a guided `codeithax llm setup` with API keys on machines without a keychain, agents saving error explanations over MCP for Claude plans, then VS Code's Language Model API for Copilot plans)
 
-- [ ] LLM error assist: explanations and cause hypotheses on request, each turned into a block-runner case or test and run to confirm or rule out; LLM suggestion edges kept separate (explanations with hypotheses stored as suggestions done, ADR-76; checks as block runs done, ADR-77; suggested call targets kept apart from edges done, ADR-78)
+- [x] LLM error assist: explanations and cause hypotheses on request, each turned into a block-runner case or test and run to confirm or rule out; LLM suggestion edges kept separate (explanations with hypotheses stored as suggestions done, ADR-76; checks as block runs done, ADR-77; suggested call targets kept apart from edges done, ADR-78)
 
 ### Phase 5: VS Code and Jupyter extensions
 

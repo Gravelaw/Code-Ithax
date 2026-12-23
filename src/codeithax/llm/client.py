@@ -99,23 +99,25 @@ def text_of(cfg: LlmConfig, data: Any) -> str:
     return text
 
 
-def _reason(err: Any, key: str | None) -> str:
-    """An error object's message, or what its code means for the user. A provider may quote the key it was
-    sent: it is taken out of the whole message before that is cut, so no piece of it is left."""
+def _reason(err: Any, key: str | None, openai: bool) -> str:
+    """An error object's message or, from OpenAI (``openai``), what its code means for the user. A provider may
+    quote the key it was sent: it is taken out of the whole message before that is cut, so no piece is left."""
     msg = err
     if isinstance(err, dict):
-        known = _KNOWN_ERRORS.get(str(err.get("code")))
+        known = _KNOWN_ERRORS.get(str(err.get("code"))) if openai else None
         msg = known or err.get("message") or err.get("detail") or err.get("code") or "no reason given"
     text = str(msg)
     return redact(text.replace(key, "[redacted]") if key else text)[:300]
 
 
-def _why(r: httpx.Response, key: str | None) -> str:
+def _why(r: httpx.Response, key: str | None, openai: bool) -> str:
     try:
         data = r.json()
     except ValueError:
         data = r.text
-    return f"HTTP {r.status_code}: {_reason(data.get('error') or data if isinstance(data, dict) else data, key)}"
+    return (
+        f"HTTP {r.status_code}: {_reason(data.get('error') or data if isinstance(data, dict) else data, key, openai)}"
+    )
 
 
 def _events(lines: Iterable[str], deadline: float) -> Iterator[dict[str, Any]]:
@@ -152,11 +154,11 @@ def streamed_text(lines: Iterable[str], deadline: float, key: str | None = None)
                 raise LlmError("the answer was empty")
             return text
         elif kind == "response.failed":
-            raise LlmError(_reason(response.get("error") or {}, key))
+            raise LlmError(_reason(response.get("error") or {}, key, openai=True))
         elif kind == "response.incomplete":
             raise LlmError(f"the answer was cut short: {(response.get('incomplete_details') or {}).get('reason')}")
         elif kind == "error":
-            raise LlmError(_reason(event.get("error") or event, key))
+            raise LlmError(_reason(event.get("error") or event, key, openai=True))
     raise LlmError("the answer stopped before it was complete")
 
 
@@ -187,7 +189,7 @@ def complete(
                 with client.stream("POST", cfg.endpoint(), headers=headers, json=body) as r:
                     if not r.is_success:
                         r.read()
-                        raise LlmError(_why(r, sent))
+                        raise LlmError(_why(r, sent, openai=True))
                     box["text"] = streamed_text(r.iter_lines(), time.monotonic() + STREAM_S, sent)
                 return
             box["response"] = client.post(cfg.endpoint(), headers=headers, json=body)
@@ -212,7 +214,7 @@ def complete(
         return str(box["text"])
     r: httpx.Response = box["response"]
     if not r.is_success:
-        raise LlmError(_why(r, box["key"]))
+        raise LlmError(_why(r, box["key"], openai=cfg.provider == "openai"))
     try:
         return text_of(cfg, r.json())
     except ValueError as e:

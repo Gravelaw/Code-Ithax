@@ -165,6 +165,8 @@ def test_another_account_is_refused_unless_asked_for(openai: OpenAI, monkeypatch
     openai.claims = {"sub": "user-2"}
     with pytest.raises(llm_client.LlmError, match="--new-account"):
         openai.login()
+    # The refused account's new session is ended, not left open.
+    assert openai.forms[-1] == {"token": "refresh-2", "token_type_hint": "refresh_token", "client_id": "oaiapp_1"}
     openai.extra = {"client_id": "oaiapp_other"}  # nor may the answer swap the registration
     with pytest.raises(llm_client.LlmError, match="incomplete"):
         openai.login()
@@ -340,6 +342,18 @@ def test_the_commands_sign_in_and_set_the_route(
         "model": "gpt-y", "max_tokens": 4096, "cli": "codeithax llm set", "signed_in": True,
     }  # fmt: skip
     capsys.readouterr()
+
+    def down() -> list[dict[str, str]]:
+        raise llm_client.LlmError("HTTP 503: down")
+
+    monkeypatch.setattr(chatgpt, "models", down)
+    assert main(["llm", "login", "--model", "gpt-z"]) == 0  # named: the list is not needed
+    assert llm_config.describe()["model"] == "gpt-z"
+    capsys.readouterr()
+    assert main(["llm", "login"]) == 1
+    said = capsys.readouterr().out
+    assert "Signed in as a@example.com" in said and "HTTP 503" in said and "--model NAME" in said
+    monkeypatch.setattr(chatgpt, "models", lambda: models(openai.transport))
     assert main(["llm", "logout"]) == 0 and "Signed out of ChatGPT." in capsys.readouterr().out
     assert llm_config.describe()["signed_in"] is False
     assert main(["llm", "models"]) == 1 and "codeithax llm login" in capsys.readouterr().out
@@ -370,3 +384,18 @@ def test_a_summary_uses_the_plan_and_says_when_signed_out(
         assert keys == ["access-1"] and (draft["author"], draft["route"]) == ("chatgpt:gpt-x", "subscription")
     finally:
         services.close()
+
+
+def test_only_openais_errors_are_put_in_openais_words() -> None:
+    def said(cfg: dict[str, Any]) -> str:
+        refusal = httpx.Response(401, json={"error": {"code": "invalid_api_key", "message": "LM Studio wants a token"}})
+        with pytest.raises(llm_client.LlmError) as e:
+            llm_client.complete(
+                llm_config.check(cfg), "k-1", "s", "u", transport=httpx.MockTransport(lambda _: refusal)
+            )
+        return str(e.value)
+
+    local = {"route": "local", "model": "m", "base_url": "http://127.0.0.1:1234/v1"}
+    assert said(local) == "HTTP 401: LM Studio wants a token"
+    for hosted in (SUBSCRIPTION, {"route": "api_key", "provider": "openai", "model": "m"}):
+        assert "OpenAI did not accept the key" in said(hosted)
