@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { getRouteApi, Link, useNavigate } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { must, useApi } from "../api.tsx";
+import { useLiveJob } from "../live.ts";
 import { useWorkspace } from "../workspace.ts";
 import { useAddress } from "./address.ts";
 import { CallCards } from "./explorer/CallCards.tsx";
@@ -98,6 +99,7 @@ export function ExplorerScreen() {
     return files.data.some((f) => f.path.startsWith(`${within}/`)) ? { path: within, folder: true } : undefined;
   }, [within, files.data]);
   // A link, or Back, to a file or folder that was deleted, renamed or ignored since.
+  const reading = useLiveJob(workspace?.id ?? "", "index") !== undefined;
   const gone = !symbol && within !== undefined && files.data !== undefined && place === undefined;
   // The one last picked, kept while other screens are shown: coming back to the bare screen opens it again.
   const last = useFilesState(workspace?.id ?? "").places["/explorer"];
@@ -275,7 +277,8 @@ export function ExplorerScreen() {
               </p>
             )}
             {!symbol && !within && (files.data?.length === 0 ? <NoCode ws={ws} /> : <WaysIn />)}
-            {gone && (
+            {gone && reading && <p className="cx-empty">Reading the files of this folder.</p>}
+            {gone && !reading && (
               <p className="cx-empty">
                 <span className="cx-mono">{within}</span> is not in the index. It may have been renamed, deleted or
                 ignored since. Pick another file or folder in Files.

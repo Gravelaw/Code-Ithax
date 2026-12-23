@@ -47,7 +47,7 @@ type Options = {
   stale?: boolean;
   symbolStatus?: number;
   extraEdge?: boolean;
-  outline?: "empty" | 404 | 500;
+  outline?: "empty" | "module" | 404 | 500;
   editorCommand?: string[];
   editorOpen?: 422;
   editorLinks?: 404 | 500;
@@ -431,6 +431,26 @@ function setup(path = "/explorer", opts: Options = {}) {
           };
         case "/api/v1/ws/w1/outline":
           if (opts.outline === "empty") return { path: "app/area.py", items: [] };
+          // As the server answers for a Python file: everything stands in its module.
+          if (opts.outline === "module")
+            return {
+              path: "web/area.ts",
+              items: [
+                {
+                  ...sym("area_module", "module"),
+                  children: [
+                    {
+                      ...sym("Shape", "class"),
+                      children: [
+                        { ...sym("width", "method"), children: [] },
+                        { ...sym("height", "method"), children: [] },
+                      ],
+                    },
+                    { ...sym("total_area"), children: [] },
+                  ],
+                },
+              ],
+            };
           return {
             path: "app/area.py",
             items: [
@@ -729,6 +749,14 @@ describe("explorer", () => {
     expect(screen.queryByRole("region", { name: "Where to start" })).toBeNull();
   });
 
+  it("lists and counts what is in a file at every level, a class's methods too, without its module", async () => {
+    setup("/explorer?in=web%2Farea.ts", { outline: "module" });
+    const file = await screen.findByRole("region", { name: "File web/area.ts" });
+    expect(await within(file).findByText(/^TypeScript · 4 symbols/)).toBeTruthy();
+    for (const name of ["Shape", "width", "height", "total_area"])
+      expect(within(file).getByRole("button", { name })).toBeTruthy();
+  });
+
   it("summarises a folder or file picked in the tree, with its files and symbols, until a symbol is picked", async () => {
     const user = userEvent.setup();
     const history = createMemoryHistory({ initialEntries: ["/explorer"] });
@@ -828,6 +856,13 @@ describe("explorer", () => {
     const said = await screen.findByText(/is not in the index\. It may have been renamed/);
     expect(said.textContent).toMatch(/^web\/old\.ts is not/);
     expect(screen.queryByRole("region", { name: /^(Folder|File|Where to start|No code)/ })).toBeNull();
+    // While the files are being read it may only not be there yet.
+    act(() =>
+      useLive.setState({ jobs: { i1: { id: "i1", workspace: "w1", type: "index", state: "running" } } } as never),
+    );
+    onTestFinished(() => useLive.setState({ jobs: {} }));
+    expect(await screen.findByText("Reading the files of this folder.")).toBeTruthy();
+    expect(screen.queryByText(/is not in the index/)).toBeNull();
     // Files does not open for it either.
     expect(within(await screen.findByRole("treegrid", { name: "Files" })).queryByText("area.ts")).toBeNull();
   });

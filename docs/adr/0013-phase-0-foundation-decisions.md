@@ -1789,6 +1789,12 @@ helper in `benchmarks/` with any other name. Ruled out: reading `asv.conf.json` 
   out of its walk (`disputed`). The web app says the count wherever a list is empty or short for
   that reason, with a button that shows them; the Flows tab counts the symbol's own callers, not those
   further up. Rules out turning disputed calls on by default.
+- Addendum 7 (2026-12-23, the project's own entry points first; replaces the order of addendum 3):
+  `GET /flows` lists entry points by where they stand, then by kind: the project's own, those only a test file
+  declares, those under a folder named `fixtures`, and tests last. With kinds first, a fixture's `main` or a
+  route made in a test came before the project's own commands and routes, so a reader met sample code first.
+  Fixtures stay in the list and `by_kind` counts them as before. Rules out one list per kind across the whole
+  repository: ask for a kind to get that.
 
 ## ADR-52 Suspects of an error are ranked on request from coverage, distance, changes, writes and tests
 

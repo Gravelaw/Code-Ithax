@@ -145,11 +145,26 @@ export function notInstalledText(items: NotInstalled[]): string | undefined {
   return `Tests in ${named.join(", ")}${more} were not looked for: the packages there are not installed. Install them, then find tests again.`;
 }
 
-/** Why a test file could not be read, in one line: pytest's own reason (its last `E   SomeError: …` line) rather
- * than its first line, which only says that importing the file failed. */
+/** Why a test file could not be read, in one line: pytest's own reason rather than its first line, which only
+ * says that importing the file failed. The last block of its `E` lines is the error that stopped it (one before
+ * it was handled); that error's name opens a line, `E   some.Name: message`, where a longer message goes on
+ * further in. A syntax error shows the source first, so there the last such line is it. */
 export function brokenCause(text: string): string {
-  const reasons = [...text.matchAll(/^E\s+([\w.]*(?:Error|Exception|Exit|Interrupt|Warning)\b.*)$/gm)];
-  return reasons.at(-1)?.[1]?.trim() ?? text.split("\n")[0] ?? "";
+  const blocks = text.match(/(?:^E\b.*(?:\n|$))+/gm) ?? [];
+  const named = [...(blocks.at(-1) ?? "").matchAll(/^E {3}([A-Za-z_][\w.]*(?::.*)?)$/gm)].map((m) => m[1] ?? "");
+  const syntax = named.findLast((l) => /^(SyntaxError|IndentationError|TabError)\b/.test(l));
+  return (syntax ?? named[0] ?? text.split("\n")[0] ?? "").trim();
+}
+
+/** What an empty list says: not looked yet, looked and found none, or that some could not be looked for, which
+ * the line above the list names (`notInstalledText`) or which needs a Python. */
+export function emptyText(job: { state: string; result?: Record<string, unknown> | null } | undefined): string {
+  if (job?.state !== "done") return "No tests found yet. Find tests to look for them with the project's own tools.";
+  if (((job.result?.not_installed as unknown[] | undefined) ?? []).length > 0)
+    return "No tests found where the app could look.";
+  const pytest = job.result?.python ? "pytest, " : "";
+  const none = pytest ? "" : " Python tests were not looked for: no Python environment of the project was found.";
+  return `Looked for tests and found none.${none} It looks for the tests that ${pytest}Vitest, Jest, Mocha, GoogleTest, Catch2 and CTest would run: check that the project uses one of them and that its test files are named as that tool expects.`;
 }
 
 type Discovery = ReturnType<typeof useDiscovery>;
@@ -584,13 +599,7 @@ export function TestsScreen() {
         <TestMap ws={ws} prefix={prefix} live={rows} selected={selected} onSelect={setSelected} />
       )}
       {tests.isError && <p className="cx-empty">Could not load the tests. {tests.error.message}</p>}
-      {tests.data && rows.length === 0 && listed && (
-        <p className="cx-empty">
-          {discover.job?.state === "done"
-            ? "Looked for tests and found none. It looks for the tests that pytest, Vitest, Jest, Mocha, GoogleTest, Catch2 and CTest would run: check that the project uses one of them and that its test files are named as that tool expects."
-            : "No tests found yet. Find tests to look for them with the project's own tools."}
-        </p>
-      )}
+      {tests.data && rows.length === 0 && listed && <p className="cx-empty">{emptyText(discover.job)}</p>}
       {flakyUnknown && flakyQuery.isError && (
         <p className="cx-empty" role="alert">
           Could not load the flaky tests. {flakyQuery.error.message}
