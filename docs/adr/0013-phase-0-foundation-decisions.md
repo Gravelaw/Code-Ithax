@@ -3644,8 +3644,9 @@ helper in `benchmarks/` with any other name. Ruled out: reading `asv.conf.json` 
      prefix moves the routes of files that did not change. In Flask a prefix at the registration stands for the
      blueprint's own one. A router served at two places has both addresses. One that no file serves keeps its own
      prefix alone, as before; so does one that only a test serves.
-  4. A prefix is text, or a constant in capitals that the file sets once. Any other (`settings.API_V1`) shows as `…`
-     and its routes get no request.
+  4. A prefix is text, or a constant that the file sets once (in Python one in capitals, in JavaScript a `const`).
+     Any other (`settings.API_V1`) shows as `…` and its routes get no request. In Express `use(name, users)` may name
+     a path or a middleware; unless the file defines it as a function it is taken for a path that is not read.
   5. `include("users.urls")` is an import of that module: Django loads it by its name.
 - Consequences: a project whose prefixes come from settings has no more links than before, and loses those that only
   fitted because the prefix was missing. Routers in a loop (`for r in routers: app.include_router(r)`), made by a

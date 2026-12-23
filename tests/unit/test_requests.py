@@ -545,3 +545,62 @@ def test_an_exported_router_is_not_served_twice(tmp_path: Path, services: Servic
         "r.get('/x', x);\napp.use('/a', r);\nmodule.exports = r;\nfunction x() {}\n"
     )
     assert _routes(services, _index(services, tmp_path, {"m.js": code})) == {"x": "GET /a/x"}
+
+
+@pytest.mark.parametrize(
+    ("use", "route", "line"),
+    [
+        ("app.use(API, users)", "GET /api/users", 2),
+        ("app.use(config.prefix, users)", "GET …/users", 0),
+        ("app.use(prefix, users)", "GET …/users", 0),
+        ("app.use(check, users)", "GET /users", 3),
+        ("app.use(`${API}/v1`, users)", "GET …/users", 0),
+        ("module.exports = (app) => { app.use('/api', users) }", "GET /api/users", 2),
+    ],
+)
+def test_what_express_uses_first_is_a_path_or_a_middleware(
+    use: str, route: str, line: int, tmp_path: Path, services: Services
+) -> None:
+    app = "const users = require('./users');\nconst API = '/api';\nfunction check() {}\n" + use + ";\n"
+    users = "const r = require('express').Router();\nr.get('/users', list);\nfunction list() {}\nmodule.exports = r;\n"
+    client = "export function f() {\n  fetch('/api/users');\n  fetch('/users');\n}\n"
+    wid = _index(services, tmp_path, {"app.js": app, "users.js": users, "web/a.js": client})
+    assert _routes(services, wid) == {"list": route}
+    assert _links(services, wid, "js:web/a.js:f") == ({(line, "list")} if line else set())
+
+
+@pytest.mark.parametrize(
+    ("main", "route"),
+    [
+        ("from core import app\nfrom users import router\napp.include_router(router, prefix='/api')\n",
+         "GET /api/users"),
+        ("def init(app):\n    from users import router\n    app.register_blueprint(router, url_prefix='/api')\n",
+         "GET /api/users"),
+        ("from users import router\nP = '/api'\nP += '/v1'\napp.include_router(router, prefix=P)\n", "GET …/users"),
+        ("from users import router\nfor P in ps:\n    app.include_router(router, prefix=P)\n", "GET …/users"),
+        ("from fastapi import APIRouter\nrouter = APIRouter()\n@router.get('/other')\ndef other(): ...\n"
+         "def create(app):\n    from users import router\n    app.include_router(router, prefix='/api')\n",
+         "GET /api/users"),
+    ],
+)  # fmt: skip
+def test_a_file_that_only_mounts_and_the_names_it_binds(
+    main: str, route: str, tmp_path: Path, services: Services
+) -> None:
+    users = "from fastapi import APIRouter\nrouter = APIRouter()\n@router.get('/users')\ndef users(): ...\n"
+    wid = _index(services, tmp_path, {"main.py": main, "users.py": users, "core.py": "app = make()\n"})
+    routes = _routes(services, wid)
+    assert routes.pop("other", "GET /other") == "GET /other"
+    assert routes == {"users": route}
+
+
+def test_django_lists_that_are_added_to_others(tmp_path: Path, services: Services) -> None:
+    head = "from django.urls import include, path\nimport views\n"
+    files = {
+        "views.py": "".join(f"def {n}(request): ...\n" for n in "abcde"),
+        "sub.py": head + "one = [path('a', views.a)]\ntwo = [path('b', views.b)]\nthree = [path('c', views.c)]\n"
+        "urlpatterns = [path('d', views.d), *three] + one\nurlpatterns += two\n",
+        "main.py": head + "late = []\nlate += [path('e', views.e)]\n"
+        "urlpatterns = [path('api/', include('sub')), path('l/', include(late))]\n",
+    }
+    wid = _index(services, tmp_path, files)
+    assert _routes(services, wid) == {"a": "api/a", "b": "api/b", "c": "api/c", "d": "api/d", "e": "l/e"}

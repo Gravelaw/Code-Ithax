@@ -95,15 +95,17 @@ def _assigned(scope: Node, name: str) -> bool:
     return any(name == bound for n in found for bound, _ in _rebound(n))
 
 
+def _said(scope: Node, name: str) -> list[str]:
+    """The `global` and `nonlocal` statements of a function that hold ``name``, by their type."""
+    found = _walk(scope, frozenset({"global_statement", "nonlocal_statement"}))
+    return [n.type for n in found if _binder(n) == scope and name in map(_text, n.named_children)]
+
+
 def _owner(at: Node, name: str) -> Node:
     """The function or file that an assignment to ``name`` at ``at`` binds it in, `global` and `nonlocal` followed."""
     scope = _binder(at)
     while scope.parent is not None:
-        said = [
-            n.type
-            for n in _walk(scope, frozenset({"global_statement", "nonlocal_statement"}))
-            if _binder(n) == scope and name in map(_text, n.named_children)
-        ]
+        said = _said(scope, name)
         if not said and (scope == _binder(at) or name in _parameters(scope) or _assigned(scope, name)):
             break  # else a `nonlocal` below looks further out
         scope = list(_scopes(scope))[-1] if "global_statement" in said else _binder(scope)
@@ -116,11 +118,11 @@ _PY_ROUTERS = {"APIRouter": "prefix", "Blueprint": "url_prefix", "FastAPI": "", 
 def _py_constants(root: Node) -> dict[str, str]:
     """The file's own constants that are plain text and set once: `PREFIX = "/api"`."""
     out: dict[str, str | None] = {}
-    for n in _walk(root, frozenset({"assignment"})):
-        name = _text(n.child_by_field_name("left"))
-        if name.isupper():
-            top = n.parent is not None and n.parent.parent == root
-            out[name] = _string(n.child_by_field_name("right")) if top and name not in out else None
+    for n in _walk(root, _BINDS | {"augmented_assignment"}):
+        top = n.type == "assignment" and n.parent is not None and n.parent.parent == root
+        for name, value in _rebound(n):
+            if name.isupper():
+                out[name] = _string(value) if top and name not in out else None
     return {name: text for name, text in out.items() if text is not None}
 
 
@@ -162,8 +164,8 @@ def _py_router(at: Node, name: str, prefixes: dict[tuple[int, str], str]) -> tup
     for scope in _scopes(at):
         if (scope.id, name) in prefixes:
             return _router_name(scope, name), prefixes[scope.id, name]
-        if name in _parameters(scope):
-            break
+        if name in _parameters(scope) or (scope.parent and _assigned(scope, name) and not _said(scope, name)):
+            break  # an import in the function may bind it to another one
     return None, ""
 
 
@@ -408,6 +410,29 @@ def _django_included(node: Node | None) -> Node | None:
     return next(iter(given.named_children), None) if given is not None and given.type == "tuple" else given
 
 
+_SETS = frozenset({"assignment", "augmented_assignment"})
+
+
+def _django_list(node: Node) -> str:
+    """The router that an assignment of a list of routes makes or adds to."""
+    name = _text(node.child_by_field_name("left"))
+    return "<module>" if name == "urlpatterns" else name
+
+
+def _django_sum(node: Node, facts: FileFacts) -> None:
+    """`urlpatterns = [...] + extra`, `urlpatterns += extra`, `[*extra, ...]`: it serves the routes of `extra` too."""
+    parts = [node.child_by_field_name("right")]
+    while parts:
+        part = parts.pop()
+        if part is None or _binder(node).parent is not None:
+            continue
+        if part.type in {"binary_operator", "list", "list_splat", "parenthesized_expression"}:
+            parts += part.named_children
+        elif part.type in {"identifier", "attribute"} and _is_name(part):
+            at = (part.start_point[0] + 1, part.start_point[1], _text(part).rsplit(".", 1)[-1])
+            facts.mounts.append(MountFact(at, _django_list(node), ""))
+
+
 def _django_route(call: Node, facts: FileFacts) -> None:
     """A route `path("users/", views.users)`, or the routes that `path("users/", include("users.urls"))` serves. A
     list of them in the file is a router by its name; `urlpatterns` are the module's."""
@@ -423,9 +448,8 @@ def _django_route(call: Node, facts: FileFacts) -> None:
             route = outer[0] + route if UNREAD not in route else route  # path("a/", include([path("b/", view)]))
         elif up.type == "function_definition":
             router = None
-        elif up.type == "assignment" and router is not None:
-            name = _text(up.child_by_field_name("left"))
-            router = "<module>" if name == "urlpatterns" else name
+        elif up.type in _SETS and router is not None:
+            router = _django_list(up)
         up = up.parent
     row, col = view.start_point
     if _is_name(view):
@@ -450,12 +474,13 @@ def python_entries(root: Node, facts: FileFacts) -> None:
     if "argparse" in found:
         _argparse_entries(root, facts)
     web = bool(found & {"fastapi", "flask"})
-    constants = _py_constants(root) if web else {}
+    mounting = web or any(r.name in {"include_router", "register_blueprint"} for r in facts.references)
+    constants = _py_constants(root) if mounting else {}  # a file that only mounts may not import the framework
     prefixes = _py_prefixes(root, constants) if web else {}
     scopes = {s.id: s for s in (root, *_walk(root, frozenset({"function_definition"})))} if prefixes else {}
     facts.routers = {_router_name(scopes[scope], name): prefix for (scope, name), prefix in prefixes.items()}
     at = {(d.start_line, d.start_col): d.key for d in facts.definitions if d.kind in _CALLABLE}
-    for node in _walk(root, frozenset({"decorated_definition", "if_statement", "call"})):
+    for node in _walk(root, frozenset({"decorated_definition", "if_statement", "call"}) | _SETS):
         line = node.start_point[0] + 1
         if node.type == "decorated_definition":
             key = at.get((line, node.start_point[1]))
@@ -470,10 +495,13 @@ def python_entries(root: Node, facts: FileFacts) -> None:
             top = node.parent is not None and node.parent.type == "module"
             if top and _is_main_guard(node.child_by_field_name("condition"), ("__name__", '"__main__"')):
                 facts.entries.append(EntryFact("main", "", "__main__", line, target="<module>"))
+        elif node.type in _SETS:
+            if "django" in found:
+                _django_sum(node, facts)
         else:
             if "django" in found:
                 _django_route(node, facts)
-            if web and (mount := _py_mount(node, prefixes, constants)):
+            if mounting and (mount := _py_mount(node, prefixes, constants)):
                 facts.mounts.append(mount)
     _package_main(root, facts)
 
@@ -500,14 +528,13 @@ def js_entries(root: Node, facts: FileFacts) -> None:
             continue
         fn = node.child_by_field_name("function")
         on = fn.child_by_field_name("object") if fn is not None and fn.type == "member_expression" else None
-        if not express or fn is None or on is None:
+        method = _text(fn.child_by_field_name("property")) if fn is not None else ""
+        if fn is None or on is None or not (express or method == "use"):  # one that only mounts may not import it
             continue
-        method = _text(fn.child_by_field_name("property"))
         args = _positional(node.child_by_field_name("arguments"))
         path = _string(args[0]) if args else None
         if method == "use" and args:
-            plain = args[0].type in _JS_NAMES | {"call_expression"} | _JS_FUNCTIONS  # a router or a middleware
-            prefix = None if plain else UNREAD if path is None else path.rstrip("/")
+            plain, prefix = _js_prefix(args, facts, root)
             for a in args if plain else args[1:]:
                 required = _js_required(a, facts)
                 if required or a.type in _JS_NAMES:
@@ -519,6 +546,34 @@ def js_entries(root: Node, facts: FileFacts) -> None:
                 row, col = handler.start_point
                 detail = f"{method.upper()} {path}"
                 facts.entries.append(EntryFact("route", "express", detail, row + 1, None, col, _js_at(on), detail))
+
+
+def _js_prefix(args: list[Node], facts: FileFacts, root: Node) -> tuple[bool, str | None]:
+    """What `use(...)` is given first: whether that is a router or a middleware, else the path. A name before others
+    may be either, `use(PREFIX, users)` or `use(auth, users)`: one that is no text and no function of the file is taken
+    for a path that is not read, so its routes get no request rather than a wrong one."""
+    first = args[0]
+    path = _string(first)
+    if first.type in _JS_NAMES and len(args) > 1:
+        at = _js_at(first)
+        targets = {r.local_target for r in facts.references if (r.line, r.col, r.name) == at}
+        if any(d.key in targets and d.kind in _CALLABLE for d in facts.definitions):
+            return True, None
+        path = _js_constant(root, _text(first))
+    elif first.type in _JS_NAMES | _JS_FUNCTIONS | {"call_expression"}:
+        return True, None
+    return False, UNREAD if path is None else path.rstrip("/")
+
+
+def _js_constant(root: Node, name: str) -> str | None:
+    """The text of the file's own `const name = "/api"`."""
+    for n in root.named_children:
+        n = n.child_by_field_name("declaration") or n  # `export const`
+        if n.type == "lexical_declaration" and _text(n.child_by_field_name("kind")) == "const":
+            for d in n.named_children:
+                if _text(d.child_by_field_name("name")) == name:
+                    return _string(d.child_by_field_name("value"))
+    return None
 
 
 def _js_at(node: Node) -> Router:
