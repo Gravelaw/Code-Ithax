@@ -99,7 +99,7 @@ class _Routers:
             int(ref): (int(f), "<module>" if q == "urlpatterns" else str(q))
             for ref, f, q in c.execute(
                 f"""SELECT r.id, y.file_id, q.s FROM idx.refs r JOIN idx.symbols y ON y.sid=r.dst
-                    JOIN idx.strs q ON q.id=y.qualname_sid WHERE r.how<>'name' AND r.id IN ({refs})"""
+                    JOIN idx.strs q ON q.id=y.qualname_sid WHERE r.id IN ({refs})"""
             )
         }
         self.mounts: dict[Router, list[tuple[Router | None, str | None, bool]]] = {}

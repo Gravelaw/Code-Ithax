@@ -3638,11 +3638,11 @@ helper in `benchmarks/` with any other name. Ruled out: reading `asv.conf.json` 
      name, a list or a named list, and Express's `use` with a router, `require("./users")` or `module.exports`.
   2. A route names its router, and a mount its two: one made in the file by its name, one of another file by the
      reference that leads to it. So the resolver that binds every other name binds routers too, and nothing here
-     follows imports. A router found by its name alone is not taken.
+     follows imports. The resolver never matches such a reference by its name alone.
   3. At the end of every pass the prefixes are joined from the route outwards (`store/routes.py`) and
      `entry_points.detail` gets the whole address, so requests, Flows, Impact and `v_entry_points` agree, and a changed
      prefix moves the routes of files that did not change. In Flask a prefix at the registration stands for the
-     blueprint's own one. A router served at two places has both addresses. One that no file serves keeps its own
+     blueprint's own one. A router served at two places has both addresses (the first 16 of more). One that no file serves keeps its own
      prefix alone, as before; so does one that only a test serves.
   4. A prefix is text, or a constant that the file sets once (in Python one in capitals, in JavaScript a `const`).
      Any other (`settings.API_V1`) shows as `…` and its routes get no request. In Express `use(name, users)` may name
@@ -3654,3 +3654,25 @@ helper in `benchmarks/` with any other name. Ruled out: reading `asv.conf.json` 
   handler still have no symbol to lead to.
 - Rules out: running the application to ask for its routes, which needs its environment and a trusted workspace;
   and reading settings, whose value depends on where the program runs.
+
+## ADR-93 Pyright checks every Python call on request, through the language server
+
+- Status: accepted (2026-12-23; the owner asked for the checker on 2026-12-11). Extends ADR-72.
+- Problem: Jedi infers types from the code it can follow and leaves many calls open (a method of a value from a
+  library's typed function, say). Pyright reads annotations and type stubs, but was asked about one symbol at a time.
+- Decision:
+  1. A `pyright` job (`POST /precise/pyright`, a button on Index status) asks the server of ADR-72, basedpyright or
+     else pyright, where each call and read of every indexed Python file goes. It runs on request, never after an
+     index pass, and in trusted workspaces only, because the server reads the project's configuration.
+  2. Answers are recorded as that tier's are: `lsp` evidence at high confidence, a reference bound to another target
+     moved, and a guessed call that was looked at and never confirmed disputed. It ranks above Jedi, so Jedi, which
+     runs again after a save, keeps it. A saved file loses its evidence with its references, as with SCIP.
+  3. The server is held for one file at a time and told to close the file after it. A check of one symbol gets its turn
+     between two files, one that died or passed 4 GB is started again, and memory does not grow with the project.
+     A file the server fails on is counted as skipped; three in a row end the job.
+  4. The program is the project's own (`node_modules/.bin`, `.venv`) or one on PATH. It is not a dependency: it
+     needs Node.js, which its package brings along.
+- Consequences: on this repository (231 Python files, 30,752 calls) Jedi confirms 13,154 calls in 2.3 minutes and
+  basedpyright then 13,699 in 3.9, and settles 55 of the 66 links that were still open after Jedi.
+- Rules out: Pyright's command line, whose output lists problems and not where names lead; and running both checkers
+  after every save.

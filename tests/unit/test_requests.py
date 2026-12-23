@@ -604,3 +604,21 @@ def test_django_lists_that_are_added_to_others(tmp_path: Path, services: Service
     }
     wid = _index(services, tmp_path, files)
     assert _routes(services, wid) == {"a": "api/a", "b": "api/b", "c": "api/c", "d": "api/d", "e": "l/e"}
+
+
+def test_other_ways_to_mount_and_to_name_a_handler(tmp_path: Path, services: Services) -> None:
+    files = {
+        "main.py": "from fastapi import FastAPI\nfrom core import sub, router, many\napp = FastAPI()\n"
+        "app.mount(path='/s', app=sub)\napp.include_router(router, prefix='/items')\n"
+        + "".join(f"app.include_router(many, prefix='/m{n:02}')\n" for n in range(20)),
+        "core.py": "from fastapi import APIRouter, FastAPI\nsub = FastAPI()\nrouter = APIRouter()\nmany = APIRouter()\n"
+        "@sub.get('/u')\ndef u(): ...\n@many.get('/n')\ndef n(): ...\n",
+        "items.py": "from fastapi import Depends\nfrom core import router\n@router.get('')\ndef items(): ...\n",
+        "app.js": "const app = require('express')();\napp.use('/a', [r]);\nconst r = require('express').Router();\n"
+        "r.get('/l', list);\nr.get('/x', require('./h').list);\nfunction list() {}\n",
+        "h.js": "function list() {}\nmodule.exports = { list };\n",
+    }
+    wid = _index(services, tmp_path, files)
+    routes = _routes(services, wid)
+    assert routes.pop("n") == ", ".join(f"GET /m{n:02}/n" for n in range(16))  # the first 16 addresses
+    assert routes == {"u": "GET /s/u", "items": "GET /items", "list": "GET /a/l"}

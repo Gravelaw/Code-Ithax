@@ -82,6 +82,7 @@ schema is `web/packages/api-client/openapi.json` in the repository.
 | GET | `/api/v1/ws/{ws}/outline` | Outline |
 | POST | `/api/v1/ws/{ws}/precise` | Upgrade Python call edges with Jedi (high confidence) as a background job. |
 | POST | `/api/v1/ws/{ws}/precise/lsp` | Ask the language server (pyright, typescript-language-server, clangd) where the calls and reads inside one symbol go, and upgrade or dispute those edges, as an ``lsp`` job (ADR-72; trusted workspaces only). |
+| POST | `/api/v1/ws/{ws}/precise/pyright` | Check every Python call and read with pyright or basedpyright, and upgrade or dispute those edges, as a ``pyright`` job (ADR-93; trusted workspaces only). |
 | POST | `/api/v1/ws/{ws}/precise/scip` | Run the SCIP indexers (py, ts; comma-separated, default all) and upgrade or dispute edges with their answers, as a ``scip`` job (ADR-70; trusted workspaces only). |
 | POST | `/api/v1/ws/{ws}/query` | One read-only SELECT over the documented views of the index (v_symbols, v_edges, v_files, v_entry_points), at most 1,000 rows and 2 seconds. |
 | GET | `/api/v1/ws/{ws}/references` | Every place that uses a symbol, at min_confidence or above. kinds (edge kinds), symbol_kinds (the using symbol's kind), langs (the file's language) and test_states (the using symbol's test status: failing, passing, not_run, untested) are comma-separated filters; uses on disputed edges only with include_disputed. |

@@ -905,7 +905,8 @@ class Store:
                         held,
                     ),
                 )
-                ref_at.setdefault((r.line, r.col), int(cur.lastrowid or 0))
+                if r.kind != EdgeKind.IMPORTS:  # the handler `require("./h").list` is no module
+                    ref_at.setdefault((r.line, r.col), int(cur.lastrowid or 0))
                 named_at.setdefault((r.line, r.col, r.name), int(cur.lastrowid or 0))
                 if r.request:
                     c.execute(

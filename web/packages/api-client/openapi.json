@@ -5122,6 +5122,16 @@
           "jedi": {
             "type": "boolean"
           },
+          "pyright_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "scip_at": {
             "anyOf": [
               {
@@ -5135,7 +5145,8 @@
         },
         "required": [
           "jedi",
-          "scip_at"
+          "scip_at",
+          "pyright_at"
         ],
         "type": "object"
       },
@@ -12166,6 +12177,55 @@
           }
         },
         "summary": "Precise Lsp"
+      }
+    },
+    "/api/v1/ws/{ws}/precise/pyright": {
+      "post": {
+        "description": "Check every Python call and read with pyright or basedpyright, and upgrade or dispute those edges, as a\n``pyright`` job (ADR-93; trusted workspaces only).",
+        "operationId": "precise_pyright_api_v1_ws__ws__precise_pyright_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ws",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "started_by",
+            "required": false,
+            "schema": {
+              "default": "user",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Precise Pyright"
       }
     },
     "/api/v1/ws/{ws}/precise/scip": {
