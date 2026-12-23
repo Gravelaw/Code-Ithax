@@ -63,12 +63,9 @@ were built. Without the trusted publisher, the job fails and nothing reaches PyP
 
 1. **Pick the version.** Versions on PyPI can never be reused, even after a file is deleted. The first
    upload should be `0.1.0` (0.x versions are GitHub pre-releases until 1.0).
-2. **Open a pull request** that sets `version` in `pyproject.toml` and, for the first PyPI release, says
-   so to readers:
-   - `README.md`: the status note ("There is no PyPI package…") and the quick start, which becomes
-     `uv tool install code-ithax` (or `pipx install code-ithax`), with building from a clone below it;
-   - `docs/guides/first-run.md`: "From PyPI (later)" becomes the first way to install;
-   - `docs/product/architecture.md` and `docs/traceability.md` (NFR-12): installing from PyPI works.
+2. **Open a pull request** that sets the version in both `pyproject.toml` and `src/codeithax/__init__.py`
+   (`__version__`, which the `--version` flag and the server report; `check_wheel.py` refuses a build where
+   they differ), and updates the README's status note if it names the version.
 
    Run `scripts/build_release.sh v<version>` on the branch; it must end with "publishable build".
 3. **Merge it**, then tag the merge commit on `main` and push the tag:

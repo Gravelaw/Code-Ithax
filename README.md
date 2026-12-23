@@ -8,8 +8,8 @@ or by insane Valve programmers.
 
 ![The Explorer: a function with its callers on the left, what it calls on the right, and its code in the inspector](docs/media/explorer.png)
 
-> **Status: in development, not yet released.** Everything below works from a clone today. There is no
-> PyPI package or published release yet; the [build plan](docs/product/build-plan.md) tracks what is left.
+> **Status: early pre-release (0.1).** It is on PyPI as `code-ithax`, and the
+> [build plan](docs/product/build-plan.md) tracks what is left before 1.0.
 
 ## What it does
 
@@ -46,15 +46,11 @@ set with `codeithax llm`, with secrets redacted first. See the [threat model](do
 
 ## Quick start
 
-You need [uv](https://docs.astral.sh/uv/), git 2.42 or newer (the repository uses SHA-256 object IDs),
-Node.js 22 (22.22.2 or newer) or 24 and pnpm 10 (`corepack enable pnpm`, or `npm install -g pnpm@10` where
-Node has no corepack, as from Node 25). On Windows, use Git Bash or WSL.
+You need [uv](https://docs.astral.sh/uv/) (it brings Python 3.12 or newer). The package is `code-ithax`;
+the command it installs is `codeithax`.
 
 ```bash
-git clone https://github.com/Gravelaw/Code-Ithax.git
-cd Code-Ithax
-scripts/build_release.sh                     # builds the web app, then the wheel in dist/
-uv tool install dist/code_ithax-*.whl
+uv tool install code-ithax                   # or: pipx install code-ithax
 codeithax doctor                             # every line should start with [ok ]
 codeithax serve --open path/to/project
 ```
@@ -66,9 +62,9 @@ files are indexed again as you work. To let Code-Ithax run your tests, trust the
 codeithax trust path/to/project
 ```
 
-`uv tool install git+https://…` does not work, because uv's git fetch cannot read a SHA-256 repository:
-clone with git instead. The [first-run guide](docs/guides/first-run.md) covers updating, the editor
-command, C++ build settings and where your data is kept.
+To build it from a clone instead (git 2.42 or newer, Node.js 22 or 24 and pnpm 10), and for updating, the
+editor command, C++ build settings and where your data is kept, see the
+[first-run guide](docs/guides/first-run.md).
 
 **New to Code-Ithax?** The [tutorial](docs/guides/tutorial.md) walks you through a small sample project in
 about 20 minutes: the project map, a function's callers, running tests, tracing an error, notes, and what

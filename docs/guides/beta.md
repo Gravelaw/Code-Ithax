@@ -17,9 +17,8 @@ Look for different needs, not for many people:
 
 ## Before you send it
 
-- [ ] They can install it. Until the package is on PyPI they need git 2.42, Node and pnpm for a build from a
-      clone; a wheel attached to a GitHub release needs only uv ([First run](first-run.md#1-install)). `codeithax doctor` tells them
-      whether it worked.
+- [ ] They can install it: `uv tool install code-ithax` needs only uv ([First run](first-run.md#1-install)).
+      `codeithax doctor` tells them whether it worked.
 - [ ] You followed the [tutorial](tutorial.md) on the version you send.
 - [ ] You know who answers questions, and how soon.
 
