@@ -201,6 +201,8 @@ describe("Overlays on the Overview (VIEW-07)", () => {
     await user.click(await within(panel).findByRole("link", { name: "older line 7" }));
     expect(asked.find((u) => u.pathname.endsWith("/stats/health"))?.searchParams.get("prefix")).toBe("app/a.py");
     await waitFor(() => expect(history.location.pathname).toBe("/explorer"));
+    // The Explorer's code loads after the address changed: left loading, it draws once this file's page is gone.
+    await waitFor(() => expect(screen.queryByRole("region", { name: "Unused code" })).toBeNull());
   });
 
   it("marks functions with no test, as a table too, and says when no test was looked for yet", async () => {
