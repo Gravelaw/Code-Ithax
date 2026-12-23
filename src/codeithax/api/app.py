@@ -173,6 +173,17 @@ class AgentSaveExplanation(Body):
     approval_id: str | None = None
 
 
+class EditorAnswer(Body):
+    answer: str
+    model: str  # the model that answered, as the editor names it
+
+
+class EditorSummary(EditorAnswer):
+    path: str
+    source_hash: str
+    doc_hash: str | None
+
+
 class SummaryStart(Body):  # where code is sent is set only by `codeithax llm`
     path: str = ""
 
@@ -473,6 +484,19 @@ def create_app(services: Services, token: str, port: int, webui: Path = WEBUI) -
         outline, most used symbols, links, tests, stats and the README it would replace (DOC-02)."""
         return await call(services.summary_context, ws, path)
 
+    @app.get("/api/v1/ws/{ws}/summaries/prompt", response_model=m.SummaryPromptOut)
+    async def summary_prompt(ws: str, path: str = "") -> dict[str, Any]:
+        """The text that asks a model for a summary of a folder (path '' for the project), for the model of
+        the user's editor (ADR-97); needs a trusted workspace."""
+        return await call(services.summary_prompt, ws, path)
+
+    @app.post("/api/v1/ws/{ws}/summaries/answer", response_model=m.SummaryOut)
+    async def summary_answer(ws: str, body: EditorSummary) -> dict[str, Any]:
+        """The summary the editor's model wrote, kept as a draft for review (ADR-97)."""
+        return await call(
+            services.summary_answer, ws, body.path, body.answer, body.model, body.source_hash, body.doc_hash
+        )
+
     @app.get("/api/v1/ws/{ws}/summaries", response_model=m.SummariesOut)
     async def list_summaries(ws: str, path: str | None = None, status: str = "", limit: int = 100) -> dict[str, Any]:
         """Summary drafts and their outcomes, newest first, each with ``stale`` (DOC-05)."""
@@ -720,6 +744,17 @@ def create_app(services: Services, token: str, port: int, webui: Path = WEBUI) -
         suspects' code and latest change. ``unsupported`` when no LLM or key is set up; ``busy`` (409)
         while the model works on another request."""
         return await call(services.explain_error, ws, error_id)
+
+    @app.get("/api/v1/ws/{ws}/errors/{error_id}/prompt", response_model=m.PromptOut)
+    async def explain_prompt(ws: str, error_id: str) -> dict[str, Any]:
+        """The text that asks a model to explain an error, for the model of the user's editor (ADR-97);
+        needs a trusted workspace, as every request to a model does."""
+        return await call(services.explain_prompt, ws, error_id)
+
+    @app.post("/api/v1/ws/{ws}/errors/{error_id}/answer", response_model=m.ExplanationOut)
+    async def explain_answer(ws: str, error_id: str, body: EditorAnswer) -> dict[str, Any]:
+        """What the editor's model answered, stored as suggestions (ADR-97)."""
+        return await call(services.explain_answer, ws, error_id, body.answer, body.model)
 
     @app.get("/api/v1/ws/{ws}/errors/{error_id}/context", response_model=m.ErrorContextOut)
     async def error_context(ws: str, error_id: str) -> dict[str, Any]:

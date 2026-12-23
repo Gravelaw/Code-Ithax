@@ -340,6 +340,8 @@ def _llm_setup() -> int:
     Nothing is saved until the provider has accepted the key."""
     import getpass
 
+    from keyring.errors import NoKeyringError
+
     from codeithax.core import llm_config
     from codeithax.core.errors import CodeIthaxError
     from codeithax.llm import client as llm_client
@@ -381,8 +383,10 @@ def _llm_setup() -> int:
             try:
                 llm_config.set_key(provider, key)
             except CodeIthaxError as e:
-                if e.code != "unsupported":
-                    raise
+                if not isinstance(e.__cause__, NoKeyringError):
+                    print(f"The key works, but was not saved: {e.detail}.")
+                    print("If the keychain is locked, unlock it, then run this again.")
+                    return 1
                 print("This computer has no keychain to keep the key in.")
                 yes = input("Keep it in a file that only your user account can read? [y/N]: ").strip().lower()
                 if yes not in ("y", "yes"):

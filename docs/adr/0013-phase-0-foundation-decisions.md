@@ -3710,3 +3710,25 @@ helper in `benchmarks/` with any other name. Ruled out: reading `asv.conf.json` 
   targets (ADR-78) still need a model of their own.
 - Rules out: signing in to a Claude plan from Code-Ithax or reading Claude Code's stored sign-in; starting an agent
   program from the server; a key in an environment variable; a silent fallback from the keychain to the file.
+
+## ADR-97 In VS Code, the editor's own models write explanations and summaries
+
+- Status: accepted (2026-12-23). Completes DOC-07's subscription route with ADR-96; adds to ADR-75 and ADR-76.
+- Problem: a GitHub Copilot plan can be used by VS Code extensions, through the editor's Language Model API and with
+  the user's consent, but not by a server beside it.
+- Decision:
+  1. Two commands of the extension, "Explain an error" and "Write a README draft", are the only things that start
+     a request. The user picks the error (or the stack trace on the clipboard) or the folder, and the model when the
+     editor offers more than one. VS Code asks for consent itself.
+  2. The server makes the prompt (`GET /errors/{id}/prompt`, `GET /summaries/prompt`) and reads the answer
+     (`POST .../answer`), so redaction, limits and parsing are those of ADR-75 and ADR-76. The prompt needs a trusted
+     workspace, since it goes to a model.
+  3. The answer is a suggestion or a draft like any model's, route `subscription`, author `vscode:<model>`. It needs
+     no approval: the user started it. The panel then opens on it.
+  4. Any chat model of the editor may be picked, not only Copilot's. The API has no system role, so the
+     instructions go first in the user message. A request the user stops keeps nothing.
+- Consequences: no key and no sign-in reach Code-Ithax. A holder of the session token can store a suggestion or a
+  draft, as it can already accept one; no MCP tool reaches these routes. The one-job limit of ADR-75 does not
+  apply, because the server runs nothing.
+- Rules out: a dependency on the Copilot extension; asking a model without a command of the user; the same buttons in
+  the browser app, which has no such API.

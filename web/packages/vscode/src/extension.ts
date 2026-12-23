@@ -10,6 +10,7 @@ import { dotIcon, gutterMarks, type Page, symbolPage } from "./gutter.ts";
 import { hoverMarkdown } from "./hover.ts";
 import { LANGUAGES, type LensInfo, lensSymbols, type Place, symbolLenses } from "./lenses.ts";
 import { listen } from "./live.ts";
+import { type Answer, askModel } from "./models.ts";
 import { flatten, LIVE_EVENTS, noteAuthor, noteLabel, noteLine, symbolAt } from "./notes.ts";
 import { Panels } from "./panel.ts";
 import { makeStarter, serverEnv } from "./starter.ts";
@@ -456,14 +457,7 @@ export function activate(context: vscode.ExtensionContext): void {
 
   /** Opens the panel on a screen of the cursor's workspace folder (or the first folder's). */
   async function openPanel(): Promise<void> {
-    const editor = vscode.window.activeTextEditor;
-    const folder =
-      (editor && vscode.workspace.getWorkspaceFolder(editor.document.uri)) ?? vscode.workspace.workspaceFolders?.[0];
-    if (!folder) {
-      void vscode.window.showInformationMessage("Code-Ithax: open a folder first.");
-      return;
-    }
-    const ws = await ask(() => connection.workspace(folder.uri.fsPath));
+    const ws = await chosenWorkspace();
     if (!ws) return;
     const found = await ask(symbolAtCursor);
     panels.show({ ws, to: found ? symbolPage("graph", found.symbol.id) : "/explorer?view=split" });
@@ -502,6 +496,107 @@ export function activate(context: vscode.ExtensionContext): void {
       return `The run of ${count} for ${symbol.name} ${state === "cancelled" ? "was cancelled" : "failed"}; see Index status or Tests in the browser app.`;
     });
     if (outcome) void vscode.window.showInformationMessage(`Code-Ithax: ${outcome}`);
+  }
+
+  // AI on the person's own plan (DOC-07, ADR-97): the server makes the prompt and keeps the answer, and a
+  // model of VS Code's writes it. Only these commands start it.
+  /** The workspace of the cursor's folder, or of the first folder. */
+  async function chosenWorkspace(): Promise<string | null> {
+    const editor = vscode.window.activeTextEditor;
+    const folder =
+      (editor && vscode.workspace.getWorkspaceFolder(editor.document.uri)) ?? vscode.workspace.workspaceFolders?.[0];
+    if (!folder) {
+      void vscode.window.showInformationMessage("Code-Ithax: open a folder first.");
+      return null;
+    }
+    return ask(() => connection.workspace(folder.uri.fsPath));
+  }
+  /** ask(), saying also what it keeps quiet about: these are answers to something the person asked for. */
+  const askAloud = <T>(work: (client: Server["client"]) => Promise<T>): Promise<T | null> =>
+    ask(async (client) => {
+      try {
+        return await work(client);
+      } catch (e) {
+        if (!(e instanceof ApiError) || ![400, 404, 409].includes(e.problem.status)) throw e;
+        void vscode.window.showWarningMessage(`Code-Ithax: ${e.message}`);
+        return null;
+      }
+    });
+  const answered = (a: Answer): a is { text: string; model: string } => {
+    if ("text" in a) return true;
+    if (a.problem) void vscode.window.showWarningMessage(`Code-Ithax: ${a.problem}`);
+    return false;
+  };
+
+  /** Explains a traced error, or the stack trace on the clipboard, and opens it with the causes. */
+  async function explainError(): Promise<void> {
+    const ws = await chosenWorkspace();
+    if (!ws) return;
+    const path = { ws };
+    const errors = await ask(
+      async (client) =>
+        (await client.GET("/api/v1/ws/{ws}/errors", { params: { path, query: { limit: 50 } } })).data?.items ?? [],
+    );
+    if (!errors) return;
+    const picked = await vscode.window.showQuickPick(
+      [
+        { label: "$(clippy) The stack trace on the clipboard", description: "", id: "" },
+        ...errors.map((e) => ({ label: e.error_type ?? "Error", description: e.message ?? "", id: e.id })),
+      ],
+      { placeHolder: "Which error? It is sent with the code of the likeliest causes, secrets removed." },
+    );
+    if (!picked) return;
+    let id = picked.id;
+    if (!id) {
+      const trace = await vscode.env.clipboard.readText();
+      const traced = await askAloud(
+        async (client) =>
+          (await client.POST("/api/v1/ws/{ws}/errors", { params: { path }, body: { trace, source: "paste" } })).data,
+      );
+      if (!traced) return;
+      id = traced.id;
+    }
+    const at = { path: { ws, error_id: id } };
+    const answer = await askModel("Explaining an error", context.globalState, () =>
+      askAloud(
+        async (client) => (await client.GET("/api/v1/ws/{ws}/errors/{error_id}/prompt", { params: at })).data ?? null,
+      ),
+    );
+    if (!answered(answer)) return;
+    const saved = await askAloud((client) =>
+      client.POST("/api/v1/ws/{ws}/errors/{error_id}/answer", {
+        params: at,
+        body: { answer: answer.text, model: answer.model },
+      }),
+    );
+    if (saved) panels.show({ ws, to: `/errors?error=${encodeURIComponent(id)}` });
+  }
+
+  /** Writes a README draft for the project or a folder, and opens it for review. */
+  async function writeSummary(): Promise<void> {
+    const ws = await chosenWorkspace();
+    if (!ws) return;
+    const folder = await vscode.window.showInputBox({
+      prompt: "Which folder? Leave it empty for the whole project.",
+      placeHolder: "src/api",
+    });
+    if (folder === undefined) return;
+    let basis: { path: string; source_hash: string; doc_hash: string | null } | undefined;
+    const answer = await askModel("Writing a README draft", context.globalState, () =>
+      askAloud(async (client) => {
+        const query = { path: folder.trim() };
+        const p = (await client.GET("/api/v1/ws/{ws}/summaries/prompt", { params: { path: { ws }, query } })).data;
+        if (p) basis = { path: p.path, source_hash: p.source_hash, doc_hash: p.doc_hash };
+        return p ?? null;
+      }),
+    );
+    if (!answered(answer) || !basis) return;
+    const body = { ...basis, answer: answer.text, model: answer.model };
+    const draft = await askAloud(
+      async (client) =>
+        (await client.POST("/api/v1/ws/{ws}/summaries/answer", { params: { path: { ws } }, body })).data,
+    );
+    if (draft) panels.show({ ws, to: `/summaries?summary=${encodeURIComponent(draft.id)}` });
   }
 
   // Testing view (VSC-04): the server's discovered tests per workspace folder, run through the server.
@@ -737,6 +832,8 @@ export function activate(context: vscode.ExtensionContext): void {
     ),
     vscode.commands.registerCommand("codeithax.runTests", runTests),
     vscode.commands.registerCommand("codeithax.panel.open", openPanel),
+    vscode.commands.registerCommand("codeithax.ai.explainError", explainError),
+    vscode.commands.registerCommand("codeithax.ai.writeSummary", writeSummary),
     vscode.commands.registerCommand("codeithax.tests.showCode", showTestedCode),
     vscode.window.onDidChangeTextEditorSelection(followCursor),
     panels,

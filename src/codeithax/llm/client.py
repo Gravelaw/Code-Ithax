@@ -5,6 +5,7 @@ LM Studio, llama.cpp). It sends what it is given and returns the text; it never 
 
 from __future__ import annotations
 
+import re
 import threading
 from collections.abc import Callable
 from typing import Any
@@ -53,8 +54,15 @@ def request(cfg: LlmConfig, key: str | None, system: str, user: str) -> tuple[di
     return headers, body
 
 
+# OpenAI lists every model it has and does not say which ones write text: these families do other work.
+_NOT_TEXT = re.compile(
+    r"embedding|moderation|whisper|tts|transcribe|translate|audio|realtime|image|dall-e|sora|babbage|davinci|-instruct"
+)
+
+
 def models(provider: str, key: str, transport: httpx.BaseTransport | None = None) -> list[str]:
-    """The models a hosted provider's key may use, as the provider orders them: which also shows it works."""
+    """The models a hosted provider's key may use, as the provider orders them: which also shows it works.
+    Of OpenAI's, those known not to write text in a chat are left out."""
     headers = {"authorization": f"Bearer {key}"}
     params = {}
     if provider == "anthropic":
@@ -66,7 +74,8 @@ def models(provider: str, key: str, transport: httpx.BaseTransport | None = None
             r = client.get(url, headers=headers, params=params)
         if not r.is_success:
             raise LlmError(_why(r, key))
-        return [str(m["id"]) for m in r.json()["data"]]
+        ids = [str(m["id"]) for m in r.json()["data"]]
+        return [i for i in ids if provider != "openai" or not _NOT_TEXT.search(i)]
     except httpx.HTTPError as e:
         raise LlmError(f"the request failed: {type(e).__name__}") from e
     except (ValueError, KeyError, TypeError) as e:

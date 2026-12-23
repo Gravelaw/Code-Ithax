@@ -2,7 +2,7 @@ import { ApiError, type components } from "@codeithax/api-client";
 import { must, useApi } from "@codeithax/ui-core/api.tsx";
 import type { Workspace } from "@codeithax/ui-core/model.ts";
 import { symbolName } from "@codeithax/ui-core/views/notes/NoteParts.tsx";
-import { useMutation, useQueries, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useId, useState } from "react";
 import { Button } from "react-aria-components";
 import "@codeithax/ui-core/views/a11y.css";
@@ -101,6 +101,18 @@ function unsafe(v: unknown): boolean {
   return v !== null && typeof v === "object" && Object.values(v).some(unsafe);
 }
 
+/** Which traced error an agent's causes are for: its type and message, or its id when it cannot be read. */
+function ForError({ ws, id }: { ws: string; id: string }) {
+  const api = useApi();
+  const error = useQuery({
+    queryKey: ["error", ws, id],
+    queryFn: async () =>
+      must((await api.GET("/api/v1/ws/{ws}/errors/{error_id}", { params: { path: { ws, error_id: id } } })).data),
+  });
+  const { error_type: type, message } = error.data ?? {};
+  return <p className="cx-mono cx-faint">For {type ? `${type}: ${message}` : `error ${id}`}</p>;
+}
+
 /** One pending request, with the tests it names or the note it adds, and Allow and Deny. */
 function Request({
   ws,
@@ -137,6 +149,7 @@ function Request({
   const note = request.tool === "add_note" ? noteOf(request.arguments) : undefined;
   const block = request.tool === "run_block" ? blockRunOf(request.arguments) : undefined;
   const written = writtenOf(request);
+  const errorId = (request.arguments as { error_id?: unknown }).error_id;
   return (
     <li className="cx-approval">
       <p id={label}>
@@ -163,6 +176,7 @@ function Request({
       {written && (
         // In full, as text, so it is never allowed unseen.
         <div className="cx-approval-note">
+          {typeof errorId === "string" && <ForError ws={ws} id={errorId} />}
           {written.map((w, i) => (
             // biome-ignore lint/suspicious/noArrayIndexKey: a request's texts never change or move.
             <div key={i}>
@@ -170,6 +184,12 @@ function Request({
               <p className="cx-note-body">{w.text || "(no text)"}</p>
             </div>
           ))}
+          {unsafe(request.arguments) && (
+            <p className="cx-faint">
+              A whole number here is too large to show exactly: the number the agent sent is saved, which may differ in
+              its last digits.
+            </p>
+          )}
         </div>
       )}
       {block && (
