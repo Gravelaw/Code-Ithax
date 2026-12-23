@@ -50,6 +50,7 @@ CREATE TABLE IF NOT EXISTS symbols (
   body_hash BLOB,                                -- fingerprint for notes and history
   is_test INTEGER NOT NULL DEFAULT 0,
   getter INTEGER NOT NULL DEFAULT 0,             -- a property: it runs where it is read (ADR-87)
+  setter INTEGER NOT NULL DEFAULT 0,             -- what sets or deletes a property (`@size.setter`)
   visibility TEXT,
   least INTEGER,                                 -- C++ functions: arguments needed by this declaration's
   most INTEGER                                   -- defaults, and the most taken (NULL: variadic)

@@ -522,6 +522,8 @@ def test_a_flow_goes_through_a_property_read_on_the_way_to_a_call(tmp_path: Path
         ("f = lambda self: self.p.go()", 0),
         ("def inner(): return self.p", 1),
         ("def inner(self): return self.p", 0),
+        ("def inner(cls): return self.p", 1),
+        ("def inner(cls): return cls.p", 0),
         ("def inner():\n            def deep(): self.p.go()", 1),
         ("match box:\n            case self.p: pass", 1),
     ],
@@ -538,19 +540,25 @@ def test_a_property_read_through_another_value_in_an_argument_is_found_by_jedi(t
         "    def size(self, value):\n        pass\n\n    @functools.cached_property\n    def kept(self):\n"
         "        return 1\n\n    @property\n    def plain(self):\n        return 1\n\n    def fetch(self):\n"
         "        pass\n\n\ndef test_go(b: B):\n    call(b.size, b.kept, b.plain, b.fetch)\n\n\n"
-        "class TestSub(B):\n    def test_it(self):\n        call(self.size, self.fetch)\n"
+        "class TestSub(B):\n    def test_it(self):\n        call(self.size, self.fetch)\n\n\n"
+        "class Mid(B):\n    pass\n\n\nclass S(Mid):\n    @B.size.setter\n    def size(self, value):\n        pass\n\n\n"
+        "def test_set(s: S):\n    call(s.size)\n\n\n"
+        "class Far(Lib):\n    @Lib.size.setter\n    def size(self, value):\n        pass\n\n\n"
+        "def test_far(f: Far):\n    call(f.size, f.fetch)\n"
     )
     services, wid = _open(tmp_path, {"m.py": code})
     try:
         ws = services.workspaces.get(wid)
         upgrade_calls(ws.root, ws.store, threading.Lock())
         passed = {}
-        for entry in ("test_go", "TestSub.test_it"):
+        for entry in ("test_go", "TestSub.test_it", "test_set", "test_far"):
             flow = services.trace_flow(wid, entry_id=f"py:m.py:{entry}")["flows"][0]
             passed[entry] = {_short(e["dst"]): e["passed"] for e in flow["edges"]}
         assert passed == {
             "test_go": {"m.py:B.size": False, "m.py:B.kept": False, "m.py:B.plain": False, "m.py:B.fetch": True},
             "TestSub.test_it": {"m.py:B.size": False, "m.py:B.fetch": True},
+            "test_set": {"m.py:B.size": False},  # S only sets it: reading runs B's
+            "test_far": {},  # its getter is not in the project
         }
     finally:
         services.close()

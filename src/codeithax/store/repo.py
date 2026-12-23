@@ -811,8 +811,8 @@ class Store:
                 c.execute(
                     """INSERT OR REPLACE INTO idx.symbols(sid, file_id, kind, name_sid, qualname_sid, parent_sid,
                        start_line, end_line, start_col, end_col, signature, docstring, body_hash, is_test,
-                       getter, least, most)
-                       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                       getter, setter, least, most)
+                       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                     (
                         sid,
                         file_id,
@@ -829,6 +829,7 @@ class Store:
                         d.body_hash,
                         int(d.is_test),
                         int(d.getter),
+                        int(d.setter),
                         d.arity[0] if d.arity else None,
                         d.arity[1] if d.arity else None,
                     ),
@@ -1312,12 +1313,10 @@ class Store:
                     continue
                 target = int(hit[0])
                 if ref[2] == int(EdgeKind.READS):  # Jedi names a property by its setter, the last definition
-                    getter = c.execute(
-                        """SELECT g.sid FROM idx.symbols sy JOIN idx.symbols g ON g.parent_sid=sy.parent_sid
-                           AND g.name_sid=sy.name_sid AND g.getter=1 WHERE sy.sid=? AND sy.getter=0 LIMIT 1""",
-                        (target,),
-                    ).fetchone()
-                    target = int(getter[0]) if getter is not None else target
+                    getter = self._getter_of(c, target)
+                    if getter is None:
+                        continue  # a setter whose getter is not in the index: what runs is not known
+                    target = getter
                 above = c.execute(
                     "SELECT 1 FROM idx.edge_evidence WHERE ref_id=? AND resolver>? AND resolver<=? LIMIT 1",
                     (ref_id, int(resolver), int(Resolver.LSP)),
@@ -3509,6 +3508,25 @@ class Store:
             ):
                 found.setdefault(str(r[0]), []).append(self._entry(r))
         return found
+
+    def _getter_of(self, c: sqlite3.Connection, sid: int) -> int | None:
+        """The getter a property's setter or deleter belongs to: in its class, else in the nearest class that
+        inherits to it (``@Base.size.setter``). Any other symbol is its own answer."""
+        found = c.execute(
+            f"""WITH RECURSIVE own(sid, up) AS (
+                    SELECT parent_sid, 0 FROM idx.symbols WHERE sid=:sid AND setter=1
+                    UNION
+                    SELECT e.dst, own.up + 1 FROM own CROSS JOIN idx.edges e ON e.src = own.sid
+                    WHERE e.kind = {int(EdgeKind.INHERITS)} AND e.state = 0 AND own.up < 20)
+                SELECT g.sid FROM own CROSS JOIN idx.symbols g INDEXED BY symbols_parent ON g.parent_sid = own.sid
+                WHERE g.getter = 1 AND g.name_sid = (SELECT name_sid FROM idx.symbols WHERE sid=:sid)
+                ORDER BY own.up LIMIT 1""",
+            {"sid": sid},
+        ).fetchone()
+        if found is not None:
+            return int(found[0])
+        setter = c.execute("SELECT 1 FROM idx.symbols WHERE sid=? AND setter=1", (sid,)).fetchone()
+        return sid if setter is None else None
 
     def getters(self, symbol_ids: Collection[str]) -> set[str]:
         """Those of ``symbol_ids`` that are properties: code that runs where it is read (ADR-87)."""

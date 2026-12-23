@@ -320,7 +320,8 @@ class _Extractor:
         self._class_members: dict[str, dict[str, str]] = {}
         self._module_bound: set[str] = set()  # every name module code binds, also by unpacking, `for` or `with`
         self._getters: set[str] = set()  # qualnames of properties
-        self._self_class: dict[str, str] = {}  # the class whose `self` a function sees, nested ones too
+        # What `self` and `cls` stand for in a function, nested ones too: the class of the method around it.
+        self._self_class: dict[str, dict[str, str]] = {}
         self._self_reads: set[int] = set()  # ids of the `self.x` reads that are no argument
         self._arguments: list[Reference] = []  # dotted arguments of calls whose first name no local hides
         # owner qualname -> (names local to it, names it declares global); module code has neither
@@ -417,6 +418,7 @@ class _Extractor:
                 body_hash=_body_hash(node),
                 is_test=is_test,
                 getter=bool(_GETTERS & _decorators(outer)),
+                setter=bool({"setter", "deleter"} & _decorators(outer)),
             )
         )
         if self.facts.definitions[-1].getter:
@@ -431,9 +433,11 @@ class _Extractor:
             local, glob, imported, any_import = _bound_names(body)
             local |= _parameters(node.child_by_field_name("parameters"))
             self._own[qual] = local - glob
-            around = class_q or (None if {"self", "cls"} & local else self._self_class.get(parent_q or ""))
-            if around is not None:
-                self._self_class[qual] = around
+            if class_q:
+                self._self_class[qual] = {"self": class_q, "cls": class_q}
+            else:  # a nested function may bind one of them itself
+                around = self._self_class.get(parent_q or "", {})
+                self._self_class[qual] = {name: cls for name, cls in around.items() if name not in local}
             self._any_import[qual] = any_import
             # A closure sees its enclosing functions' names, even through a class between them.
             local = (local | self._closures.get(parent_q or "", set())) - glob
@@ -609,12 +613,12 @@ class _Extractor:
                 Reference(owner_q, last, kind, at.start_point[0] + 1, at.start_point[1], None, None, qual or None)
             )
 
-        self_q = self._self_class.get(owner_q)
+        own_class = self._self_class.get(owner_q, {})
 
         def of_self(dotted: str, hidden: frozenset[str]) -> str | None:
             """`size` in `self.size` and in `self.size.width`, when ``self`` is the method's own."""
             head, _, rest = dotted.partition(".")
-            mine = head in {"self", "cls"} and head not in hidden and self_q is not None
+            mine = head in own_class and head not in hidden
             return rest.partition(".")[0] or None if mine else None
 
         def read_of_self(target: Node, dotted: str, hidden: frozenset[str]) -> None:
@@ -624,7 +628,7 @@ class _Extractor:
             if name is not None:
                 ref(EdgeKind.READS, target, f"{dotted.partition('.')[0]}.{name}")
                 refs[-1].passed = True
-                refs[-1].local_target = f"__member__:{self_q}:{name}"
+                refs[-1].local_target = f"__member__:{own_class[dotted.partition('.')[0]]}:{name}"
                 self._self_reads.add(id(refs[-1]))
 
         def passed(target: Node, dotted: str, hidden: frozenset[str]) -> None:
@@ -636,7 +640,7 @@ class _Extractor:
                 ref(EdgeKind.READS, target, dotted)
                 refs[-1].passed = True
                 if name is not None and not on_the_way:
-                    refs[-1].local_target = f"__member__:{self_q}:{name}"
+                    refs[-1].local_target = f"__member__:{own_class[dotted.partition('.')[0]]}:{name}"
             # After the whole name: an entry point's handler is the first reference at its place.
             if on_the_way or not (argument or _is_target(target) or _is_deleted(target)):
                 read_of_self(target, dotted, hidden)
