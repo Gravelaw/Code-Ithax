@@ -1,10 +1,7 @@
 import type { components } from "@codeithax/api-client";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { useState } from "react";
-import { Input, Label, SearchField } from "react-aria-components";
 import { must, useApi } from "../api.tsx";
-import { useFolderHint } from "./folderHint.ts";
 
 /** How many items of each list the block asks for; the counts are always whole. */
 export const HEALTH_LIMIT = 20;
@@ -51,16 +48,13 @@ function SymbolLinks(props: { id: string; title: string; items: components["sche
 /** Health counts under a folder or file (STATS-07; Screens.md "Project stats"): import cycles between
  * files, functions nothing in the project uses, files that could not be read, and notes waiting for review
  * (`GET /stats/health`). */
-export function HealthStats({ ws }: { ws: string }) {
-  // Keyed on the workspace, so another workspace starts with no folder and none of the last one's lists.
-  return <WorkspaceHealth key={ws} ws={ws} />;
+export function HealthStats(props: { ws: string; prefix?: string }) {
+  // Keyed on the workspace, so another workspace starts with none of the last one's lists.
+  return <WorkspaceHealth key={props.ws} {...props} />;
 }
 
-function WorkspaceHealth({ ws }: { ws: string }) {
-  const hint = useFolderHint(ws, " (Enter to apply)");
+function WorkspaceHealth({ ws, prefix = "" }: { ws: string; prefix?: string }) {
   const api = useApi();
-  const [draft, setDraft] = useState("");
-  const [prefix, setPrefix] = useState("");
   const health = useQuery({
     queryKey: ["stats-health", ws, prefix],
     placeholderData: keepPreviousData,
@@ -82,16 +76,6 @@ function WorkspaceHealth({ ws }: { ws: string }) {
       <h2 id="cx-health-title" className="cx-block-title">
         Health
       </h2>
-      <SearchField
-        className="cx-field"
-        value={draft}
-        onChange={setDraft}
-        onSubmit={() => setPrefix(draft.trim())}
-        onClear={() => setPrefix("")}
-      >
-        <Label className="cx-field-label">Folder or file</Label>
-        <Input className="cx-input" placeholder={hint} />
-      </SearchField>
       {health.isError && <p className="cx-empty">Could not load the health counts. {health.error.message}</p>}
       {h && (
         <>

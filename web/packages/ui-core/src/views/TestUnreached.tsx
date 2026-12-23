@@ -1,10 +1,8 @@
 import type { components } from "@codeithax/api-client";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { useState } from "react";
-import { Button, Input, Label, SearchField } from "react-aria-components";
+import { Button } from "react-aria-components";
 import { must, useApi } from "../api.tsx";
-import { useFolderHint } from "./folderHint.ts";
 
 const PAGE = 100;
 type Page = components["schemas"]["UntestedLinesOut"];
@@ -32,12 +30,9 @@ function outside(file: FileRow): number[] {
 /** Lines no test reaches (TEST-07; Screens.md "Tests"): for the files the last coverage runs measured
  * and that have not changed since, the executable lines no test ran (`GET /tests/unreached`), grouped
  * under the innermost function. Each function opens on the graph. */
-export function TestUnreached({ ws }: { ws: string }) {
-  const hint = useFolderHint(ws, " (Enter to apply)");
+export function TestUnreached({ ws, prefix }: { ws: string; prefix: string }) {
   const api = useApi();
   const navigate = useNavigate();
-  const [draft, setDraft] = useState("");
-  const [prefix, setPrefix] = useState("");
   const pages = useInfiniteQuery({
     queryKey: ["test-unreached", ws, prefix],
     initialPageParam: 0,
@@ -59,16 +54,6 @@ export function TestUnreached({ ws }: { ws: string }) {
   const where = prefix ? `under ${prefix}` : "in the project";
   return (
     <section aria-label="Unreached lines">
-      <SearchField
-        className="cx-field"
-        value={draft}
-        onChange={setDraft}
-        onSubmit={() => setPrefix(draft.trim())}
-        onClear={() => setPrefix("")}
-      >
-        <Label className="cx-field-label">Folder or file</Label>
-        <Input className="cx-input" placeholder={hint} />
-      </SearchField>
       {pages.isError && <p className="cx-empty">Could not load the unreached lines. {pages.error.message}</p>}
       {first && (
         <p className="cx-faint" role="status">

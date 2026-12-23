@@ -1,12 +1,12 @@
 import { getRouteApi } from "@tanstack/react-router";
 import { useEffect } from "react";
-import { Button, ToggleButton } from "react-aria-components";
+import { ToggleButton } from "react-aria-components";
 import { useWorkspace } from "../workspace.ts";
 import { BookmarkView, useBookmarks } from "./bookmarks/BookmarkParts.tsx";
-import { useClearPlace, useFilesSide, useFollow } from "./files/FilesPane.tsx";
+import { useFilesSide, useFollow } from "./files/FilesPane.tsx";
 import "./notes/notes.css";
-import { useAddress, useDraft } from "./address.ts";
-import { useFolderHint } from "./folderHint.ts";
+import { useAddress } from "./address.ts";
+import { FolderChip } from "./FolderChip.tsx";
 import { symbolName } from "./notes/NoteParts.tsx";
 import { Panes } from "./Panes.tsx";
 
@@ -17,10 +17,8 @@ const route = getRouteApi("/bookmarks");
 export function BookmarksScreen() {
   const { workspace } = useWorkspace();
   const ws = workspace?.id ?? "";
-  const hint = useFolderHint(ws);
   const [given, set] = useAddress(route.useSearch(), ws, ["category", "in"]);
   const { mark: selected, category = "", review = false, in: prefix = "" } = given;
-  const [draft, setDraft] = useDraft(prefix, ws);
   const marks = useBookmarks(ws, {
     ...(category ? { category } : {}),
     ...(review ? { state: "needs_review" } : {}),
@@ -41,9 +39,9 @@ export function BookmarksScreen() {
   // picked there lists the bookmarks in it.
   const anchor = chosen?.anchor_symbol;
   useFollow(ws, anchor ? { symbol: anchor } : undefined);
-  const clearPlace = useClearPlace();
   const side = useFilesSide(ws, {
     selected: anchor,
+    within: prefix,
     onPath: (p) => void set({ in: p.path }),
   });
   return (
@@ -89,22 +87,7 @@ export function BookmarksScreen() {
         >
           Needs review only
         </ToggleButton>
-        <form
-          className="cx-note-fields"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (draft.trim() !== prefix) clearPlace(); // typed over: the row picked in Files no longer filters
-            void set({ in: draft.trim() || undefined });
-          }}
-        >
-          <label className="cx-field-label">
-            Folder or file
-            <input className="cx-input" value={draft} placeholder={hint} onChange={(e) => setDraft(e.target.value)} />
-          </label>
-          <Button type="submit" className="cx-button">
-            Filter
-          </Button>
-        </form>
+        <FolderChip value={prefix} onClear={() => void set({ in: undefined })} />
       </div>
       {marks.isError && <p className="cx-empty">Could not load the bookmarks. {marks.error.message}</p>}
       {marks.data && items.length === 0 && (

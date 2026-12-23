@@ -97,13 +97,20 @@ export function makeRouteTree(Root: () => ReactNode) {
     getParentRoute: () => root,
     path: "/stats",
     component: onDemand(() => import("./views/Stats.tsx"), "StatsScreen"),
+    // ?in=<folder> narrows the numbers; ?by= and ?testsby= group them, ?commits= is how far back hotspots look,
+    // ?notests= leaves the tests' own code out and ?generated= counts generated code.
+    validateSearch: (s: Given) => ({
+      ...text(s, "in", "by", "testsby"),
+      ...(typeof s.commits === "number" ? { commits: s.commits } : {}),
+      ...on(s, "notests", "generated"),
+    }),
   });
   const tests = createRoute({
     getParentRoute: () => root,
     path: "/tests",
     component: onDemand(() => import("./views/Tests.tsx"), "TestsScreen"),
     // ?test=<id> is the selected test, so the symbol inspector can link to one; the rest filter the list.
-    validateSearch: (s: Given) => text(s, "test", "view", "show", "name"),
+    validateSearch: (s: Given) => text(s, "test", "view", "show", "name", "in"),
   });
   const notes = createRoute({
     getParentRoute: () => root,

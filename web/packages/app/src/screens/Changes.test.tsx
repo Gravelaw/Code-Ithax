@@ -7,6 +7,7 @@ import { cleanup, render, screen, waitFor, within } from "@testing-library/react
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
 import { App } from "../App.tsx";
+import { inFolder } from "./inFolder.ts";
 
 type GraphChanges = components["schemas"]["GraphChangesOut"];
 
@@ -262,12 +263,10 @@ describe("changes", () => {
   });
 
   it("narrows to a folder, says when nothing changed or there is no commit, and reports a failure", async () => {
-    const user = userEvent.setup();
-    const { seen } = app("/changes");
+    const { history, seen } = app("/changes");
     const list = await screen.findByRole("list", { name: "Changed symbols" });
     await waitFor(() => expect(within(list).getAllByRole("button")).toHaveLength(4));
-    await user.type(screen.getByRole("textbox", { name: "Folder or file" }), "app/geo.py");
-    await user.click(screen.getByRole("button", { name: "Show" }));
+    inFolder(history, "app/geo.py");
     await waitFor(() => expect(within(list).getAllByRole("button")).toHaveLength(1));
     expect(seen.at(-1)?.url.searchParams.get("prefix")).toBe("app/geo.py");
     // A deleted symbol has no place in the index to open.
@@ -379,13 +378,12 @@ describe("changes", () => {
       old: { ...AREA_DIFF.old, symbol_id: "py:app/util.py:helpers", path: "app/util.py", start_line: 3 },
       new: { ...AREA_DIFF.new, symbol_id: "py:app/geo.py:helpers", path: "app/geo.py" },
     };
-    const { seen } = app("/changes", { diffs: { "py:app/geo.py:helpers@HEAD": across } });
+    const { history, seen } = app("/changes", { diffs: { "py:app/geo.py:helpers@HEAD": across } });
     const list = await screen.findByRole("list", { name: "Changed symbols" });
     await user.click(await within(list).findByRole("button", { name: /^moved helpers/ }));
     const inspector = screen.getByRole("complementary", { name: "Inspector" });
     await within(inspector).findByText(/^In HEAD at app\/util\.py:3/);
-    await user.type(screen.getByRole("textbox", { name: "Folder or file" }), "app/area.py");
-    await user.click(screen.getByRole("button", { name: "Show" }));
+    inFolder(history, "app/area.py");
     await waitFor(() => expect(within(list).getAllByRole("button")).toHaveLength(3));
     // Every diff request carried the old ID, and the inspector still shows where the symbol was.
     const asked = seen.filter((x) => x.url.pathname.endsWith("/history/diff"));
@@ -501,8 +499,7 @@ describe("changes", () => {
     await user.type(within(block).getByRole("textbox", { name: "From" }), "HEAD");
     await user.clear(within(block).getByRole("textbox", { name: "To" }));
     await user.click(within(block).getByRole("button", { name: "Compare edges" }));
-    await user.type(screen.getByRole("textbox", { name: "Folder or file" }), "app");
-    await user.click(screen.getByRole("button", { name: "Show" }));
+    inFolder(history, "app");
     await waitFor(() => expect(seen.at(-1)?.url.searchParams.get("prefix")).toBe("app"));
     await user.click(await within(block).findByRole("button", { name: /area calls Shape\.scale line 3/ }));
     await waitFor(() => expect(history.location.pathname).toBe("/explorer"));
@@ -548,17 +545,16 @@ describe("changes", () => {
   });
 
   it("starts another workspace with no folder, and asks it for all of its changes", async () => {
-    const user = userEvent.setup();
-    const { seen, client, workspaces } = app("/changes");
-    await user.type(await screen.findByRole("textbox", { name: "Folder or file" }), "app/geo.py");
-    await user.click(screen.getByRole("button", { name: "Show" }));
+    const { history, seen, client, workspaces } = app("/changes");
+    await screen.findByRole("list", { name: "Changed symbols" });
+    inFolder(history, "app/geo.py");
     await waitFor(() => expect(seen.at(-1)?.url.searchParams.get("prefix")).toBe("app/geo.py"));
     workspaces.splice(0, 1, { id: "w2", name: "other", root: "/o", watch: "off" });
     await client.invalidateQueries({ queryKey: ["workspaces"] });
     await waitFor(() => expect(seen.some((x) => x.url.pathname === "/api/v1/ws/w2/history/uncommitted")).toBe(true));
     const asked = seen.filter((x) => x.url.pathname === "/api/v1/ws/w2/history/uncommitted");
     expect(asked.map((x) => x.url.searchParams.get("prefix"))).toEqual([""]);
-    expect((screen.getByRole("textbox", { name: "Folder or file" }) as HTMLInputElement).value).toBe("");
+    expect(screen.queryByRole("button", { name: "All folders" })).toBeNull();
   });
 
   it("reads the list and the open diff again on Refresh, as both come from the files on disk", async () => {
@@ -587,7 +583,6 @@ describe("changes", () => {
   });
 
   it("does not call a symbol new or open a deleted one when the list does not hold it", async () => {
-    const user = userEvent.setup();
     const asNew: SymbolDiff = {
       ...AREA_DIFF,
       symbol_id: "py:app/geo.py:helpers",
@@ -602,13 +597,12 @@ describe("changes", () => {
     };
     const diffs = { "py:app/geo.py:helpers@HEAD": asNew, "py:app/area.py:perimeter@HEAD": gone };
     // A symbol no list has shown: nothing says where it came from.
-    app("/changes?symbol=py%3Aapp%2Fgeo.py%3Ahelpers", {
+    const { history } = app("/changes?symbol=py%3Aapp%2Fgeo.py%3Ahelpers", {
       diffs,
       changes: { ...CHANGES, items: CHANGES.items.slice(0, 3) },
     });
-    await user.type(await screen.findByRole("textbox", { name: "Folder or file" }), "app/area.py");
-    await user.click(screen.getByRole("button", { name: "Show" }));
-    const list = screen.getByRole("list", { name: "Changed symbols" });
+    const list = await screen.findByRole("list", { name: "Changed symbols" });
+    inFolder(history, "app/area.py");
     await waitFor(() => expect(within(list).getAllByRole("button")).toHaveLength(3));
     const inspector = screen.getByRole("complementary", { name: "Inspector" });
     expect(

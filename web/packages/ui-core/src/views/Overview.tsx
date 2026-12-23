@@ -5,9 +5,11 @@ import { ToggleButton } from "react-aria-components";
 import { must, useApi } from "../api.tsx";
 import { useWorkspace } from "../workspace.ts";
 import { type BookmarkCount, BookmarkCountMark, countBookmarks, useBookmarks } from "./bookmarks/BookmarkParts.tsx";
+import { filtersLabel } from "./explorer/ExplorerToolbar.tsx";
 import { GraphExport } from "./GraphExport.tsx";
 import { type Mark, NoteMark, pathOf, useNoteMarks } from "./notes/marks.tsx";
 import { ClusterPanel } from "./overview/ClusterPanel.tsx";
+import { DependencyTable } from "./overview/DependencyTable.tsx";
 import { isHidden, useHidden } from "./overview/hidden.ts";
 import { modulesKey } from "./overview/key.ts";
 import { fitLabel } from "./overview/label.ts";
@@ -18,7 +20,6 @@ import { fitZoom, MAX_ZOOM, MIN_ZOOM, stepZoom } from "./overview/zoom.ts";
 import "./overview/overview.css";
 import { among, useAddress } from "./address.ts";
 import { useFilesSide, useFollow } from "./files/FilesPane.tsx";
-import { useFolderHint } from "./folderHint.ts";
 import { Panes } from "./Panes.tsx";
 import { SavedViews, useOpenedView } from "./SavedViews.tsx";
 import { ScrollCanvas } from "./ScrollCanvas.tsx";
@@ -195,7 +196,6 @@ export function OverviewScreen() {
   const api = useApi();
   const { workspace } = useWorkspace();
   const ws = workspace?.id ?? "";
-  const hint = useFolderHint(ws);
   const [given, set] = useAddress(route.useSearch(), ws, OWN);
   // `direct`: a folder box was opened, so the view shows that folder's own files, as its box counts them.
   const here = viewOf(given);
@@ -215,7 +215,6 @@ export function OverviewScreen() {
   const selected = pick.view === viewKey ? pick.id : undefined;
   // The box under the pointer or keyboard focus: its dependencies are drawn on top of the rest.
   const [hovered, setHovered] = useState<string>();
-  const [pathInput, setPathInput] = useState("");
   // The views opened boxes came from, newest last: Back returns to the last. The browser's Back can return to
   // one of them too, and the ones after it no longer count.
   const [steps, setTrail] = useState<View[]>([]);
@@ -446,6 +445,7 @@ export function OverviewScreen() {
   // and after showing to the chip that takes its place, or to the drawing when none is left.
   const focusNext = useRef<"show-all" | number | "drawing">(undefined);
   const hiddenRef = useRef<HTMLFieldSetElement>(null);
+  const [filters, setFilters] = useState(false);
   // Where focus goes when there is no drawing to take it (the table view, nothing to draw, a failed load).
   const viewToggleRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {
@@ -508,6 +508,10 @@ export function OverviewScreen() {
   const noun = level === "folder" ? "folders" : level === "cluster" ? "clusters" : "files";
   const rootFiles = direct && prefix === "";
   const crumbs = prefix ? prefix.split("/") : [];
+  const inside = rootFiles || cluster !== undefined || crumbs.length > 0;
+  const percent = `${Math.round(zoom * 100)}%`;
+  const narrowed = Number(minConfidence !== "low") + Number(overlay !== "none");
+  const opens = level === "file" ? "" : `, double-click a ${level} to see its files`;
   return (
     <Panes
       title="Overview"
@@ -534,7 +538,9 @@ export function OverviewScreen() {
                 key={cluster.id}
                 ws={ws}
                 id={cluster.id}
-                onRenamed={(name) => void set({ cluster: { ...cluster, name } })}
+                onRenamed={(name) =>
+                  void set(({ cluster: now }) => (now?.id === cluster.id ? { cluster: { ...now, name } } : {}))
+                }
               />
             ) : (
               startHere && <StartHere ws={ws} folder={prefix} onFolder={goTo} />
@@ -543,66 +549,38 @@ export function OverviewScreen() {
         ) : undefined
       }
     >
-      <p className="cx-intro">
-        Which folders, files or clusters use which. Point at a box to highlight what it uses and what uses it; click it
-        to keep them highlighted
-        {level === "cluster"
-          ? ", double-click a cluster to see its files."
-          : level === "folder"
-            ? ", double-click a folder to see its files."
-            : "."}{" "}
-        Thicker edges mean more uses.
-      </p>
-      <div className="cx-crumbs-row">
-        {canGoBack && (
-          <button type="button" className="cx-button cx-back" onClick={back}>
-            ← {backText}
-          </button>
-        )}
-        <nav aria-label="Path" className="cx-crumbs">
-          <button type="button" className="cx-link" onClick={() => goTo("")}>
-            Project
-          </button>
-          {rootFiles && <span> / files in the root</span>}
-          {cluster && (
-            <span>
-              {" / "}
-              <button type="button" className="cx-link" onClick={backToClusters}>
-                Clusters
-              </button>
-              {` / ${cluster.name}`}
-            </span>
+      {(canGoBack || inside) && (
+        <div className="cx-crumbs-row">
+          {canGoBack && (
+            <button type="button" className="cx-button cx-back" onClick={back}>
+              ← {backText}
+            </button>
           )}
-          {crumbs.map((c, i) => (
-            <span key={crumbs.slice(0, i + 1).join("/")}>
-              {" / "}
-              <button type="button" className="cx-link" onClick={() => goTo(crumbs.slice(0, i + 1).join("/"))}>
-                {c}
-              </button>
-            </span>
-          ))}
-        </nav>
-      </div>
-      <form
-        className="cx-overview-path"
-        onSubmit={(e) => {
-          e.preventDefault();
-          goTo(pathInput.trim().replace(/^\/+|\/+$/g, ""));
-        }}
-      >
-        <label>
-          Folder path{" "}
-          <input
-            className="cx-input"
-            value={pathInput}
-            onChange={(e) => setPathInput(e.target.value)}
-            placeholder={hint}
-          />
-        </label>{" "}
-        <button type="submit" className="cx-button">
-          Show
-        </button>
-      </form>
+          <nav aria-label="Path" className="cx-crumbs">
+            <button type="button" className="cx-link" onClick={() => goTo("")}>
+              Project
+            </button>
+            {rootFiles && <span> / files in the root</span>}
+            {cluster && (
+              <span>
+                {" / "}
+                <button type="button" className="cx-link" onClick={backToClusters}>
+                  Clusters
+                </button>
+                {` / ${cluster.name}`}
+              </span>
+            )}
+            {crumbs.map((c, i) => (
+              <span key={crumbs.slice(0, i + 1).join("/")}>
+                {" / "}
+                <button type="button" className="cx-link" onClick={() => goTo(crumbs.slice(0, i + 1).join("/"))}>
+                  {c}
+                </button>
+              </span>
+            ))}
+          </nav>
+        </div>
+      )}
       <div className="cx-overview-controls">
         <Segmented<Level>
           label="Level"
@@ -614,27 +592,14 @@ export function OverviewScreen() {
           ]}
           onChange={switchLevel}
         />
-        <Segmented<Confidence>
-          label="Minimum confidence"
-          value={minConfidence}
-          options={[
-            ["low", "All edges"],
-            ["medium", "Medium or high"],
-            ["high", "High only"],
-          ]}
-          onChange={(c) => void set({ confidence: c === "low" ? undefined : c })}
-        />
-        <span className="cx-overlay-choice">
-          <span className="cx-faint" aria-hidden="true">
-            Mark
-          </span>
-          <Segmented<OverlayKind>
-            label="Mark on the boxes"
-            value={overlay}
-            options={OVERLAYS}
-            onChange={(kind) => void set({ mark: kind === "none" ? undefined : kind })}
-          />
-        </span>
+        <ToggleButton
+          isSelected={filters}
+          onChange={setFilters}
+          className={narrowed > 0 ? "cx-button cx-filters-toggle cx-filter-on" : "cx-button cx-filters-toggle"}
+        >
+          {filtersLabel(narrowed, false)} {filters ? "▾" : "▸"}
+        </ToggleButton>
+
         <ToggleButton
           ref={viewToggleRef}
           isSelected={asTable}
@@ -670,7 +635,87 @@ export function OverviewScreen() {
             ...(cluster ? { cluster: cluster.id } : {}),
           }}
         />
+        {hasCanvas && (
+          <fieldset className="cx-zoom" aria-label="Zoom">
+            <button
+              type="button"
+              className="cx-button"
+              aria-label="Zoom out"
+              title="Zoom out (Ctrl and the mouse wheel zoom too)"
+              disabled={zoom <= MIN_ZOOM}
+              onClick={() => setZoom((z) => stepZoom(z, -1))}
+            >
+              −
+            </button>
+            <button
+              type="button"
+              className="cx-button cx-zoom-level"
+              aria-label={`${percent}: back to 100%`}
+              title="Back to 100%"
+              disabled={zoom === 1}
+              onClick={() => setZoom(1)}
+            >
+              {percent}
+            </button>
+            <output className="cx-visually-hidden" aria-label="Zoom level">
+              {percent}
+            </output>
+            <button
+              type="button"
+              className="cx-button"
+              aria-label="Zoom in"
+              title="Zoom in (Ctrl and the mouse wheel zoom too)"
+              disabled={zoom >= MAX_ZOOM}
+              onClick={() => setZoom((z) => stepZoom(z, 1))}
+            >
+              +
+            </button>
+            <button type="button" className="cx-button" onClick={fit}>
+              Fit
+            </button>
+          </fieldset>
+        )}
       </div>
+      {filters && (
+        <div className="cx-overview-controls" role="toolbar" aria-label="Filters">
+          <Segmented<Confidence>
+            label="Minimum confidence"
+            value={minConfidence}
+            options={[
+              ["low", "All edges"],
+              ["medium", "Medium or high"],
+              ["high", "High only"],
+            ]}
+            onChange={(c) => void set({ confidence: c === "low" ? undefined : c })}
+          />
+          <span className="cx-overlay-choice">
+            <span className="cx-faint" aria-hidden="true">
+              Mark
+            </span>
+            <Segmented<OverlayKind>
+              label="Mark on the boxes"
+              value={overlay}
+              options={OVERLAYS}
+              onChange={(kind) => void set({ mark: kind === "none" ? undefined : kind })}
+            />
+          </span>
+        </div>
+      )}
+      {/* One line, and the same one, whether or not a box is pointed at: a line that came and went moved the
+          drawing under the pointer, which then pointed at another box (the owner's beta run). */}
+      {graph.isError || drawn?.placed.length === 0 ? null : drawn && drawn.links.length > BUSY && !asTable ? (
+        <p className="cx-faint cx-one-line">
+          {focus === undefined
+            ? `${drawn.links.length - inCycle} dependencies are drawn faint: point at a box to see its own, click to keep them${opens}.`
+            : `Showing what ${label(focus)} uses and what uses it; the other dependencies are faint${inCycle > 0 ? ", except those in a cycle" : ""}.`}
+        </p>
+      ) : (
+        <p className="cx-faint">
+          {asTable
+            ? `Which ${noun} use which, most uses first.`
+            : `Which ${noun} use which: point at a box to see its own lines, click to keep them${opens}. Thicker lines mean more uses.`}
+        </p>
+      )}
       {graph.isError &&
         (cluster ? (
           // Clusters are computed again as the code changes, so an opened one can be gone.
@@ -718,52 +763,11 @@ export function OverviewScreen() {
           {direct || cluster
             ? `This ${cluster ? "cluster" : "folder"} has more than ${DIRECT_LIMIT} files below it, so some of its own files with the fewest symbols may not be listed.`
             : level === "cluster"
-              ? `Only the ${graph.data.nodes.length} largest clusters are shown. Type a folder path above to see the clusters there.`
+              ? `Only the ${graph.data.nodes.length} largest clusters are shown. Pick a folder in Files, then Clusters, to see the clusters there.`
               : level === "folder"
-                ? `Only the ${graph.data.nodes.length} folders with the most symbols are shown. Open a folder in the path, or type a path above, to see the rest.`
-                : `Only the ${graph.data.nodes.length} files with the most symbols are shown. Switch to Folders, or type a folder path above, and open a folder box to see the files in it.`}
+                ? `Only the ${graph.data.nodes.length} folders with the most symbols are shown. Pick a folder in Files, then Folders, to see the rest.`
+                : `Only the ${graph.data.nodes.length} files with the most symbols are shown. Switch to Folders and open a box, or pick a folder in Files, to see the files in it.`}
         </p>
-      )}
-      {/* One line whether or not a box is pointed at: a line that came and went moved the drawing under
-          the pointer, which then pointed at another box (the hover flicker of the owner's beta run). */}
-      {drawn && drawn.links.length > BUSY && !asTable && (
-        <p className="cx-faint cx-one-line">
-          {focus === undefined
-            ? `${drawn.links.length - inCycle} dependencies are drawn faint: point at a box to see its own, open a folder, or choose Show as table.`
-            : `Showing what ${label(focus)} uses and what uses it; the other dependencies are faint${inCycle > 0 ? ", except those in a cycle" : ""}.`}
-        </p>
-      )}
-      {hasCanvas && (
-        <fieldset className="cx-zoom" aria-label="Zoom">
-          <button
-            type="button"
-            className="cx-button"
-            aria-label="Zoom out"
-            disabled={zoom <= MIN_ZOOM}
-            onClick={() => setZoom((z) => stepZoom(z, -1))}
-          >
-            −
-          </button>
-          <output className="cx-zoom-level" aria-label="Zoom level">
-            {Math.round(zoom * 100)}%
-          </output>
-          <button
-            type="button"
-            className="cx-button"
-            aria-label="Zoom in"
-            disabled={zoom >= MAX_ZOOM}
-            onClick={() => setZoom((z) => stepZoom(z, 1))}
-          >
-            +
-          </button>
-          <button type="button" className="cx-button" onClick={fit}>
-            Fit
-          </button>
-          <button type="button" className="cx-button" disabled={zoom === 1} onClick={() => setZoom(1)}>
-            100%
-          </button>
-          <span className="cx-faint">Ctrl and the mouse wheel zoom too</span>
-        </fieldset>
       )}
       {drawn && size && hasCanvas && (
         // biome-ignore lint/a11y/noStaticElementInteractions: keys reach it from the focusable drawing inside
@@ -874,29 +878,7 @@ export function OverviewScreen() {
         <p className="cx-empty">No dependencies between these {noun}.</p>
       )}
       {drawn && drawn.links.length > 0 && asTable && (
-        <table className="cx-table">
-          <caption className="cx-faint">Dependencies, most used first</caption>
-          <thead>
-            <tr>
-              <th>From</th>
-              <th>To</th>
-              <th>Kinds</th>
-              <th className="cx-num">Uses</th>
-            </tr>
-          </thead>
-          <tbody>
-            {[...drawn.links]
-              .sort((x, y) => y.count - x.count)
-              .map((l) => (
-                <tr key={`${l.src}>${l.dst}`}>
-                  <td className="cx-mono">{names.get(l.src) ?? l.src}</td>
-                  <td className="cx-mono">{names.get(l.dst) ?? l.dst}</td>
-                  <td>{l.kinds.join(", ")}</td>
-                  <td className="cx-num">{l.count}</td>
-                </tr>
-              ))}
-          </tbody>
-        </table>
+        <DependencyTable links={drawn.links} name={(id) => names.get(id) ?? id} />
       )}
     </Panes>
   );

@@ -6,6 +6,7 @@ import { act, cleanup, render, screen, waitFor, within } from "@testing-library/
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
 import { App } from "../App.tsx";
+import { inFolder } from "./inFolder.ts";
 
 const entry = (id: string, over: Partial<Entry> = {}): Entry => ({
   id,
@@ -129,7 +130,7 @@ describe("flows", () => {
     await waitFor(() => expect(within(list).getAllByRole("button")).toHaveLength(1));
     expect(seen.at(-1)?.url.searchParams.get("kind")).toBe("cli");
     await user.click(within(screen.getByRole("radiogroup", { name: "Kind" })).getByRole("radio", { name: "All" }));
-    await user.type(screen.getByRole("textbox", { name: "Folder or file" }), "app{Enter}");
+    inFolder(history, "app");
     await waitFor(() => expect(within(list).getAllByRole("button")).toHaveLength(1));
     // Nothing selected yet: no empty inspector beside the list.
     expect(screen.queryByRole("complementary", { name: "Inspector" })).toBeNull();
@@ -229,11 +230,11 @@ describe("flows", () => {
 
   it("starts the filters again in another workspace", async () => {
     const user = userEvent.setup();
-    const { seen, client, workspaces } = app([entry("py:app/web.py:list_shapes")]);
+    const { seen, client, workspaces, history } = app([entry("py:app/web.py:list_shapes")]);
     await user.click(
       within(await screen.findByRole("radiogroup", { name: "Kind" })).getByRole("radio", { name: "Commands" }),
     );
-    await user.type(screen.getByRole("textbox", { name: "Folder or file" }), "app{Enter}");
+    inFolder(history, "app");
     await waitFor(() => expect(seen.at(-1)?.url.searchParams.get("prefix")).toBe("app"));
     expect(seen.at(-1)?.url.searchParams.get("kind")).toBe("cli");
     // The open workspace becomes another one (the first the server lists).
@@ -249,7 +250,7 @@ describe("flows", () => {
         .getByRole("radio", { name: "All" })
         .getAttribute("aria-checked"),
     ).toBe("true");
-    expect((screen.getByRole("textbox", { name: "Folder or file" }) as HTMLInputElement).value).toBe("");
+    expect(screen.queryByRole("button", { name: "All folders" })).toBeNull();
   });
 
   it("does not ask another workspace for the folder an earlier step was in, when Back returns to it", async () => {

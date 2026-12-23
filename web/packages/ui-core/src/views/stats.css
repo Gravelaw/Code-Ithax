@@ -1,12 +1,14 @@
 /* Project stats (design/system/Screens.md: KpiTile row, share bars, tables). Every colour is a token. */
 .cx-stats-options {
   display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   gap: var(--space-5);
   margin: var(--space-4) 0;
 }
 .cx-kpis {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
   gap: var(--space-3);
   margin-bottom: var(--space-6);
 }
@@ -14,7 +16,7 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
-  min-width: 160px;
+  min-width: 0;
   padding: var(--space-4) var(--space-5);
   border: 1px solid var(--line);
   border-radius: var(--radius-xl);
@@ -126,18 +128,34 @@
   stroke-linejoin: round;
   stroke-linecap: round;
 }
-/* The dashboard: two columns from 1100 px, each a stack of blocks; one column below that. */
+/* The first two blocks sit side by side where the pane is wide enough, whatever panes are open beside it. */
 .cx-stats-dash {
   display: grid;
-  grid-template-columns: 1fr;
+  grid-template-columns: minmax(0, 1fr);
   gap: 0 var(--space-6);
   align-items: start;
 }
-@media (min-width: 1100px) {
+@container cx-main (min-width: 860px) {
   .cx-stats-dash {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   }
 }
-.cx-stats-col {
-  min-width: 0;
+.cx-stats-jump {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+  margin-bottom: var(--space-6);
+}
+.cx-hot-path {
+  display: block;
+  font-family: var(--font-mono);
+  font-size: var(--type-code-sm-size);
+  overflow-wrap: anywhere;
+}
+.cx-stats-block section {
+  margin-top: var(--space-4);
+}
+/* Wider than its column: it scrolls in place. */
+.cx-stats-block details {
+  overflow-x: auto;
 }

@@ -8,6 +8,7 @@ import { jobWords, useLiveJob } from "../live.ts";
 import type { TestRow } from "../model.ts";
 import { useWorkspace } from "../workspace.ts";
 import { OpenInEditor } from "./explorer/OpenInEditor.tsx";
+import { FolderChip } from "./FolderChip.tsx";
 import { useFilesSide, useFollow } from "./files/FilesPane.tsx";
 import { JobRetry } from "./JobRetry.tsx";
 import { useJobRun } from "./jobs.ts";
@@ -20,7 +21,7 @@ import { TrustNotice, trustCommandFor } from "./TrustNotice.tsx";
 import "./explorer/explorer.css";
 import { When } from "./time.tsx";
 import "./tests.css";
-import { among, useSetSearch, useTyped } from "./address.ts";
+import { among, useAddress, useTyped } from "./address.ts";
 
 const PAGE = 1000; // the server's largest page
 const route = getRouteApi("/tests");
@@ -477,8 +478,8 @@ export function TestsScreen() {
   const api = useApi();
   const { workspace } = useWorkspace();
   const ws = workspace?.id;
-  const search = route.useSearch();
-  const set = useSetSearch<typeof search>();
+  const [search, set] = useAddress(route.useSearch(), ws ?? "", ["in"]);
+  const prefix = search.in ?? "";
   const show = among(SHOWS, search.show, "all");
   const view = among(VIEWS, search.view, "list");
   const filter = useTyped(search.name ?? "", ws ?? "", (text) => set({ name: text || undefined }));
@@ -508,11 +509,12 @@ export function TestsScreen() {
   const listed = view === "list";
   // Until the flaky list is read, the Flaky filter cannot say that no test is flaky.
   const flakyUnknown = listed && show === "flaky" && !flakyQuery.data;
-  const groups = listed ? groupTests(rows, show, flaky, name) : [];
-  const first = useFirstOpen(JSON.stringify([ws, show, name]), groups, selected);
+  const within = prefix ? rows.filter((t) => t.file === prefix || t.file?.startsWith(`${prefix}/`)) : rows;
+  const groups = listed ? groupTests(within, show, flaky, name) : [];
+  const first = useFirstOpen(JSON.stringify([ws, show, name, prefix]), groups, selected);
   const [folds, fold] = useFolds(ws, groups, selected);
-  // Each view's count, on its tab (the name filter does not change them).
-  const counts = Object.fromEntries(SHOWS.map((v) => [v, rows.filter((t) => inView(t, v, flaky)).length])) as Record<
+  // Each result's count in the folder picked, on its tab (the name filter does not change them).
+  const counts = Object.fromEntries(SHOWS.map((v) => [v, within.filter((t) => inView(t, v, flaky)).length])) as Record<
     Show,
     number
   >;
@@ -520,7 +522,7 @@ export function TestsScreen() {
   const count = (f: (t: TestRow) => boolean) => rows.filter(f).length;
   // Files opens to the test picked while Sync is on.
   useFollow(ws, selected ? { symbol: selected } : undefined);
-  const side = useFilesSide(ws, { selected });
+  const side = useFilesSide(ws, { selected, within: prefix, onPath: (p) => void set({ in: p.path }) });
   return (
     <Panes
       picked={selected}
@@ -565,6 +567,8 @@ export function TestsScreen() {
           </ToggleButton>
         ))}
       </ToggleButtonGroup>
+      {/* The other views narrow to the folder even while no tests are found. */}
+      {(rows.length > 0 || !listed) && <FolderChip value={prefix} onClear={() => void set({ in: undefined })} />}
       {listed && rows.length > 0 && (
         <div className="cx-tests-filters">
           <SearchField aria-label="Filter tests by name" className="cx-field cx-tests-filter" {...filter}>
@@ -598,9 +602,11 @@ export function TestsScreen() {
           </ToggleButtonGroup>
         </div>
       )}
-      {ws && view === "gaps" && <TestGaps ws={ws} />}
-      {ws && view === "unreached" && <TestUnreached ws={ws} />}
-      {ws && view === "map" && <TestMap ws={ws} live={rows} selected={selected} onSelect={setSelected} />}
+      {ws && view === "gaps" && <TestGaps ws={ws} prefix={prefix} />}
+      {ws && view === "unreached" && <TestUnreached ws={ws} prefix={prefix} />}
+      {ws && view === "map" && (
+        <TestMap ws={ws} prefix={prefix} live={rows} selected={selected} onSelect={setSelected} />
+      )}
       {tests.isError && <p className="cx-empty">Could not load the tests. {tests.error.message}</p>}
       {tests.data && rows.length === 0 && listed && (
         <p className="cx-empty">No tests found yet. Find tests to look for them with the project's own Python.</p>
@@ -613,11 +619,13 @@ export function TestsScreen() {
       {flakyUnknown && !flakyQuery.isError && ws && <p className="cx-empty">Reading the flaky tests…</p>}
       {tests.data && rows.length > 0 && groups.length === 0 && listed && !flakyUnknown && (
         <p className="cx-empty">
-          {name.trim()
-            ? `No test or file name here contains “${name.trim()}”.`
-            : show === "flaky"
-              ? "No flaky tests: none has passed and failed on the same code."
-              : "No tests match. Show all to see every test."}
+          {within.length === 0
+            ? `No tests in ${prefix}.`
+            : name.trim()
+              ? `No test or file name here contains “${name.trim()}”.`
+              : show === "flaky"
+                ? "No flaky tests: none has passed and failed on the same code."
+                : "No tests match. Show all to see every test."}
         </p>
       )}
       {groups.length > 0 && (

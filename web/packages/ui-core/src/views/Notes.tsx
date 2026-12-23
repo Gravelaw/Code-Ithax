@@ -5,7 +5,8 @@ import { getRouteApi } from "@tanstack/react-router";
 import { Button, Input, SearchField, ToggleButton, ToggleButtonGroup } from "react-aria-components";
 import { must, useApi } from "../api.tsx";
 import { useWorkspace } from "../workspace.ts";
-import { useClearPlace, useFilesSide, useFollow } from "./files/FilesPane.tsx";
+import { FolderChip } from "./FolderChip.tsx";
+import { useFilesSide, useFollow } from "./files/FilesPane.tsx";
 import { ANCHOR, type Note, type NoteFilters, NoteView, plainLine, symbolName, useNotes } from "./notes/NoteParts.tsx";
 import "./notes/notes.css";
 import { among, useAddress, useTyped } from "./address.ts";
@@ -176,8 +177,7 @@ export function NotesScreen() {
   // picked there lists the notes in it.
   const anchor = chosen?.anchor_symbol ?? undefined;
   useFollow(ws, anchor ? { symbol: anchor } : undefined);
-  const clearPlace = useClearPlace();
-  const side = useFilesSide(ws, { selected: anchor, onPath: (p) => void set({ in: p.path }) });
+  const side = useFilesSide(ws, { selected: anchor, within: prefix, onPath: (p) => void set({ in: p.path }) });
   return (
     <Panes
       picked={selected}
@@ -232,20 +232,7 @@ export function NotesScreen() {
         <SearchField aria-label="Search notes" className="cx-field cx-note-search" {...typed}>
           <Input className="cx-input" placeholder="Search text, tags, authors, symbols and files" />
         </SearchField>
-        {prefix && (
-          <span className="cx-note-fields">
-            <span className="cx-tag cx-mono">{`In ${prefix}`}</span>
-            <Button
-              className="cx-button"
-              onPress={() => {
-                void set({ in: undefined });
-                clearPlace();
-              }}
-            >
-              All folders
-            </Button>
-          </span>
-        )}
+        <FolderChip value={prefix} onClear={() => void set({ in: undefined })} />
       </div>
       {notes.isError && <p className="cx-empty">Could not load the notes. {notes.error.message}</p>}
       {notes.data && items.length === 0 && (
