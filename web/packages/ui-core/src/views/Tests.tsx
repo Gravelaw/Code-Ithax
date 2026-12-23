@@ -248,9 +248,8 @@ function TestActions(props: { ws: string; tests: TestRow[]; read: boolean; disco
         <span className="cx-faint">More than {num(MAX_IDS)} tests failed: run all tests instead.</span>
       )}
       {live && (
-        <span className="cx-faint" role="status">
-          {jobWords(live)}
-        </span>
+        // Not a status of its own: the status line says it aloud, and would say it twice.
+        <span className="cx-faint">{jobWords(live)}</span>
       )}
       {error && (
         <p className="cx-empty" role="alert">

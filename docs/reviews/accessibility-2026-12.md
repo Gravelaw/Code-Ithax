@@ -69,6 +69,21 @@ After the fixes, axe reports no violation in either panel, every Tab stop shows 
 overflows sideways at 320 px. The VS Code run had a labelled node, a note and a traced error to show. The
 first two were in the web app too, which shares these views.
 
+## What is said when something is done (2026-12-23)
+
+4.1.3 asks that a message about a result reaches a screen reader without a move of the focus. axe has no rule for
+it. A script did the usual steps in the browser and listened to the live regions, and these were silent:
+
+| Step | Before | Now |
+|---|---|---|
+| Add, change or delete a note, a bookmark, a word or a saved case; open a folder; change a cluster | Nothing | "Note added", and so on |
+| Trace an error | Nothing | "Traced: KeyError, 'x'" |
+| A job the person started ends, such as a test run | The progress stopped | "Running tests: finished, 1,204 passed, 2 failed" |
+| The progress of a test run on the Tests screen | Read twice, there and in the status line | Read once |
+| Five errors, such as "Could not trace it" | Shown only | Read at once (`role="alert"`) |
+
+A job the server starts by itself, such as the index pass after a save, still says nothing at its end.
+
 ## Not covered
 
 - Screen reader runs (NVDA, VoiceOver) by a person. The rules above check names and roles, not how the

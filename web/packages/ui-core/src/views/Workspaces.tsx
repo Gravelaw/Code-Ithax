@@ -6,6 +6,7 @@ import { Button } from "react-aria-components";
 import { must, useApi } from "../api.tsx";
 import type { Workspace } from "../model.ts";
 import { useChosenWorkspace, useWorkspace } from "../workspace.ts";
+import { said } from "./Announcer.tsx";
 import { Panes } from "./Panes.tsx";
 import { ago } from "./time.tsx";
 import { langName, num } from "./words.ts";
@@ -74,6 +75,7 @@ export function WorkspacesScreen() {
   const [removed, setRemoved] = useState<{ name: string; left: string[] }>();
   const [indexError, setIndexError] = useState<string>();
   const add = useMutation({
+    meta: said("Folder opened"),
     mutationFn: async (path: string) => must((await api.POST("/api/v1/ws", { body: { root: path } })).data),
     onSuccess: async (w) => {
       setRoot("");

@@ -1,5 +1,6 @@
 import { Outlet, useLocation, useNavigate } from "@tanstack/react-router";
 import { ToggleButton } from "react-aria-components";
+import { Announcer } from "../views/Announcer.tsx";
 import { Segmented } from "../views/Segmented.tsx";
 
 /** The screens a panel offers (VSC-06): the graph with its call tree and inspector, beside the code of each
@@ -17,6 +18,7 @@ export function PanelRoot({ following, onFollow }: { following: boolean; onFollo
   const current = SCREENS.find(([path]) => at.startsWith(path))?.[0];
   return (
     <div className="cx-panel">
+      <Announcer />
       <div className="cx-panel-bar">
         <Segmented
           label="Screen"

@@ -13,6 +13,10 @@ How the components come together in each screen. Every web screen uses the same 
 | Inspector | `inspector-width` 360, `soft` divider on the left; on screens 900 px and wider, wider by dragging its left edge or by the arrow keys on it (360 up to three quarters of the window; Home or a double-click goes back to 360) and by Widen / Narrow in its corner (60% of the window), kept in this browser between visits; a fold button in its top-left corner (Hide inspector / Show inspector) folds it to a 44 px strip on every screen with an inspector, kept in this browser, with the width handle and Widen gone while folded; on the Explorer it opens again when another symbol or inspector tab opens (in Split, which folds it for the width, only when a link asks for a tab), so what was asked for is never opened out of sight (a reload keeps the fold) | Name (`symbol`), one-paragraph summary (`reading-sm`), one `Banner` if something needs attention, then `Section`s |
 | Status line | `statusline-height` 30 | `StatusLine`: trail on the left; index state, jobs and key hints on the right. Built: server, watch state and the running job (opens Jobs) on the left; the trail ("Trail: a › b › c", the last 3 symbols opened, each a link, once there are two) and key hints on the Explorer while a symbol is open (F Filters, R Reading mode) on the right; ⌘K is shown once, in the top bar's search |
 
+**Said aloud** (WCAG 4.1.3): `Announcer`, a line that is not drawn, says when something is done ("Note added", "Running
+tests: finished, 12 passed"), for screen readers. A change names its words in its mutation's `meta` (`said`). A view
+that shows its own status or error (`role="status"`, `role="alert"`) does not use it, or it would be read twice.
+
 **Narrow windows** (900 px and under, which a window zoomed in is too; WCAG 1.4.10): the areas stack in one
 column in the order of the table, the status line last, and the page scrolls, so no pane is squeezed. The top
 bar and status line wrap; Files keeps its own scroll bar (30% of the window's height, at least 10rem); tables,
