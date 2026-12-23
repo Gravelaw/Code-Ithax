@@ -577,6 +577,53 @@ describe("overview", () => {
     }
   });
 
+  it("slides the panes when the inspector folds, opens or widens (ADR-98)", async () => {
+    const user = userEvent.setup();
+    const root = document.documentElement;
+    const slid: string[] = [];
+    const rect = Element.prototype.getBoundingClientRect;
+    root.style.setProperty("--duration-move", "240ms");
+    Element.prototype.animate = function (this: Element, frames: Keyframe[]) {
+      slid.push(`${this.classList[0]} ${frames[0]?.transform ?? frames[0]?.clipPath}`);
+      return { cancel: () => {} } as Animation;
+    } as unknown as typeof Element.prototype.animate;
+    // The inspector ends at the window's right edge, and the main pane where the inspector starts.
+    Element.prototype.getBoundingClientRect = function (this: Element) {
+      const set = Number.parseFloat(root.style.getPropertyValue("--inspector-width")) || 360;
+      const inspector = document.querySelector(".cx-inspector")?.classList.contains("cx-pane-collapsed") ? 44 : set;
+      const box = (left: number, right: number) => ({ left, right, width: right - left }) as DOMRect;
+      if (this.classList.contains("cx-inspector")) return box(1440 - inspector, 1440);
+      if (this.classList.contains("cx-main")) return box(240, 1440 - inspector);
+      return rect.call(this);
+    };
+    try {
+      setup();
+      await user.click(await screen.findByRole("button", { name: "Hide inspector" }));
+      expect(slid).toEqual(["cx-main inset(0 316px 0 0)", "cx-inspector translate(-316px, 0px)"]);
+      slid.length = 0;
+      await user.click(screen.getByRole("button", { name: "Show inspector" }));
+      expect(slid).toEqual(["cx-inspector translate(316px, 0px)"]);
+      slid.length = 0;
+      await user.click(screen.getByRole("button", { name: "Widen" }));
+      expect(slid).toEqual([`cx-inspector translate(${Math.round(window.innerWidth * 0.6) - 360}px, 0px)`]);
+    } finally {
+      Element.prototype.getBoundingClientRect = rect;
+      Reflect.deleteProperty(Element.prototype, "animate");
+      root.removeAttribute("style");
+      localStorage.clear();
+    }
+  });
+
+  it("marks the picked choice, and only that one, with the ground that slides", async () => {
+    const user = userEvent.setup();
+    setup();
+    const level = await screen.findByRole("radiogroup", { name: "Level" });
+    const marked = () => [...level.querySelectorAll(".cx-seg-thumb")].map((el) => el.parentElement?.textContent);
+    expect(marked()).toEqual(["Folders"]);
+    await user.click(within(level).getByRole("radio", { name: "Files" }));
+    await waitFor(() => expect(marked()).toEqual(["Files"]));
+  });
+
   it("folds the inspector to a strip and opens it again, kept in the browser", async () => {
     const user = userEvent.setup();
     try {

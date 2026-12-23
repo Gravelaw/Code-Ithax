@@ -90,11 +90,13 @@ export function OverlayPanel(props: {
         Import cycles
       </h2>
       <p className="cx-faint">
-        {!data
-          ? "Loading…"
-          : cycles.length === 0
-            ? `None${selected === undefined ? " here" : ` through ${props.selectedName}`}.`
-            : "Each group's files import each other, directly or through others."}
+        {!data ? (
+          <span className="cx-wait">Loading…</span>
+        ) : cycles.length === 0 ? (
+          `None${selected === undefined ? " here" : ` through ${props.selectedName}`}.`
+        ) : (
+          "Each group's files import each other, directly or through others."
+        )}
       </p>
       {cycles.slice(0, LISTED).map(({ files }, i) => (
         <section key={files[0]} aria-label={`Cycle ${i + 1}`}>

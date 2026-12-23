@@ -189,7 +189,7 @@ function FileNode({
       ) : (
         <TreeItem key="loading" id={`#loading:${file.path}`} textValue="Loading">
           <TreeItemContent>
-            <span className="cx-empty">
+            <span className={outline.isError ? "cx-empty" : "cx-empty cx-wait"}>
               {!outline.isError
                 ? "Loading."
                 : outline.error instanceof ApiError && outline.error.problem.status === 404

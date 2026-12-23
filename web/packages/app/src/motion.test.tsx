@@ -3,15 +3,25 @@ import { applyMotion } from "@codeithax/ui-core/theme.ts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const root = document.documentElement;
-type Glide = { el: Element; from: string; ms: number };
+type Glide = { el: Element; from: string; ms: number; cancelled: boolean };
 let glides: Glide[];
 
 beforeEach(() => {
   glides = [];
   root.style.setProperty("--duration-move", "240ms");
   Element.prototype.animate = function (this: Element, frames: Keyframe[], opts: KeyframeAnimationOptions) {
-    glides.push({ el: this, from: String(frames[0]?.transform ?? frames[0]?.clipPath), ms: Number(opts.duration) });
-    return {} as Animation;
+    const glide: Glide = {
+      el: this,
+      from: String(frames[0]?.transform ?? frames[0]?.clipPath),
+      ms: Number(opts.duration),
+      cancelled: false,
+    };
+    glides.push(glide);
+    return {
+      cancel: () => {
+        glide.cancelled = true;
+      },
+    } as Animation;
   } as unknown as typeof Element.prototype.animate;
 });
 afterEach(() => {
@@ -67,6 +77,26 @@ describe("motion", () => {
     expect(moved()).toEqual([
       ["cx-main", "inset(0 316px 0 0)", 240],
       ["cx-inspector", "translate(-316px, 0px)", 240],
+    ]);
+  });
+
+  it("starts a second fold from where the panes are on the screen, in place of the first slide", () => {
+    const inspector = document.body.appendChild(document.createElement("div"));
+    inspector.className = "cx-inspector";
+    let [left, width] = [1080, 360];
+    // As in a browser, the box includes what is left of a running slide: here 172 of 316 px.
+    const offset = () => (glides.some((g) => !g.cancelled) ? -172 : 0);
+    inspector.getBoundingClientRect = () =>
+      ({ left: left + offset(), width, right: left + offset() + width }) as DOMRect;
+    glidePanes(() => {
+      [left, width] = [1396, 44];
+    });
+    glidePanes(() => {
+      [left, width] = [1080, 360];
+    });
+    expect(glides.map((g) => [g.from, g.cancelled])).toEqual([
+      ["translate(-316px, 0px)", true],
+      ["translate(144px, 0px)", false], // from 1224 to 1080
     ]);
   });
 

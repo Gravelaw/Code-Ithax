@@ -35,14 +35,16 @@ const easeMove = () =>
   getComputedStyle(document.documentElement).getPropertyValue("--ease-move").trim() || "ease-in-out";
 
 /** Moves an element from where it was to where it is now. Drawn by the compositor: nothing is laid out again. */
-export function glideFrom(el: Element, dx: number, dy: number, duration: number): void {
-  if (duration <= 0 || (Math.abs(dx) < 1 && Math.abs(dy) < 1)) return;
-  el.animate?.([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: "none" }], {
+export function glideFrom(el: Element, dx: number, dy: number, duration: number): Animation | undefined {
+  if (duration <= 0 || (Math.abs(dx) < 1 && Math.abs(dy) < 1)) return undefined;
+  return el.animate?.([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: "none" }], {
     duration,
     easing: easeMove(),
   });
 }
 
+/** The slide under way: another fold starts from where the panes are on the screen, and takes its place. */
+let sliding: Animation[] = [];
 const PANES = ".cx-nav, .cx-side, .cx-main, .cx-inspector";
 
 /** Folds or opens a pane: the panes take their new sizes at once and slide sideways to their new places, so
@@ -54,19 +56,24 @@ export function glidePanes(change: () => void): void {
     return;
   }
   const was = [...document.querySelectorAll(PANES)].map((el) => ({ el, box: el.getBoundingClientRect() }));
+  for (const s of sliding) s.cancel();
   flushSync(change);
+  const started: (Animation | undefined)[] = [];
   for (const { el, box } of was) {
     const now = el.getBoundingClientRect();
     if (now.width === 0) continue; // folded away: the panes beside it slide over its place
     // One that was folded away comes in from the edge of the window.
     const dx = box.width === 0 ? -now.width : box.left - now.left;
-    glideFrom(el, dx, 0, duration);
+    started.push(glideFrom(el, dx, 0, duration));
     // The room a folding inspector leaves is uncovered as its strip slides over it, not before.
     const grown = now.right - box.right;
     if (dx === 0 && grown > 1)
-      el.animate?.([{ clipPath: `inset(0 ${grown}px 0 0)` }, { clipPath: "inset(0)" }], {
-        duration,
-        easing: easeMove(),
-      });
+      started.push(
+        el.animate?.([{ clipPath: `inset(0 ${grown}px 0 0)` }, { clipPath: "inset(0)" }], {
+          duration,
+          easing: easeMove(),
+        }),
+      );
   }
+  sliding = started.filter((a) => a !== undefined);
 }

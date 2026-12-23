@@ -55,7 +55,7 @@ function rawValues(text: string, path = "x.css"): string[] {
 function rawMotion(text: string, path = "x.css"): string[] {
   const code = text.replace(/\/\*[\s\S]*?\*\//g, (c) => c.replace(/[^\n]/g, " "));
   return [...code.matchAll(/(?<![\w-])(?:transition|animation)[\w-]*\s*:\s*([^;}]*)/g)]
-    .filter((m) => /(?<![\w-])(?:\.?\d[\d.]*m?s|ease|linear|step|all)\b|cubic-/.test(m[1] ?? ""))
+    .filter((m) => /(?<![\w-])(?:\.?\d[\d.]*m?s|ease|linear|steps?|all)\b|cubic-/.test(m[1] ?? ""))
     .map((m) => `${path}:${code.slice(0, m.index).split("\n").length}`);
 }
 
@@ -92,12 +92,22 @@ describe("token usage", () => {
       "    opacity var(--duration-fast) var(--ease-enter),",
       "    color .2s var(--ease-enter);",
       "}",
+      ".g { transition: opacity var(--duration-fast) steps(4); }",
     ].join("\n");
-    expect(rawMotion(css)).toEqual(["x.css:1", "x.css:2", "x.css:3", "x.css:7"]);
+    expect(rawMotion(css)).toEqual(["x.css:1", "x.css:2", "x.css:3", "x.css:7", "x.css:11"]);
   });
 
   it("uses tokens for every duration and easing in every stylesheet", () => {
     expect(sheets.flatMap((s) => rawMotion(s.text, s.path))).toEqual([]);
+  });
+
+  it("lets words that say something is loading wait before they show (ADR-98)", () => {
+    const views = files.filter((f) => f.path.includes("/views/") && !f.path.includes(".test."));
+    const said = views.flatMap((f) =>
+      [...f.text.matchAll(/<\w+([^<>]*)>\s*(?:Loading|Reading the (?:summary|flaky))/g)].map((m) => [f.path, m[1]]),
+    );
+    expect(said.length).toBeGreaterThan(20);
+    expect(said.filter(([, attributes]) => !attributes?.includes("cx-wait"))).toEqual([]);
   });
 
   it("uses tokens for colour, type, radii and spacing in every stylesheet", () => {

@@ -1778,6 +1778,12 @@ describe("filter bar: symbols and language over the inspector lists", () => {
     await waitFor(() => expect(lastRefs()?.searchParams.get("langs")).toBe("ts"));
     await user.click(within(inspector).getByRole("tab", { name: "Relations" }));
     expect(within(inspector).getByText(/No relations match these filters/)).toBeTruthy();
+    // The line that slides (ADR-98) is under the picked tab, and under no other.
+    const lined = () =>
+      [...inspector.querySelectorAll(".cx-tab-line")].map((el) => el.closest("[role=tab]")?.textContent);
+    expect(lined()).toEqual(["Relations"]);
+    await user.click(within(inspector).getByRole("tab", { name: "Code" }));
+    await waitFor(() => expect(lined()).toEqual(["Code"]));
   });
 });
 
