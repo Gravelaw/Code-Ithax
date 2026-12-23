@@ -318,3 +318,34 @@ def test_sections_of_one_title_and_names_with_an_acronym(
     found = services.symbol_docs(wid, "py:app.py:load_all")
     assert [d["text"] for d in found["items"]] == ["- `load_all` is faster", "- `load_all` ends"]
     assert set(asked) == {"load_all"}  # and no constructor
+
+
+def test_two_cpp_functions_of_one_name_in_two_files_are_two(services: Services, tmp_path: Path) -> None:
+    for name in ("a.cpp", "b.cpp"):
+        (tmp_path / name).write_text("static int help_me() { return 1; }\nint main() { return help_me(); }\n")
+    (tmp_path / "s.h").write_text("int load_all();\n")
+    (tmp_path / "s.cpp").write_text("int load_all() { return 1; }\n")
+    (tmp_path / "a.md").write_text("`help_me`, `main()` and `load_all`\n")
+    wid = str(services.open_workspace(tmp_path)["id"])
+    services.jobs.wait(services.start_index(wid)["job_id"], timeout=60)
+    found = {}
+    for name in ("help_me", "main", "load_all"):
+        ids = {i["id"] for i in services.search_symbols(wid, name)["items"] if i["name"] == name}
+        found[name] = [services.symbol_docs(wid, i)["total"] for i in ids]
+    assert found == {"help_me": [0, 0], "main": [0, 0], "load_all": [1, 1]}
+
+
+def test_a_type_stub_is_no_rival_of_what_it_declares(services: Services, tmp_path: Path) -> None:
+    (tmp_path / "a.py").write_text("def load_all(): ...\n")
+    (tmp_path / "a.pyi").write_text("def load_all() -> None: ...\n")
+    (tmp_path / "a.md").write_text("`load_all()`\n")
+    wid = str(services.open_workspace(tmp_path)["id"])
+    services.jobs.wait(services.start_index(wid)["job_id"], timeout=60)
+    assert [services.symbol_docs(wid, f"py:{p}:load_all")["total"] for p in ("a.py", "a.pyi")] == [1, 0]
+
+
+def test_a_passage_without_spaces_is_cut_at_its_length() -> None:
+    (m,) = read_names("a.md", "`load_all`" + "\u8aad" * 600)
+    assert m.text == "`load_all`" + "\u8aad" * (EXCERPT - 10) + " …"
+    (m,) = read_names("a.md", "\u8aad" * 500 + "`load_all`" + "\u8aad" * 600)
+    assert m.text.startswith("… \u8aad\u8aad") and "\u8aad`load_all`\u8aad" in m.text and len(m.text) <= EXCERPT + 4
