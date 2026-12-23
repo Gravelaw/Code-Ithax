@@ -175,7 +175,9 @@ int add(int a, const std::string& name = "a,b", std::map<int, int> m = {}) { ret
 int bare(int, unsigned long) { return 0; }
 int nothing(void) { return 0; }
 Box::Box(double w, double h) {}
-double Box::area(int n) const { return n; }
+double Box::area(int n, int scale) const { return n; }
+int Box::count(int n) { return n; }
+int Box::count(int n, int m) { return n; }
 struct Two { Two(int a) {} Two(char* b, int c) {} int go() { return 1; } };
 struct Zero { int go() { return 1; } static int count(int n) { return n; } };
 }
@@ -184,7 +186,9 @@ BOX = """\
 namespace geo {
 struct Box {
   Box(double w, double h = 1);
-  double area(int n) const;
+  double area(int n, int scale = 2) const;
+  static int count(int n);
+  int count(int n, int m);
 };
 }
 """
@@ -193,7 +197,7 @@ struct Box {
 def test_cpp_parameters_come_from_the_signature(services: Services, tmp_path: Path) -> None:
     wid = _open(services, tmp_path / "c", {"m.cpp": CPP, "box.h": BOX})
     store = services.workspaces.get(wid).store
-    ids = {s.qualname.split("#")[0]: s.id for s in store.symbols_in_file("m.cpp")}
+    ids = {s.qualname.split("#")[0]: s.id for s in reversed(store.symbols_in_file("m.cpp"))}
 
     def of(name: str) -> tuple[Any, Any]:
         out = services.block_params(wid, ids[f"geo::{name}"])
@@ -210,8 +214,12 @@ def test_cpp_parameters_come_from_the_signature(services: Services, tmp_path: Pa
     ]
     assert of("nothing")[0] == []
     n = [("n*", "positional", "int", None)]
-    # The declaration's default counts, though the definition does not repeat it.
-    assert of("Box::area") == (n, [("w*", "positional", "double", None), ("h", "positional", "double", "1")])
+    # The declaration's defaults and its `static` count, though the definition does not repeat them.
+    box = [("w*", "positional", "double", None), ("h", "positional", "double", "1")]
+    assert of("Box::area") == ([*n, ("scale", "positional", "int", "2")], box)
+    assert of("Box::count") == (n, [])
+    [other] = [s for s in store.symbols_in_file("m.cpp") if "int m)" in (s.signature or "")]
+    assert _short(services.block_params(wid, other.id)["init"]) == box  # the overload that is not static
     assert of("Zero::count") == (n, [])
     assert of("Two::go") == ([], None)  # more than one constructor
     assert of("Zero::go") == ([], None)

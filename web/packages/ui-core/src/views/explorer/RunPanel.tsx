@@ -6,7 +6,7 @@ import { must, useApi } from "../../api.tsx";
 import { JobRetry } from "../JobRetry.tsx";
 import { useJobRun } from "../jobs.ts";
 import { CaseExport } from "./CaseExport.tsx";
-import { fill, ParamFields } from "./runFields.tsx";
+import { fill, ParamFields, spread } from "./runFields.tsx";
 
 /** What a block run gives back (ADR-57), as the `blocks.run` job's result. */
 export type BlockResult = {
@@ -194,8 +194,10 @@ export function RunPanel({ ws, id, method, lang = "py" }: { ws: string; id: stri
     queryFn: async () =>
       must((await api.GET("/api/v1/ws/{ws}/blocks/params", { params: { path: { ws }, query: { id } } })).data),
   });
-  const init = method ? (takes.data?.init ?? null) : [];
-  const params = takes.data?.params ?? null;
+  // The parts of the case last loaded that do not fit the parameters: those are shown as JSON.
+  const [misfit, setMisfit] = useState<{ name: string; init: boolean; call: boolean }>();
+  const init = method ? (misfit?.init ? null : (takes.data?.init ?? null)) : [];
+  const params = misfit?.call ? null : (takes.data?.params ?? null);
   const [timeout, setTimeLimit] = useState(10);
   const [memory, setMemory] = useState(512);
   const [invalid, setInvalid] = useState<string>();
@@ -288,6 +290,21 @@ export function RunPanel({ ws, id, method, lang = "py" }: { ws: string; id: stri
     }).filter(([, v]) => Object.keys(v).length > 0);
     return { ...raw, ...Object.fromEntries(some) };
   };
+  /** Puts a saved case's inputs in the fields. */
+  const load = (name: string, i: Inputs) => {
+    setInvalid(undefined);
+    setFields({
+      args: show(i.args),
+      kwargs: show(i.kwargs),
+      init_args: show(i.init_args),
+      init_kwargs: show(i.init_kwargs),
+    });
+    const made = method && takes.data?.init ? spread(takes.data.init, i.init_args, i.init_kwargs) : {};
+    const called = takes.data?.params ? spread(takes.data.params, i.args, i.kwargs) : {};
+    setForInit(made ?? {});
+    setForCall(called ?? {});
+    setMisfit(made && called ? undefined : { name, init: !made, call: !called });
+  };
   const typed = () => {
     const parsed = named();
     setInvalid(typeof parsed === "string" ? parsed : undefined);
@@ -330,6 +347,14 @@ export function RunPanel({ ws, id, method, lang = "py" }: { ws: string; id: stri
           .filter(([key]) => !takes.isPending && !(key.startsWith("init") ? init : params))
           .map(([key, kind, label]) => field(key, label, kind === "array" ? "[] (JSON array)" : "{} (JSON object)"))}
         {params && <ParamFields legend="Arguments" params={params} typed={forCall} onChange={setForCall} />}
+        {misfit && (
+          <p className="cx-faint">
+            {misfit.name} does not fit the parameters as they are now, so its inputs are shown as JSON.{" "}
+            <Button className="cx-button" onPress={() => setMisfit(undefined)}>
+              Use a field for each
+            </Button>
+          </p>
+        )}
         <div className="cx-note-fields">
           <label className="cx-field-label">
             Time limit (s)
@@ -404,14 +429,8 @@ export function RunPanel({ ws, id, method, lang = "py" }: { ws: string; id: stri
                   <Button
                     className="cx-button"
                     aria-label={`Load ${c.name}`}
-                    onPress={() =>
-                      setFields({
-                        args: show(i.args),
-                        kwargs: show(i.kwargs),
-                        init_args: show(i.init_args),
-                        init_kwargs: show(i.init_kwargs),
-                      })
-                    }
+                    isDisabled={takes.isPending}
+                    onPress={() => load(c.name, i)}
                   >
                     Load
                   </Button>

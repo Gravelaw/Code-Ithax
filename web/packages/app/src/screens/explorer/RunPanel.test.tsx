@@ -1,6 +1,6 @@
 import { createApiClient } from "@codeithax/api-client";
 import { type BlockResult, parseInputs } from "@codeithax/ui-core/views/explorer/RunPanel.tsx";
-import { fill, type Param, readValue } from "@codeithax/ui-core/views/explorer/runFields.tsx";
+import { fill, type Param, readValue, spread } from "@codeithax/ui-core/views/explorer/runFields.tsx";
 import { runnable } from "@codeithax/ui-core/views/explorer/runnable.ts";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory } from "@tanstack/react-router";
@@ -47,6 +47,9 @@ let letGo: () => void = () => {};
 
 /** What GET /blocks/params answers; refused when unset. */
 let params: { params: Param[] | null; init: Param[] | null } | undefined;
+type Case = { id: string; symbol_id: string; name: string; inputs: unknown; created_at: string };
+/** The cases there are at the start. */
+let saved: Case[] = [];
 const param = (name: string, rest: Partial<Param> = {}): Param => ({
   name,
   kind: "positional",
@@ -60,7 +63,7 @@ type Answer = BlockResult | "untrusted" | "norunner" | "hold" | "slow" | "failed
 
 function app(id: string, kind: string, results: Answer[] = [], lang = "py", search = "") {
   const seen: Seen[] = [];
-  let cases: { id: string; symbol_id: string; name: string; inputs: unknown; created_at: string }[] = [];
+  let cases = saved;
   let runs = 0;
   const jobs: Record<string, BlockResult | "hold" | "cancelled" | "failed"> = {};
   const retried = new Set<string>();
@@ -183,6 +186,7 @@ async function runTab() {
 afterEach(() => {
   cleanup();
   params = undefined;
+  saved = [];
 });
 
 describe("block runs", () => {
@@ -253,6 +257,44 @@ describe("block runs", () => {
     ).toEqual([{ init_args: [2.5], args: [3, "wide one"] }]);
   });
 
+  it("loads a case into the parameters' fields, and as JSON when it does not fit them (RUN-02)", async () => {
+    params = {
+      params: [param("by", { type: "int" }), param("label", { type: "str", default: "''" }), param("tag")],
+      init: [param("w", { type: "float" })],
+    };
+    const id = "py:app/area.py:Shape.scale";
+    const at = (name: string, inputs: unknown): Case => ({ id: name, symbol_id: id, name, inputs, created_at: "" });
+    saved = [
+      at("small", { init_args: [2.5], args: [3], kwargs: { tag: "5" } }),
+      at("old", { init_args: [1], args: [1, "a", 2, 9] }),
+    ];
+    const { seen } = app(id, "method", [RETURNED, RETURNED]);
+    const { user, panel } = await runTab();
+    const label = await within(panel).findByRole("textbox", { name: "label str" });
+    await user.type(label, "left over");
+    await user.click(await within(panel).findByRole("button", { name: "Load small" }));
+    const texts = () =>
+      within(panel)
+        .getAllByRole<HTMLInputElement>("textbox")
+        .map((x) => x.value);
+    expect(texts()).toEqual(["2.5", "3", "", '"5"', ""]); // the last is the case's name
+    await user.click(within(panel).getByRole("button", { name: "Run" }));
+    await within(panel).findByText("Returned int in 41 ms.");
+    await user.click(within(panel).getByRole("button", { name: "Load old" }));
+    expect(within(panel).getByText(/^old does not fit the parameters as they are now/)).toBeTruthy();
+    expect(within(panel).getByRole<HTMLInputElement>("textbox", { name: "Arguments" }).value).toBe('[1,"a",2,9]');
+    expect(within(panel).getByRole<HTMLInputElement>("textbox", { name: "w float" }).value).toBe("1");
+    await user.click(within(panel).getByRole("button", { name: "Run" }));
+    const sent = () => seen.filter((x) => x.url.pathname.endsWith("/blocks/run")).map((x) => x.body);
+    await waitFor(() => expect(sent()).toHaveLength(2));
+    expect(sent()).toMatchObject([
+      { inputs: { init_args: [2.5], args: [3], kwargs: { tag: "5" } } },
+      { inputs: { init_args: [1], args: [1, "a", 2, 9] } },
+    ]);
+    await user.click(within(panel).getByRole("button", { name: "Use a field for each" }));
+    expect(texts()).toEqual(["1", "", "", "", ""]);
+  });
+
   it("asks for the whole list where the parameters are not known", async () => {
     params = { params: [], init: null };
     const { seen } = app("py:app/area.py:Child.go", "method", [RETURNED]);
@@ -298,6 +340,34 @@ describe("block runs", () => {
       "?",
       "a",
     ]);
+  });
+
+  it("takes names JavaScript objects have already as text and as parameters", () => {
+    expect(readValue("constructor", null)).toEqual({ value: "constructor" });
+    expect(fill([param("constructor", { default: "1" }), param("toString")], { toString: "2" }, true)).toEqual({
+      args: [],
+      kwargs: { toString: 2 },
+    });
+  });
+
+  it("spreads a saved call over the parameters, or says it does not fit", () => {
+    const ps = [
+      param("a", { type: "str" }),
+      param("b", { default: "1" }),
+      param("more", { kind: "rest", required: false }),
+      param("d", { kind: "keyword", default: "3" }),
+      param("rest", { kind: "keywords", required: false }),
+    ];
+    const call = { args: ["x y", null, 3, "z"], kwargs: { d: " s", e: 7 } };
+    const typed = spread(ps, call.args, call.kwargs);
+    expect(typed).toEqual({ a: "x y", b: "null", more: '[3,"z"]', d: '" s"', rest: '{"e":7}' });
+    expect(fill(ps, typed ?? {}, true)).toEqual(call);
+    expect(spread(ps)).toEqual({});
+    expect(spread(ps, ["", "True"])).toEqual({ a: '""', b: '"True"' });
+    expect(spread(ps, [5])).toBeUndefined(); // a number, for text
+    expect(spread(ps, ["x"], { a: "y" })).toBeUndefined(); // given twice
+    expect(spread(ps.slice(0, 2), ["x", 1, 2])).toBeUndefined();
+    expect(spread(ps.slice(0, 2), ["x"], { z: 1 })).toBeUndefined();
   });
 
   it("leaves an empty parameter out, and passes the ones after it by name in Python", () => {

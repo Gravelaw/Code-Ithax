@@ -11,7 +11,7 @@ import re
 from typing import Any
 
 from codeithax.runner.cpp_blocks import named as cpp_named
-from codeithax.services.blocks import _decorator_name, target
+from codeithax.services.blocks import _decorator_name, _overload_key, target
 from codeithax.services.workspaces import Workspace
 from codeithax.store.repo import SymbolRow
 
@@ -26,7 +26,7 @@ def describe(ws: Workspace, symbol_id: str) -> dict[str, Any]:
     if sym.lang == "py":
         params, init = _python(ws, sym)
     elif sym.lang == "cpp":
-        params, init = _from_signature(sym), _cpp_init(ws, sym)
+        params, init = _cpp_params(ws, sym), _cpp_init(ws, sym)
     else:
         params, init = _from_signature(sym), _js_init(ws, sym)
     return {"params": params, "init": init if method else []}
@@ -213,12 +213,35 @@ def _head(ws: Workspace, sym: SymbolRow) -> str:
     return "\n".join(lines[sym.start_line - 1 : sym.end_line]).split("{")[0]
 
 
+def _written(ws: Workspace, sym: SymbolRow) -> list[SymbolRow]:
+    """The block wherever it is declared or defined with these parameters, itself included: a header's
+    declaration has the ``static`` and the defaults that its definition does not repeat."""
+    qualname = sym.qualname.split("#")[0]
+    mine = _overload_key(sym.signature or "", sym.name, sym.id)
+    return [
+        s
+        for s in ws.store.symbols_named(sym.name, "cpp")
+        if s.qualname.split("#")[0] == qualname and _overload_key(s.signature or "", sym.name, s.id) == mine
+    ]
+
+
+def _cpp_params(ws: Workspace, sym: SymbolRow) -> list[Param] | None:
+    params = _from_signature(sym)
+    if params is None:
+        return None
+    for other in _written(ws, sym):
+        for p, q in zip(params, _from_signature(other) or [], strict=False):
+            if p["default"] is None and q["default"] is not None:
+                p.update(default=q["default"], required=False)
+    return params
+
+
 def _cpp_init(ws: Workspace, sym: SymbolRow) -> list[Param] | None:
     """The class's one constructor's; None with several, or none written."""
     parts = sym.qualname.split("#")[0].split("::")
     if len(parts) < 2:
         return None
-    if re.match(r"\s*static\b", sym.signature or ""):
+    if any(re.match(r"\s*static\b", s.signature or "") for s in _written(ws, sym)):
         return []
     maker = "::".join([*parts[:-1], parts[-2]])
     found = [s for s in ws.store.symbols_named(parts[-2], "cpp") if s.qualname.split("#")[0] == maker]

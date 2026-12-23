@@ -20,7 +20,7 @@ export function readValue(typed: string, type: string | null): { value: unknown 
   } catch {
     if (TEXT.test(type ?? ""))
       return text === "None" && /None|Optional/.test(type ?? "") ? { value: null } : { value: text };
-    if (text in PYTHON) return { value: PYTHON[text] };
+    if (Object.hasOwn(PYTHON, text)) return { value: PYTHON[text] };
     // Something that begins as JSON does is a slip in it, not text.
     return /^[[{"\d-]/.test(text) || NOT_TEXT.test(type ?? "") ? undefined : { value: text };
   }
@@ -28,13 +28,16 @@ export function readValue(typed: string, type: string | null): { value: unknown 
   return value === null && /null|undefined|None|Optional/.test(type ?? "") ? { value } : { value: text };
 }
 
+/** Own keys only: a parameter may be called `constructor`. */
+const typedFor = (typed: Record<string, string>, p: Param) => (Object.hasOwn(typed, p.name) ? typed[p.name] : "") ?? "";
+
 /** The typed fields (by parameter name) as a call's arguments, or what is wrong with them. One left empty is
  * left out, so its default holds; in Python the ones after it then go by name. */
 export function fill(params: Param[], typed: Record<string, string>, python: boolean): Filled | string {
   const out: Filled = { args: [], kwargs: {} };
   let skipped: string | undefined;
   for (const p of params) {
-    const text = (typed[p.name] ?? "").trim();
+    const text = typedFor(typed, p).trim();
     if (!text) {
       if (p.required) return `${p.name} needs a value.`;
       if (p.kind.startsWith("positional")) skipped ??= p.name;
@@ -56,6 +59,52 @@ export function fill(params: Param[], typed: Record<string, string>, python: boo
     else out.args.push(value);
   }
   return out;
+}
+
+/** A value as it would be typed for a parameter: text without quotes when it reads back as the same text,
+ * else JSON. Undefined: nothing typed there gives this value (a number for a text parameter). */
+function write(value: unknown, type: string | null): string | undefined {
+  const json = JSON.stringify(value);
+  const forms = typeof value === "string" && value && value.trim() === value ? [value, json] : [json];
+  return forms.find((f) => {
+    const read = readValue(f, type);
+    return read && JSON.stringify(read.value) === json;
+  });
+}
+
+/** `fill` the other way round: a saved call's arguments as the fields to type. Undefined when they do not fit
+ * these parameters (the code changed since, say). */
+export function spread(
+  params: Param[],
+  args: unknown[] = [],
+  kwargs: Record<string, unknown> = {},
+): Record<string, string> | undefined {
+  const values = new Map<Param, unknown>();
+  const byOrder = params.filter((p) => p.kind.startsWith("positional"));
+  args.slice(0, byOrder.length).forEach((v, i) => {
+    values.set(byOrder[i] as Param, v);
+  });
+  const more = args.slice(byOrder.length);
+  const rest = params.find((p) => p.kind === "rest");
+  if (more.length > 0 && !rest) return undefined;
+  if (more.length > 0 && rest) values.set(rest, more);
+  const others: [string, unknown][] = [];
+  for (const [name, v] of Object.entries(kwargs)) {
+    const p = params.find((x) => x.name === name && (x.kind === "positional" || x.kind === "keyword"));
+    if (p && values.has(p)) return undefined;
+    if (p) values.set(p, v);
+    else others.push([name, v]);
+  }
+  const keywords = params.find((p) => p.kind === "keywords");
+  if (others.length > 0 && !keywords) return undefined;
+  if (others.length > 0 && keywords) values.set(keywords, Object.fromEntries(others));
+  const out: [string, string][] = [];
+  for (const [p, v] of values) {
+    const text = write(v, p.kind === "rest" || p.kind === "keywords" ? "list" : p.type);
+    if (text === undefined) return undefined;
+    out.push([p.name, text]);
+  }
+  return Object.fromEntries(out);
 }
 
 function hintOf(p: Param): string {
@@ -83,7 +132,7 @@ export function ParamFields(props: {
           </span>
           <input
             className="cx-input cx-mono"
-            value={props.typed[p.name] ?? ""}
+            value={typedFor(props.typed, p)}
             placeholder={hintOf(p)}
             aria-required={p.required}
             onChange={(e) => props.onChange({ ...props.typed, [p.name]: e.target.value })}
