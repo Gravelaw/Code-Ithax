@@ -82,6 +82,8 @@ class Definition:
     docstring: str | None = None
     body_hash: bytes | None = None
     is_test: bool = False
+    getter: bool = False  # Python: a property, which runs where it is read (ADR-87)
+    setter: bool = False  # Python: what sets or deletes a property, which no read runs
     overload: str | None = None  # C++: a hash of the parameter types (core.ids.overload_tag)
     # C++ functions: the arguments it needs by the defaults this declaration shows, and the most it
     # takes (None when variadic). None for anything else.
@@ -114,6 +116,9 @@ class Reference:
     # A name the referring function or one around it binds itself (a parameter, an assignment): nothing
     # outside is its target, so no tier but the precise one binds it (stored as refs.how 'hidden').
     hidden: bool = False
+    # Python: an argument of a call (`call(services.list_tests)`), kept though a local name leads to it, so
+    # the precise tier can say which function was handed on.
+    passed: bool = False
 
 
 @dataclass(slots=True)
