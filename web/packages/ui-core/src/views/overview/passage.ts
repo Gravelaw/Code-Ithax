@@ -15,7 +15,7 @@ let open: Passage | undefined;
 export function endPassage(): void {
   window.clearTimeout(open?.timer);
   open = undefined;
-  for (const ghost of document.querySelectorAll(".cx-ghost")) ghost.remove();
+  for (const ghost of document.querySelectorAll(".cx-passage")) ghost.remove();
 }
 
 const boxIn = (figure: HTMLElement, id: string) =>
@@ -25,7 +25,7 @@ function picture(figure: HTMLElement): HTMLElement {
   const at = figure.getBoundingClientRect();
   const seen = figure.closest(".cx-main")?.getBoundingClientRect() ?? at;
   const ghost = figure.cloneNode(true) as HTMLElement;
-  ghost.classList.add("cx-ghost");
+  ghost.classList.add("cx-passage");
   ghost.inert = true;
   ghost.removeAttribute("tabindex");
   ghost.setAttribute("aria-hidden", "true");

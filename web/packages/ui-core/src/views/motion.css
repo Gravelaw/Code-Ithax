@@ -111,7 +111,7 @@ details[open] > :not(summary),
     stroke var(--duration-fast) var(--ease-enter);
 }
 /* The picture of a drawing that was left (overview/passage.ts). */
-.cx-ghost {
+.cx-passage {
   position: fixed;
   z-index: 2;
   box-sizing: border-box;

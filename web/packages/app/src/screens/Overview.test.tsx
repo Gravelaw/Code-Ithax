@@ -418,7 +418,7 @@ describe("overview", () => {
     // Every drawing is 1000 wide at (300, 200), and app/api's box a quarter of that at (500, 260).
     const rect = Element.prototype.getBoundingClientRect;
     Element.prototype.getBoundingClientRect = function (this: Element) {
-      if (this.matches("figure, figure > svg, .cx-ghost")) return new DOMRect(300, 200, 1000, 600);
+      if (this.matches("figure, figure > svg, .cx-passage")) return new DOMRect(300, 200, 1000, 600);
       if (this.matches('[data-box="app/api"]')) return new DOMRect(500, 260, 250, 50);
       return rect.call(this);
     };
@@ -432,26 +432,26 @@ describe("overview", () => {
     const grown = slides.filter((s) => s.el.matches("figure > svg")).at(-1);
     expect([grown?.frames[0]?.transform, grown?.frames.at(-1)?.transform, grown?.ms]).toEqual([IN_BOX, "none", 350]);
     // The folders stay as a picture that takes no clicks and is not read out, and fade away.
-    const ghost = document.querySelector<HTMLElement>(".cx-ghost");
+    const ghost = document.querySelector<HTMLElement>(".cx-passage");
     expect([ghost?.inert, ghost?.getAttribute("aria-hidden")]).toEqual([true, "true"]);
     act(() => slides.find((s) => s.el === ghost)?.done());
-    expect(document.querySelector(".cx-ghost")).toBeNull();
+    expect(document.querySelector(".cx-passage")).toBeNull();
 
     await user.click(screen.getByRole("button", { name: "← Back to folders" }));
     await screen.findByRole("button", { name: "api 2 files · 9 symbols" });
-    const files = document.querySelector(".cx-ghost");
+    const files = document.querySelector(".cx-passage");
     const shrunk = slides.find((s) => s.el === files);
     expect([shrunk?.frames.at(-1)?.transform, shrunk?.ms]).toEqual([IN_BOX, 350]);
     // Another screen leaves no picture behind, also in mid-move.
     await user.click(screen.getByRole("link", { name: "Flows" }));
-    await waitFor(() => expect(document.querySelector(".cx-ghost")).toBeNull());
+    await waitFor(() => expect(document.querySelector(".cx-passage")).toBeNull());
   });
 
   it("opens a folder at once, with no picture of the last drawing, when motion is off", async () => {
     const user = userEvent.setup();
     setup({ at: "/overview?path=app&level=folder" });
     await user.dblClick(await screen.findByRole("button", { name: "api 2 files · 9 symbols" }));
-    expect(document.querySelector(".cx-ghost")).toBeNull();
+    expect(document.querySelector(".cx-passage")).toBeNull();
   });
 
   it("drops the picture of the last drawing when the next takes too long, and never copies a very large one", async () => {
@@ -459,12 +459,12 @@ describe("overview", () => {
     withMotion();
     setup({ at: "/overview?path=app&level=folder", files: new Promise(() => {}) });
     await user.dblClick(await screen.findByRole("button", { name: "api 2 files · 9 symbols" }));
-    expect(document.querySelector(".cx-ghost")).toBeTruthy();
-    await waitFor(() => expect(document.querySelector(".cx-ghost")).toBeNull(), { timeout: 2000 });
+    expect(document.querySelector(".cx-passage")).toBeTruthy();
+    await waitFor(() => expect(document.querySelector(".cx-passage")).toBeNull(), { timeout: 2000 });
     cleanup();
     setup({ busy: 300, files: new Promise(() => {}) }); // with hub, one box more than is copied
     await user.dblClick(await screen.findByRole("button", { name: "f0 2 files · 9 symbols" }));
-    expect(document.querySelector(".cx-ghost")).toBeNull();
+    expect(document.querySelector(".cx-passage")).toBeNull();
   });
 
   it("drops the picture of the last drawing when the opened folder has nothing to draw", async () => {
@@ -478,9 +478,9 @@ describe("overview", () => {
       }),
     });
     await user.dblClick(await screen.findByRole("button", { name: "f0 2 files · 9 symbols" })); // it holds no files
-    expect(document.querySelector(".cx-ghost")).toBeTruthy();
+    expect(document.querySelector(".cx-passage")).toBeTruthy();
     answer();
-    await waitFor(() => expect(document.querySelector(".cx-ghost")).toBeNull(), { timeout: 500 });
+    await waitFor(() => expect(document.querySelector(".cx-passage")).toBeNull(), { timeout: 500 });
   });
 
   it("glides a zoom, at once in a drawing of more than 300 boxes, and starts another view at 100%", async () => {
