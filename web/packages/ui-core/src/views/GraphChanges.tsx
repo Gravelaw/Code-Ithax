@@ -191,8 +191,8 @@ export function GraphChanges({ ws, prefix }: { ws: string; prefix: string }) {
             </p>
           )}
           {openError && <p className="cx-empty">{openError}</p>}
-          <EdgeList label="Edges added" sign="+" edges={g.added} open={open} />
-          <EdgeList label="Edges removed" sign="−" edges={g.removed} open={open} />
+          <EdgeList label="Connections added" sign="+" edges={g.added} open={open} />
+          <EdgeList label="Connections removed" sign="−" edges={g.removed} open={open} />
         </>
       )}
     </section>

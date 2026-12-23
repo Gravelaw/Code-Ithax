@@ -489,7 +489,7 @@ describe("changes", () => {
     expect([req?.get("from_rev"), req?.get("to_rev"), req?.get("prefix")]).toEqual(["HEAD", "working", ""]);
     // The target's note: none when resolved in the file or through an import.
     expect(
-      within(within(block).getByRole("list", { name: "Edges added" }))
+      within(within(block).getByRole("list", { name: "Connections added" }))
         .getAllByRole("listitem")
         .map((li) => li.textContent),
     ).toEqual([
@@ -497,7 +497,7 @@ describe("changes", () => {
       "+ area calls helpers line 4 · matched by name only",
       "+ app/area.py imports app/geo.py line 1",
     ]);
-    expect(within(block).getByRole("list", { name: "Edges removed" }).textContent).toBe(
+    expect(within(block).getByRole("list", { name: "Connections removed" }).textContent).toBe(
       "− helpers imports math.hypot line 1 · no symbol known",
     );
     // A source the index no longer holds says so rather than open a missing symbol.

@@ -456,14 +456,17 @@ class _GitProgram:
     def _batch_program(self) -> subprocess.Popen[bytes]:
         """The running ``git cat-file --batch``, started when there is none. Hold the lock."""
         if self._batch is None or self._batch.poll() is not None:
-            self._batch = subprocess.Popen(
-                self._cmd(["cat-file", "--batch"]),
-                cwd=self.root,
-                env=self._env(),
-                stdin=subprocess.PIPE,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.DEVNULL,
-            )
+            try:
+                self._batch = subprocess.Popen(
+                    self._cmd(["cat-file", "--batch"]),
+                    cwd=self.root,
+                    env=self._env(),
+                    stdin=subprocess.PIPE,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.DEVNULL,
+                )
+            except OSError as e:
+                raise HistoryError(f"git cat-file could not start: {e}") from e
         return self._batch
 
     def close(self) -> None:

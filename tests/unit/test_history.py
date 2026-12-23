@@ -708,7 +708,7 @@ def test_reading_goes_on_after_the_git_program_ended(tmp_path: Path, monkeypatch
         assert git.blob(oid) is None
         # Not started at all: an error, never "not there", which would leave the file out of the history.
         monkeypatch.setattr(git, "_cmd", lambda args: [str(tmp_path / "no-such-program")])
-        with pytest.raises(OSError):
+        with pytest.raises(HistoryError, match="could not start"):
             git.blob(oid)
         monkeypatch.undo()
         assert git.blob(oid) == ADD.encode()
