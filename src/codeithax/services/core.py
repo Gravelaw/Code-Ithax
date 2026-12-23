@@ -720,6 +720,7 @@ class Services:
                 raise CodeIthaxError("not_found", f"no symbol {symbol_id}")
             return {
                 **asdict(sym),
+                "getter": bool(store.getters([symbol_id])),  # its readers run it: nothing hands it on (ADR-87)
                 "children": [asdict(c) for c in store.children(symbol_id)],
                 "callers": [asdict(e) for e in store.edges(symbol_id, "in", kinds, include_disputed=include_disputed)],
                 "callees": [asdict(e) for e in store.edges(symbol_id, "out", kinds, include_disputed=include_disputed)],

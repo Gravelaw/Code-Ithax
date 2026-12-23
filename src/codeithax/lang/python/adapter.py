@@ -274,6 +274,32 @@ def _is_target(node: Node) -> bool:
     )
 
 
+def _is_deleted(node: Node) -> bool:
+    """Whether ``del`` removes this name or attribute, alone or in a list."""
+    p = node.parent
+    while p is not None and (p.type in _PATTERNS or p.type == "expression_list"):
+        p = p.parent
+    return p is not None and p.type == "delete_statement"
+
+
+_GETTERS = frozenset({"property", "cached_property", "abstractproperty"})
+
+
+def _decorators(node: Node) -> set[str]:
+    """The last names of a decorated definition's decorators written without a call: ``cached_property`` for
+    ``@functools.cached_property``."""
+    found = [c.named_children[0] for c in node.children if c.type == "decorator" and c.named_children]
+    return {_text(n).rsplit(".", 1)[-1] for n in found}
+
+
+def _is_argument(node: Node) -> bool:
+    """Whether an expression is an argument of a call, positional or by keyword."""
+    p = node.parent
+    if p is not None and p.type == "keyword_argument" and node == p.child_by_field_name("value"):
+        p = p.parent
+    return p is not None and p.type == "argument_list" and p.parent is not None and p.parent.type == "call"
+
+
 def _docstring(body: Node | None) -> str | None:
     """The string a module, class or function starts with (comments before it do not count)."""
     first = next((n for n in body.named_children if n.type != "comment"), None) if body is not None else None
@@ -292,6 +318,12 @@ class _Extractor:
         self._anon: Counter[str] = Counter()
         self._module_names: dict[str, str] = {}  # top-level name -> qualname
         self._class_members: dict[str, dict[str, str]] = {}
+        self._module_bound: set[str] = set()  # every name module code binds, also by unpacking, `for` or `with`
+        self._getters: set[str] = set()  # qualnames of properties
+        # What `self` and `cls` stand for in a function, nested ones too: the class of the method around it.
+        self._self_class: dict[str, dict[str, str]] = {}
+        self._self_reads: set[int] = set()  # ids of the `self.x` reads that are no argument
+        self._arguments: list[Reference] = []  # dotted arguments of calls whose first name no local hides
         # owner qualname -> (names local to it, names it declares global); module code has neither
         self._scopes: dict[str, tuple[set[str], set[str]]] = {}
         # owner -> names its own imports bind, or its enclosing functions' imports bind (read through them)
@@ -323,6 +355,7 @@ class _Extractor:
                 docstring=_docstring(root),
             )
         )
+        self._module_bound = _bound_names(root)[0]
         self._scan_block(root, parent_q=None, class_q=None, owner_q=module_q)
         self._resolve_locals()
         self.facts.parse_errors = _count_errors(root)
@@ -384,8 +417,12 @@ class _Extractor:
                 docstring=_docstring(body),
                 body_hash=_body_hash(node),
                 is_test=is_test,
+                getter=bool(_GETTERS & _decorators(outer)),
+                setter=bool({"setter", "deleter"} & _decorators(outer)),
             )
         )
+        if self.facts.definitions[-1].getter:
+            self._getters.add(qual)
         if parent_q is None:
             self._module_names.setdefault(name, qual)
         elif parent_q in self._own:  # a function's own definition; a class body is no enclosing scope
@@ -396,6 +433,11 @@ class _Extractor:
             local, glob, imported, any_import = _bound_names(body)
             local |= _parameters(node.child_by_field_name("parameters"))
             self._own[qual] = local - glob
+            if class_q:
+                self._self_class[qual] = {"self": class_q, "cls": class_q}
+            else:  # a nested function may bind one of them itself
+                around = self._self_class.get(parent_q or "", {})
+                self._self_class[qual] = {name: cls for name, cls in around.items() if name not in local}
             self._any_import[qual] = any_import
             # A closure sees its enclosing functions' names, even through a class between them.
             local = (local | self._closures.get(parent_q or "", set())) - glob
@@ -571,6 +613,38 @@ class _Extractor:
                 Reference(owner_q, last, kind, at.start_point[0] + 1, at.start_point[1], None, None, qual or None)
             )
 
+        own_class = self._self_class.get(owner_q, {})
+
+        def of_self(dotted: str, hidden: frozenset[str]) -> str | None:
+            """`size` in `self.size` and in `self.size.width`, when ``self`` is the method's own."""
+            head, _, rest = dotted.partition(".")
+            mine = head in own_class and head not in hidden
+            return rest.partition(".")[0] or None if mine else None
+
+        def read_of_self(target: Node, dotted: str, hidden: frozenset[str]) -> None:
+            """The read of `self.size`, on its own or on the way to `self.size.width` and `self.size.show()`:
+            kept when `size` is a property of the class, as reading it runs it."""
+            name = of_self(dotted, hidden)
+            if name is not None:
+                ref(EdgeKind.READS, target, f"{dotted.partition('.')[0]}.{name}")
+                refs[-1].passed = True
+                refs[-1].local_target = f"__member__:{own_class[dotted.partition('.')[0]]}:{name}"
+                self._self_reads.add(id(refs[-1]))
+
+        def passed(target: Node, dotted: str, hidden: frozenset[str]) -> None:
+            """A function handed to a call through a local name: a nested function, a method of ``self`` or an
+            attribute of a parameter (`call(services.list_tests)`). The first two bind here; the third is
+            stored hidden, so only the precise tier says what it is."""
+            name, argument, on_the_way = of_self(dotted, hidden), _is_argument(target), dotted.count(".") > 1
+            if argument and ("." in dotted or dotted not in glob):
+                ref(EdgeKind.READS, target, dotted)
+                refs[-1].passed = True
+                if name is not None and not on_the_way:
+                    refs[-1].local_target = f"__member__:{own_class[dotted.partition('.')[0]]}:{name}"
+            # After the whole name: an entry point's handler is the first reference at its place.
+            if on_the_way or not (argument or _is_target(target) or _is_deleted(target)):
+                read_of_self(target, dotted, hidden)
+
         def write(target: Node, hidden: frozenset[str]) -> None:
             """An assignment target: a global name, an attribute or a subscript, or a tuple of them."""
             if target.type == "identifier":
@@ -587,8 +661,15 @@ class _Extractor:
             dotted = _dotted(target)
             if dotted is None:
                 return False
-            if not shadowed(dotted.partition(".")[0], hidden):
+            head = dotted.partition(".")[0]
+            if not shadowed(head, hidden):
                 ref(kind, target, dotted)
+                if kind == EdgeKind.READS and dotted != head and _is_argument(target):
+                    self._arguments.append(refs[-1])
+            elif kind == EdgeKind.READS:
+                passed(target, dotted, hidden)
+            elif dotted.count(".") > 1:  # `self.size.width = 1` reads `size` to get there
+                read_of_self(target, dotted, hidden)
             return True
 
         stack: list[tuple[Node, frozenset[str]]] = [(node, frozenset())]
@@ -626,11 +707,15 @@ class _Extractor:
                     refs.append(call)
                     # The object is read through the call's qualifier; only a computed one is walked.
                     kids = [c for c in kids if c != fn]
-                    if obj is not None and _dotted(obj) is None:
+                    if obj is not None and (dotted := _dotted(obj)) is None:
                         kids.append(obj)
+                    elif obj is not None and dotted is not None:
+                        read_of_self(obj, dotted, hidden)
             elif t == "identifier":
                 if not _is_target(n) and not shadowed(_text(n), hidden):
                     ref(EdgeKind.READS, n, _text(n))
+                elif _text(n) not in hidden:  # a lambda's or a comprehension's own name is no nested function
+                    passed(n, _text(n), hidden)
                 continue
             elif t == "attribute":
                 if use(n, EdgeKind.READS, hidden):
@@ -641,6 +726,8 @@ class _Extractor:
                     continue
                 if not shadowed(_text(n).partition(".")[0], hidden):
                     ref(EdgeKind.READS, n, _text(n))
+                else:
+                    read_of_self(n, _text(n), hidden)
                 continue
             elif t == "keyword_pattern":
                 kids = kids[1:]  # `x=` names an attribute of the matched object
@@ -653,6 +740,8 @@ class _Extractor:
                     ref(EdgeKind.WRITES, left, _text(left))
                 elif left is not None:
                     write(left, hidden)
+                    if t == "augmented_assignment" and (dotted := _dotted(left)) is not None and dotted.count(".") == 1:
+                        read_of_self(left, dotted, hidden)
             elif t in _COMPREHENSIONS:
                 clauses = [c for c in kids if c.type == "for_in_clause"]
                 names: set[str] = set()
@@ -687,10 +776,22 @@ class _Extractor:
 
     def _resolve_locals(self) -> None:
         aliases = {i.alias for i in self.facts.imports}
+        for r in self._arguments:  # `call(service.fetch)`: `service` is the module's own variable or class
+            head = str(r.qualifier).split(".")[0]
+            if (head in self._module_names or head in self._module_bound) and head not in aliases:
+                r.passed = True
+                if r.qualifier in self._class_members:
+                    r.local_target = f"__member__:{r.qualifier}:{r.name}"
 
         def resolvable(r: Reference) -> bool:
             if r.kind not in (EdgeKind.READS, EdgeKind.WRITES):
                 return True
+            if id(r) in self._self_reads:
+                _, cls, attr = str(r.local_target).split(":", 2)
+                return self._class_members.get(cls, {}).get(attr) in self._getters
+            if r.passed:  # a bare name is kept only when it names a function or class defined around it
+                found = None if r.qualifier else self._enclosing(r.src_qualname, r.name)
+                return bool(r.qualifier) or found not in (None, _HIDDEN, _IMPORTED)
             if r.qualifier:
                 return r.qualifier.split(".")[0] in aliases
             return r.name in self._module_names or r.name in aliases
@@ -700,6 +801,9 @@ class _Extractor:
             if r.local_target and r.local_target.startswith("__member__:"):
                 _, cls, attr = r.local_target.split(":", 2)
                 r.local_target = self._class_members.get(cls, {}).get(attr)
+                r.hidden = r.passed and r.local_target is None
+            elif r.passed and r.qualifier:
+                r.hidden = True
             elif r.local_target is None and r.qualifier is None and r.kind != EdgeKind.IMPORTS:
                 # Bases are evaluated outside the class body, so its imports do not apply to them.
                 own = r.kind != EdgeKind.INHERITS and r.src_qualname in self._scopes

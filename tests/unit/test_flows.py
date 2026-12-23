@@ -3,6 +3,7 @@ and flows walked from an entry point or through a symbol, with coverage confirma
 
 from __future__ import annotations
 
+import threading
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -11,7 +12,9 @@ import httpx
 import pytest
 
 from codeithax.core.errors import CodeIthaxError
+from codeithax.core.models import EdgeKind
 from codeithax.index.indexer import index_workspace
+from codeithax.index.upgrade import upgrade_calls
 from codeithax.lang.cpp.adapter import CppAdapter
 from codeithax.lang.javascript.adapter import JavaScriptAdapter
 from codeithax.lang.python.adapter import PythonAdapter
@@ -377,5 +380,355 @@ def test_test_fixtures_come_after_the_project_entry_points_and_kinds_are_counted
         assert [e["path"] for e in out["entries"]] == ["b/tool.py", "a/fixtures/demo.py", "tests/test_x.py"]
         assert out["by_kind"] == {"main": 2, "test": 1} and out["total"] == 3
         assert services.entry_points(wid, kind="test")["by_kind"] == {"test": 1}
+    finally:
+        services.close()
+
+
+# `fetch` is defined once in the project, so a guess by its name would bind it.
+PASSED = {
+    "app/__init__.py": "",
+    "app/service.py": (
+        "LIMIT = 3\n\n\nclass Service:\n    def fetch(self, n):\n        return self.load()\n\n"
+        "    def load(self):\n        return LIMIT\n"
+    ),
+    "app/api.py": (
+        "from fastapi import FastAPI\nfrom app.service import LIMIT, Service\n\n\n"
+        "def call(fn, *args):\n    return fn(*args)\n\n\n"
+        "def create(service: Service):\n    app = FastAPI()\n\n"
+        '    @app.get("/items")\n    def items():\n        return call(service.fetch, LIMIT)\n\n'
+        "    return app\n"
+    ),
+}
+
+
+def _open(tmp_path: Path, files: dict[str, str]) -> tuple[Services, str]:
+    for rel, text in files.items():
+        (tmp_path / "p" / rel).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / "p" / rel).write_text(text)
+    services = Services(workers=1)
+    wid = str(services.open_workspace(tmp_path / "p")["id"])
+    ws = services.workspaces.get(wid)
+    index_workspace(ws.root, ws.store)
+    return services, wid
+
+
+def test_a_flow_goes_on_through_a_function_handed_on_by_name(tmp_path: Path) -> None:
+    services, wid = _open(tmp_path, PASSED)
+    try:
+        ws = services.workspaces.get(wid)
+        entry = "py:app/api.py:create.items"
+        steps = [_short(s["id"]) for s in services.trace_flow(wid, entry_id=entry)["flows"][0]["steps"]]
+        assert steps == ["app/api.py:create.items", "app/api.py:call"]  # what `service` is, only Jedi can say
+        upgrade_calls(ws.root, ws.store, threading.Lock())
+        flow = services.trace_flow(wid, entry_id=entry)["flows"][0]
+        assert {(_short(e["dst"]), e["passed"]) for e in flow["edges"]} == {
+            ("app/api.py:call", False),
+            ("app/service.py:Service.fetch", True),
+            ("app/service.py:Service.load", False),
+        }  # LIMIT is handed on too, and is no step: it runs nothing
+        back = services.trace_flow(wid, symbol_id="py:app/service.py:Service.load")["flows"]
+        assert [(f["entry"]["id"], [e["passed"] for e in f["edges"]]) for f in back] == [(entry, [True, False])]
+        assert services.trace_flow(wid, symbol_id="py:app/service.py:LIMIT")["flows"] == []
+        # The target goes away and comes back: what was only ever Jedi's to say is not guessed by its name.
+        service = ws.root / "app/service.py"
+        service.write_text(PASSED["app/service.py"].replace("def fetch", "def things"))
+        index_workspace(ws.root, ws.store)
+        service.write_text(PASSED["app/service.py"])
+        index_workspace(ws.root, ws.store)
+        assert not [e for e in ws.store.edge_snapshot() if e[0] == entry and e[1].endswith("Service.fetch")]
+    finally:
+        services.close()
+
+
+def test_a_function_both_called_and_handed_on_is_one_call(tmp_path: Path) -> None:
+    code = "def work():\n    pass\n\n\ndef run(fn):\n    fn()\n\n\ndef go():\n    run(work)\n    work()\n\n\n"
+    services, wid = _open(tmp_path, {"m.py": code + "if __name__ == '__main__':\n    go()\n"})
+    try:
+        edges = services.trace_flow(wid, entry_id="py:m.py:<module>")["flows"][0]["edges"]
+        assert [(_short(e["src"]), _short(e["dst"]), e["passed"]) for e in edges] == [
+            ("m.py:<module>", "m.py:go", False),
+            ("m.py:go", "m.py:run", False),
+            ("m.py:go", "m.py:work", False),
+        ]
+    finally:
+        services.close()
+
+
+def test_a_property_runs_where_it_is_read_and_is_not_handed_on(tmp_path: Path) -> None:
+    code = (
+        "import functools\n\n\nclass TestC:\n    @property\n    def size(self):\n        return self.count()\n\n"
+        "    @functools.cached_property\n    def kept(self):\n        return 1\n\n"
+        "    def count(self):\n        return 1\n\n    def test_go(self):\n"
+        "        print(self.size, self.kept, self.count)\n"
+    )
+    services, wid = _open(tmp_path, {"m.py": code})
+    try:
+        flow = services.trace_flow(wid, entry_id="py:m.py:TestC.test_go")["flows"][0]
+        got = {(_short(e["src"]), _short(e["dst"])): e["passed"] for e in flow["edges"]}
+        assert got == {
+            ("m.py:TestC.test_go", "m.py:TestC.size"): False,
+            ("m.py:TestC.test_go", "m.py:TestC.kept"): False,
+            ("m.py:TestC.test_go", "m.py:TestC.count"): True,
+            ("m.py:TestC.size", "m.py:TestC.count"): False,
+        }
+        assert [services.get_symbol(wid, f"py:m.py:TestC.{n}")["getter"] for n in ("size", "kept", "count")] == [
+            True,
+            True,
+            False,
+        ]
+    finally:
+        services.close()
+
+
+def test_a_flow_goes_through_a_property_read_on_the_way_to_a_call(tmp_path: Path) -> None:
+    code = (
+        "class Link:\n    def send(self):\n        pass\n\n\nclass TestC:\n    @property\n    def conn(self):\n"
+        "        return self.make()\n\n    def make(self):\n        return Link()\n\n"
+        "    def test_go(self):\n        self.conn.send()\n"
+    )
+    services, wid = _open(tmp_path, {"m.py": code})
+    try:
+        flow = services.trace_flow(wid, entry_id="py:m.py:TestC.test_go")["flows"][0]
+        got = {(_short(e["src"]), _short(e["dst"])) for e in flow["edges"]}
+        assert {("m.py:TestC.test_go", "m.py:TestC.conn"), ("m.py:TestC.conn", "m.py:TestC.make")} <= got
+    finally:
+        services.close()
+
+
+@pytest.mark.parametrize(
+    ("line", "reads"),
+    [
+        ("self.p.go()", 1),
+        ("self.p.a.go()", 1),
+        ("return self.p.a", 1),
+        ("cls.p", 1),
+        ("call(self.p.a)", 1),
+        ("call(self.p)", 1),
+        ("self.p.a = 1", 1),
+        ("self.p += 1", 1),
+        ("self.p.a += 1", 1),
+        ("self.p = 1", 0),
+        ("with box as self.p: pass", 0),
+        ("with box as self.p.a: pass", 1),
+        ("for self.p in box: pass", 0),
+        ("for self.p, x in box: pass", 0),
+        ("[1 for self.p in box]", 0),
+        ("del self.p", 0),
+        ("del box, (self.p, box)", 0),
+        ("del self.p.a", 1),
+        ("del self.p[0]", 1),
+        ("self.other.go()", 0),
+        ("box.p.go()", 0),
+        ("f = lambda self: self.p.go()", 0),
+        ("def inner(): return self.p", 1),
+        ("def inner(self): return self.p", 0),
+        ("def inner(cls): return self.p", 1),
+        ("def inner(cls): return cls.p", 0),
+        ("def inner():\n            def deep(): self.p.go()", 1),
+        ("match box:\n            case self.p: pass", 1),
+    ],
+)
+def test_a_property_read_through_self_is_a_read_in_every_form(line: str, reads: int) -> None:
+    src = f"class C:\n    @property\n    def p(self): pass\n    def go(self, box, cls):\n        {line}\n"
+    refs = PythonAdapter().extract("m.py", src.encode()).references
+    assert sum(r.local_target == "C.p" and not r.hidden for r in refs if r.kind == EdgeKind.READS) == reads
+
+
+def test_a_property_read_through_another_value_in_an_argument_is_found_by_jedi(tmp_path: Path) -> None:
+    code = (
+        "import functools\n\n\nclass B:\n    @property\n    def size(self):\n        return 1\n\n    @size.setter\n"
+        "    def size(self, value):\n        pass\n\n    @functools.cached_property\n    def kept(self):\n"
+        "        return 1\n\n    @property\n    def plain(self):\n        return 1\n\n    def fetch(self):\n"
+        "        pass\n\n\ndef test_go(b: B):\n    call(b.size, b.kept, b.plain, b.fetch)\n\n\n"
+        "class TestSub(B):\n    def test_it(self):\n        call(self.size, self.fetch)\n\n\n"
+        "class Mid(B):\n    pass\n\n\nclass S(Mid):\n    @B.size.setter\n    def size(self, value):\n        pass\n\n\n"
+        "def test_set(s: S):\n    call(s.size)\n\n\n"
+        "class Far(Lib):\n    @Lib.size.setter\n    def size(self, value):\n        pass\n\n\n"
+        "def test_far(f: Far):\n    call(f.size, f.fetch)\n"
+    )
+    services, wid = _open(tmp_path, {"m.py": code})
+    try:
+        ws = services.workspaces.get(wid)
+        upgrade_calls(ws.root, ws.store, threading.Lock())
+        passed = {}
+        for entry in ("test_go", "TestSub.test_it", "test_set", "test_far"):
+            flow = services.trace_flow(wid, entry_id=f"py:m.py:{entry}")["flows"][0]
+            passed[entry] = {_short(e["dst"]): e["passed"] for e in flow["edges"]}
+        assert passed == {
+            "test_go": {"m.py:B.size": False, "m.py:B.kept": False, "m.py:B.plain": False, "m.py:B.fetch": True},
+            "TestSub.test_it": {"m.py:B.size": False, "m.py:B.fetch": True},
+            "test_set": {"m.py:B.size": False},  # S only sets it: reading runs B's
+            "test_far": {},  # its getter is not in the project
+        }
+    finally:
+        services.close()
+
+
+def test_a_handler_reached_through_a_property_is_the_entry_point(tmp_path: Path) -> None:
+    code = (
+        "import argparse\n\n\nclass T:\n    def run(self):\n        pass\n\n\nclass C:\n    @property\n"
+        "    def tools(self):\n        return T()\n\n    def build(self):\n"
+        "        sub = argparse.ArgumentParser().add_subparsers()\n"
+        '        s = sub.add_parser("index")\n        s.set_defaults(func=self.tools.run)\n'
+    )
+    services, wid = _open(tmp_path, {"m.py": code})
+    try:
+        ws = services.workspaces.get(wid)
+        upgrade_calls(ws.root, ws.store, threading.Lock())
+        found = services.entry_points(wid, "cli")["entries"]
+        assert [(e["id"], e["detail"]) for e in found] == [("py:m.py:T.run", "index")]
+    finally:
+        services.close()
+
+
+def test_what_a_call_is_handed_through_a_local_name_is_a_read() -> None:
+    src = b"""class C:
+    def start(self, box, name):
+        def nested(): pass
+        run(self.stop, key=nested)
+        run(box.fill, name, [box.lid], self.size)
+        run(lambda nested: call(nested))
+        box.empty
+        if self.wide: return self.stop
+    @property
+    def wide(self): pass
+    def stop(self): pass
+"""
+    refs = PythonAdapter().extract("m.py", src).references
+    assert [(r.qualifier, r.name, r.local_target, r.hidden) for r in refs if r.kind == EdgeKind.READS] == [
+        ("self", "stop", "C.stop", False),
+        (None, "nested", "C.start.nested", False),
+        ("box", "fill", None, True),  # what box is, only the precise tier can say
+        ("self", "size", None, True),
+        ("self", "wide", "C.wide", False),  # a property runs where it is read, an argument or not
+    ]
+
+
+def test_every_name_a_module_binds_can_hand_a_method_on() -> None:
+    src = b"""import lib
+a, b = make()
+call(a.one, lib.two)
+for t in b:
+    call(t.three)
+with open("x") as u:
+    call(u.four)
+call(nowhere.five)
+"""
+    refs = PythonAdapter().extract("m.py", src).references
+    assert [(r.qualifier, r.name, r.hidden) for r in refs if r.kind == EdgeKind.READS and r.qualifier] == [
+        ("a", "one", True),
+        ("lib", "two", False),
+        ("t", "three", True),
+        ("u", "four", True),
+    ]
+
+
+def test_a_method_handed_on_through_a_module_name_is_followed(tmp_path: Path) -> None:
+    code = (
+        "import other\n\n\nclass Service:\n    def fetch(self):\n        return 1\n\n    @staticmethod\n"
+        "    def tidy():\n        return 2\n\n\nservice = Service()\n\n\ndef call(fn):\n    return fn()\n\n\n"
+        "def test_go():\n    call(service.fetch)\n    call(Service.tidy)\n    call(other.thing)\n"
+    )
+    services, wid = _open(tmp_path, {"m.py": code})
+    try:
+        ws = services.workspaces.get(wid)
+
+        def reached() -> set[str]:
+            flow = services.trace_flow(wid, entry_id="py:m.py:test_go")["flows"][0]
+            return {_short(e["dst"]) for e in flow["edges"] if e["passed"]}
+
+        assert reached() == {"m.py:Service.tidy"}  # a class of the file; what `service` is, only Jedi can say
+        assert [i["qualname"] for i in services.project_health(wid)["unused"]["items"]] == []
+        upgrade_calls(ws.root, ws.store, threading.Lock())
+        assert reached() == {"m.py:Service.tidy", "m.py:Service.fetch"}
+    finally:
+        services.close()
+
+
+def test_argparse_subcommands_are_commands() -> None:
+    src = b"""import argparse
+from tool.build import build
+def index(args): pass
+def main():
+    p = argparse.ArgumentParser()
+    p.set_defaults(func=index)
+    sub = p.add_subparsers()
+    s = sub.add_parser("index", help="x")
+    s.set_defaults(func=index, level=LEVEL)
+    s = sub.add_parser("build")
+    s.set_defaults(handler=build)
+    sub.add_parser("clean").set_defaults(fn=tool.clean)
+    s = other()
+    s.set_defaults(func=index)
+    s = sub.add_parser("late")
+    def add():
+        s.set_defaults(func=index)
+def shared(s, /, *, t: object = None):
+    s.set_defaults(func=index)
+    t.set_defaults(func=index)
+def unknown():
+    s.set_defaults(func=index)
+def rebound(sub, others):
+    a = sub.add_parser("a")
+    for a in others:
+        a.set_defaults(func=index)
+    c = sub.add_parser("c")
+    with other() as c:
+        c.set_defaults(func=index)
+    d = sub.add_parser("d")
+    d, e = others
+    d.set_defaults(func=index)
+    if (f := sub.add_parser("f")):
+        f.set_defaults(func=index)
+    g = h = (i := sub.add_parser("g"))
+    g.set_defaults(func=index)
+    k = l = m = n = q = sub.add_parser("k")
+    lambda k: k.set_defaults(func=index)
+    [l.set_defaults(func=index) for l in others]
+    import m
+    m.set_defaults(func=index)
+    def n(): pass
+    n.set_defaults(func=index)
+    from others import x as q
+    q.set_defaults(func=index)
+    [k.set_defaults(func=index) for l in others]
+def made(sub):
+    sub.add_parser("made").set_defaults(fn=app().run)  # starts at another call: `app` is no command
+    sub.add_parser("made").set_defaults(fn=tools[0].run)
+"""
+    assert [
+        (e.kind, e.framework, e.detail, e.line, e.ref_col) for e in PythonAdapter().extract("m.py", src).entries
+    ] == [
+        ("cli", "argparse", "index", 9, 24),
+        ("cli", "argparse", "build", 11, 27),
+        ("cli", "argparse", "clean", 12, 44),
+        ("cli", "argparse", "late", 17, 28),
+        ("cli", "argparse", "f", 34, 28),
+        ("cli", "argparse", "g", 36, 24),
+        ("cli", "argparse", "k", 46, 25),
+    ]
+    assert PythonAdapter().extract("m.py", src.replace(b"import argparse", b"import other")).entries == []
+
+
+def test_an_argparse_command_is_listed_and_its_flow_starts_at_its_function(tmp_path: Path) -> None:
+    cli = (
+        "import argparse\nfrom tool.build import build\n\n\ndef main():\n    sub = argparse.ArgumentParser()"
+        '.add_subparsers()\n    b = sub.add_parser("build")\n    b.set_defaults(func=build, run=LIMIT)\n'
+        '    sub.add_parser("serve").set_defaults(func=Serve)\n\n\nclass Serve:\n    pass\n'
+        "\n\nLIMIT = 3\n"  # a constant is no command
+    )
+    code = "def build(args):\n    compile_all()\n\n\ndef compile_all():\n    pass\n"
+    services, wid = _open(tmp_path, {"tool/__init__.py": "", "tool/cli.py": cli, "tool/build.py": code})
+    try:
+        found = services.entry_points(wid, "cli")["entries"]
+        assert [(e["name"], e["detail"], e["declared_at"]["line"]) for e in found] == [
+            ("build", "build", 8),
+            ("Serve", "serve", 9),
+        ]
+        sql = "SELECT id, detail FROM v_entry_points WHERE framework = 'argparse' ORDER BY detail"
+        rows = services.workspaces.get(wid).store.query(sql)["rows"]  # the documented view says the same
+        assert [tuple(r) for r in rows] == [("py:tool/build.py:build", "build"), ("py:tool/cli.py:Serve", "serve")]
+        flow = services.trace_flow(wid, entry_id="py:tool/build.py:build")["flows"][0]
+        assert [_short(s["id"]) for s in flow["steps"]] == ["tool/build.py:build", "tool/build.py:compile_all"]
     finally:
         services.close()

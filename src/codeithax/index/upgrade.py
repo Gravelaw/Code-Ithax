@@ -114,7 +114,7 @@ def _check_file(
         stands: str | None = next(iter(answers))
         if ref in asked:
             stands = roots.settle(path, answers)
-            if stands and len(orders) > MAX_ORDERS and not roots.clear(path, stands):
+            if len(orders) > MAX_ORDERS and not (stands and roots.clear(path, stands)):
                 stands = None
         if stands is None:
             checked.discard(ref)

@@ -465,14 +465,14 @@ software developer). Each level was walked through the browser app on Code-Ithax
 come first, then what stops a reader, then what is missing. The design and frontend review, and the
 graph lane (concepts, guided exploring), keep their own lists.
 
-1. Done (#354; its review minors in the next PR): three wrong answers. Calls between files of a `src/` or nested project were never confirmed by
+1. Done (#354, its review minors in #355): three wrong answers. Calls between files of a `src/` or nested project were never confirmed by
    Jedi, or were hidden as disputed (IDX-07); Impact ignored code that reads a changed constant or is handed
    a function by name (ADPT-03); Changes said nothing was uncommitted after an edit outside every function
    (HIST-02).
-2. Mid-level, senior: functions passed by value (`call(services.list_tests, ...)`,
-   `set_defaults(fn=cmd_index)`) leave no call edge, so a route's flow stops after two steps and a command
-   says "Nothing calls it". Record the reference on the call that receives it, shown as "passed to", and
-   follow it in Flows (ADPT-02, VIEW-08, IDX-03). `argparse` subcommands listed under Commands in Flows.
+2. Done (this PR): functions passed by value (`call(services.list_tests, ...)`, `set_defaults(fn=cmd_index)`)
+   are followed in Flows and marked "Handed on by name"; Explorer lists them under "Handed on by"
+   (ADPT-02, VIEW-08, IDX-03, ADR-87). `argparse` subcommands are listed under Commands in Flows. Left: the
+   same for attributes of local names in JavaScript and TypeScript.
 3. Junior: a constant used only as a receiver (`PATTERN.sub(...)`) gets a `reads` edge (IDX-03).
 4. Beginner: Reading mode links the names it shows and steps to the next function, as the Code tab does
    (VIEW-03); the search box finds files, as its hint says (NAV-01); the Overview offers a place to start

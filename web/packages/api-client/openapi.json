@@ -2675,6 +2675,9 @@
           "observed": {
             "type": "boolean"
           },
+          "passed": {
+            "type": "boolean"
+          },
           "resolver": {
             "type": "string"
           },
@@ -2689,7 +2692,8 @@
           "resolver",
           "line",
           "disputed",
-          "observed"
+          "observed",
+          "passed"
         ],
         "type": "object"
       },
@@ -6027,6 +6031,9 @@
           "end_line": {
             "type": "integer"
           },
+          "getter": {
+            "type": "boolean"
+          },
           "id": {
             "type": "string"
           },
@@ -6088,6 +6095,7 @@
           "docstring",
           "parent_id",
           "is_test",
+          "getter",
           "children",
           "callers",
           "callees",
