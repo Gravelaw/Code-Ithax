@@ -662,7 +662,7 @@ class _Extractor:
         self.facts.references = [r for r in self.facts.references if resolvable(r)]
         serves = js_serves(self.facts)
         for r in self.facts.references:
-            own = r.qualifier is None and (r.name in self._module_names or r.name in aliases)
+            own = r.name == "fetch" and r.qualifier is None and ("fetch" in self._module_names or "fetch" in aliases)
             if serves or own:  # a `fetch` of this file, or an imported one, may do anything
                 r.request = None
             if r.local_target and r.local_target.startswith("__member__:"):

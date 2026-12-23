@@ -330,6 +330,7 @@ class _Extractor:
         self._scopes: dict[str, tuple[set[str], set[str]]] = {}
         # owner -> names its own imports bind, or its enclosing functions' imports bind (read through them)
         self._imported_in: dict[str, set[str]] = {}
+        self._module_imports: set[str] = set()  # names bound by an import outside every function and class
         # Every name a function's own imports bind, also when an assignment binds it too.
         self._any_import: dict[str, set[str]] = {}
         self._closure_imports: dict[str, set[str]] = {}  # what nested functions see, as _closures
@@ -526,10 +527,10 @@ class _Extractor:
                     continue
                 alias_node = item.child_by_field_name("alias") if item.type == "aliased_import" else None
                 if alias_node is not None:
-                    self.facts.imports.append(ImportFact(_text(alias_node), full, None, line))
+                    self._bind(owner_q, ImportFact(_text(alias_node), full, None, line))
                 else:
                     head = full.split(".")[0]
-                    self.facts.imports.append(ImportFact(head, head, None, line))
+                    self._bind(owner_q, ImportFact(head, head, None, line))
                 # The whole dotted name, unqualified: `import a.b` loads the module a.b, never a name `b`
                 # defined in a/__init__.py, which `from a import b` would take first.
                 self.facts.references.append(Reference(owner_q, full, EdgeKind.IMPORTS, line))
@@ -540,7 +541,7 @@ class _Extractor:
         if any(c.type == "wildcard_import" for c in stmt.children):
             # `from m import *` binds m's public names: one binding per module, under an alias no
             # identifier can spell, which the import tier follows for names the file does not bind.
-            self.facts.imports.append(ImportFact(f"*{module}", module, None, line))
+            self._bind(owner_q, ImportFact(f"*{module}", module, None, line))
             self.facts.references.append(Reference(owner_q, module, EdgeKind.IMPORTS, line))
             return
         for item in stmt.children_by_field_name("name"):
@@ -550,10 +551,15 @@ class _Extractor:
                 continue
             alias_node = item.child_by_field_name("alias") if item.type == "aliased_import" else None
             alias = _text(alias_node) if alias_node is not None else name.split(".")[0]
-            self.facts.imports.append(ImportFact(alias, module, name, line))
+            self._bind(owner_q, ImportFact(alias, module, name, line))
             self.facts.references.append(
                 Reference(owner_q, name, EdgeKind.IMPORTS, line, 0, None, None, module or None)
             )
+
+    def _bind(self, owner_q: str, fact: ImportFact) -> None:
+        self.facts.imports.append(fact)
+        if owner_q == "<module>":
+            self._module_imports.add(fact.alias)
 
     def _from_module(self, node: Node | None) -> str | None:
         """Absolute module of a ``from`` import; relative imports are resolved against this file's package."""
@@ -795,8 +801,9 @@ class _Extractor:
         values = {s.qualname for s in self.facts.definitions if s.kind in (SymbolKind.VARIABLE, SymbolKind.CONSTANT)}
 
         def module_own(r: Reference) -> bool:
-            """Whether a name is what the module defines, not what this function or one around it imports."""
-            own = r.qualifier is None and r.name in self._module_names
+            """Whether a name is what the module defines, not what it, this function or one around it imports (an
+            import with a fallback, `except ImportError: js = None`, is the import's)."""
+            own = r.qualifier is None and r.name in self._module_names and r.name not in self._module_imports
             here = r.name in self._imported_in.get(r.src_qualname, ())
             return own and not here and self._enclosing(r.src_qualname, r.name) is not _IMPORTED
 

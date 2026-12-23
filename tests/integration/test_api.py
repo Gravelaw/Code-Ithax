@@ -686,6 +686,7 @@ async def test_mcp_resources_and_prompts_over_both_backends(services: Services, 
             assert schema["edge_kinds"][:3] == ["contains", "imports", "calls"] and "covers" in schema["edge_kinds"]
             assert schema["confidences"] == ["low", "medium", "high"] and "py" in schema["symbol_id"]["langs"]
             assert "method" in schema["symbol_kinds"] and schema["resolvers"][0] == "naming"
+            assert schema["resolvers"][1:4] == ["treesitter", "route", "jedi"]
             summary = await read(f"codeithax://workspace/{wid}/summary")
             assert summary["workspace"]["id"] == wid and summary["workspace"]["counts"]["symbols"] > 0
             assert summary["stats"]["group_by"] == "language" and summary["stats"]["languages"][0]["lang"] == "py"

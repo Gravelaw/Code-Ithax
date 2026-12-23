@@ -98,6 +98,11 @@ def _links(services: Services, wid: str, symbol: str) -> set[tuple[int, str]]:
         ("api.Get('/users')", None),
         ("api.find('/users')", None),
         ("mock.get('/users', () => list)", None),
+        ("app.get('/users', users.list)", None),  # a route, in a file that is given the server
+        ("this.router.post('/users', check(), create)", None),
+        ("api.post('/users', body)", ("POST", "/users")),
+        ("request(app).get('/users')", ("GET", "/users")),
+        ("app.get('/users')", ("GET", "/users")),
     ],
 )
 def test_a_request_is_read_from_the_call(call: str, request_: tuple[str, str] | None) -> None:
@@ -109,6 +114,16 @@ def test_a_fetch_of_the_project_and_the_routes_of_a_server_are_no_requests() -> 
     assert _asked("function fetch(x) {}\nfetch('/users');\n") == [None]
     assert _asked("function g(fetch) { fetch('/users'); }\n") == [None]
     assert _asked("import express from 'express';\nconst app = express();\napp.get('/users', list);\n") == [None, None]
+
+
+def test_a_method_of_the_same_name_as_the_files_own_function_is_a_request() -> None:
+    assert ("GET", "/users") in _asked("export function get() { return client().get('/users'); }\n")
+
+
+@pytest.mark.parametrize("call", ["document.write", "api.get", "fetch"])
+def test_a_long_sum_of_strings_is_read(call: str) -> None:
+    asked = _asked(f"{call}('/a'" + " + 'b'" * 5000 + ");\n")
+    assert asked == [None if call == "document.write" else ("GET", "/a" + "b" * 5000)]
 
 
 def test_requests_link_to_the_handler_of_their_route(tmp_path: Path, services: Services) -> None:

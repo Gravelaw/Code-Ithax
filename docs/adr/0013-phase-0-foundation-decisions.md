@@ -3570,8 +3570,9 @@ helper in `benchmarks/` with any other name. Ruled out: reading `asv.conf.json` 
      (`Reference.request`, table `requests`, index version 51): `x.get("/p")`, `x.GET("/p")` and the other
      methods, and `fetch("/p", { method })`. What the code fills in is `{}`; the query, and a server address
      filled in before the path (`${base}/p`), are left out. Not read as requests: an address with a host
-     (another server's paths are not the project's), a call given a function (a mock's handler), and every call in
-     a file that uses a Node server framework, where `app.get("/p", list)` declares a route.
+     (another server's paths are not the project's), a call given a function (a mock's handler), a call on `app`,
+     `router` or `server` given a name (`app.get("/p", users.list)` declares a route), and every call in a file
+     that uses a Node server framework.
   2. At the end of every index pass each request is matched to the routes the entry points hold
      (`store/routes.py`). A segment the route spells out must be spelled out by the request; a parameter takes any.
      Of the routes that fit, the one that spells out most wins, as `/users/me` does over `/users/{id}`. When two

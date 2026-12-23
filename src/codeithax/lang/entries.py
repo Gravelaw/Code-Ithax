@@ -20,6 +20,8 @@ ROUTE_METHODS = frozenset({"get", "post", "put", "delete", "patch", "head", "opt
 _PY_ROUTE = ROUTE_METHODS | {"route", "api_route", "websocket"}
 _JS_SERVERS = frozenset({"express", "fastify", "koa", "@koa", "@fastify", "hono", "koa-router", "msw", "nock"})
 _JS_FUNCTIONS = frozenset({"arrow_function", "function_expression", "generator_function"})
+_JS_NAMES = frozenset({"identifier", "member_expression"})
+_JS_SERVER_NAMES = frozenset({"app", "router", "server"})  # what a server is called where only its use is seen
 _HOLE = re.compile(r"\{[^{}/]*\}")  # openapi-fetch writes the parameter's name: `/users/{id}`
 _CALLABLE = (SymbolKind.FUNCTION, SymbolKind.METHOD)
 
@@ -347,14 +349,24 @@ def js_request(call: Node) -> tuple[str, str] | None:
     and `fetch(`${base}/users/${id}`, { method: "DELETE" })`. None unless the path is written there and starts at
     the root of a server that the code does not name: another host's paths are not the project's."""
     fn, args = call.child_by_field_name("function"), _positional(call.child_by_field_name("arguments"))
-    path = _js_path(args[0]) if args else None
-    if fn is None or path is None or any(a.type in _JS_FUNCTIONS for a in args[1:]):  # a handler: `mock.get("/x", fn)`
+    if fn is None or not args:
         return None
     if fn.type == "member_expression":
         method = _text(fn.child_by_field_name("property"))
-        known = method in ROUTE_METHODS or (method.isupper() and method.lower() in ROUTE_METHODS)
-        return (method.upper(), path) if known else None
-    return (_js_method(args[1:]), path) if fn.type == "identifier" and _text(fn) == "fetch" else None
+        if method not in ROUTE_METHODS and not (method.isupper() and method.lower() in ROUTE_METHODS):
+            return None
+        method = method.upper()
+        # A handler makes it a route or a mock's answer: `mock.get("/x", () => list)`, `app.get("/x", users.list)`.
+        on = _text(fn.child_by_field_name("object")).rpartition(".")[2]
+        handlers = _JS_FUNCTIONS | _JS_NAMES if on in _JS_SERVER_NAMES else _JS_FUNCTIONS
+        if any(a.type in handlers for a in args[1:]):
+            return None
+    elif fn.type == "identifier" and _text(fn) == "fetch":
+        method = _js_method(args[1:])
+    else:
+        return None
+    path = _js_path(args[0])
+    return None if path is None else (method, path)
 
 
 def _js_path(node: Node) -> str | None:
@@ -366,8 +378,17 @@ def _js_path(node: Node) -> str | None:
 
 def _js_text(node: Node) -> str:
     """A string, a template or a sum of them as written, ``{}`` for each part that is worked out."""
-    if node.type == "binary_expression" and _text(node.child_by_field_name("operator")) == "+":
-        return "".join(_js_text(c) for c in node.named_children if c.type != "comment")
+    parts: list[str] = []  # last first; a loop, as a generated sum nests deeper than Python's stack allows
+    while node.type == "binary_expression" and _text(node.child_by_field_name("operator")) == "+":
+        left, right = node.child_by_field_name("left"), node.child_by_field_name("right")
+        if left is None or right is None:
+            break
+        parts.append(_js_part(right))
+        node = left
+    return "".join([_js_part(node), *reversed(parts)])
+
+
+def _js_part(node: Node) -> str:
     if node.type not in {"string", "template_string"}:
         return "{}"
     return "".join(

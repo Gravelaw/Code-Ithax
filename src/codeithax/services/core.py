@@ -644,7 +644,10 @@ class Services:
             "symbol_kinds": [k.name.lower() for k in SymbolKind],
             "edge_kinds": [k.name.lower() for k in EdgeKind],
             "confidences": [c.name.lower() for c in Confidence],  # lowest first: a higher one always wins
-            "resolvers": [r.name.lower() for r in Resolver],  # evidence tiers, weakest first
+            # Evidence tiers, weakest first; a request's route weighs as much as a name found in the syntax tree.
+            "resolvers": [
+                r.name.lower() for r in sorted(Resolver, key=lambda r: 1.5 if r is Resolver.ROUTE else r.value)
+            ],
         }
 
     LANG_ALIASES: ClassVar[dict[str, str]] = {"python": "py", "javascript": "js", "typescript": "ts", "c++": "cpp"}
