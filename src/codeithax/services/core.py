@@ -60,6 +60,7 @@ from codeithax.services import (
     notes,
     notes_share,
     overlays,
+    rules,
     start_here,
     stats,
     summaries,
@@ -2165,10 +2166,25 @@ class Services:
 
     def project_health(self, wid: str, path_prefix: str = "", limit: int = 20) -> dict[str, Any]:
         """Health counts under a folder or file: import cycles, functions nothing uses, files that failed
-        to index or parsed with errors, notes waiting for review (STATS-07, ADR-44)."""
+        to index or parsed with errors, notes waiting for review (STATS-07, ADR-44), and what breaks each folder
+        rule (STATS-10, ADR-94)."""
         ws = self.workspaces.get(wid)
         with ws.store.snapshot():
             return health.health(ws, path_prefix, limit)
+
+    def add_rule(self, wid: str, folder: str, kind: str, to: list[str], why: str = "") -> dict[str, Any]:
+        """Save which folders a folder may not use, or may only use, in `.codeithax/rules.json`."""
+        ws = self.workspaces.get(wid)
+        with ws.notes_lock:  # one writer of the project's .codeithax folder at a time
+            rule = rules.add(ws, folder, kind, to, why)
+        self.bus.publish("rules.changed", ws.id, rule=rule["id"])
+        return rule
+
+    def delete_rule(self, wid: str, rule_id: str) -> None:
+        ws = self.workspaces.get(wid)
+        with ws.notes_lock:
+            rules.delete(ws, rule_id)
+        self.bus.publish("rules.changed", ws.id, rule=rule_id)
 
     # -- notes (NOTE-01 to NOTE-03, NOTE-06; ADR-45) ----------------------------------------------------
 

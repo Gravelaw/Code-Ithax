@@ -159,3 +159,38 @@
 .cx-stats-block details {
   overflow-x: auto;
 }
+/* Folder rules (STATS-10): a rule with its Delete button, then what breaks it. */
+.cx-rule + .cx-rule {
+  margin-top: var(--space-3);
+}
+.cx-rule-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+.cx-rule-words {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.cx-rule .cx-button {
+  margin: 0;
+}
+.cx-rule-form {
+  display: grid;
+  gap: var(--space-3);
+  max-width: 40rem;
+  margin-top: var(--space-3);
+}
+.cx-rule-form label {
+  display: grid;
+  gap: var(--space-1);
+}
+.cx-rule-form .cx-input {
+  margin: 0;
+}
+.cx-rule-form .cx-button {
+  justify-self: start;
+  margin: 0;
+}

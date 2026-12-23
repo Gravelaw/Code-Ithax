@@ -509,8 +509,7 @@ graph lane (concepts, guided exploring), keep their own lists.
    serves it, and never to an unrelated constant called `GET` (IDX-10, ADR-90). Prefixes that another
    file gives a router are read too (done, ADR-92). Left: a client's own base path (`baseURL`).
 7. Staff (graph overlays, VIEW-07, and saved views, VIEW-09, are done):
-   dependency rules that say which folders may use which, checked on each index pass (an idea for later, 2026-12-23: it helps large
-   teams more than a reader);
+   dependency rules that say which folders may use which, checked on each index pass (done, STATS-10, ADR-94);
    cluster names a person can recognise, and one-file clusters folded together (done, ADPT-01).
 8. Principal: a warning when shared notes are written to a folder git ignores (done, NOTE-04); a project trend
    filled in from history rather than from the first index onwards (done, STATS-08); decision records and other

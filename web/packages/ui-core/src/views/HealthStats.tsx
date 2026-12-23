@@ -2,6 +2,7 @@ import type { components } from "@codeithax/api-client";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { must, useApi } from "../api.tsx";
+import { FolderRules } from "./FolderRules.tsx";
 import { num, plural } from "./words.ts";
 
 /** How many items of each list the block asks for; the counts are always whole. */
@@ -51,7 +52,7 @@ function SymbolLinks(props: { id: string; title: string; items: components["sche
 
 /** Health counts under a folder or file (STATS-07; Screens.md "Project stats"): import cycles between
  * files, functions nothing in the project uses, files that could not be read, and notes waiting for review
- * (`GET /stats/health`). */
+ * (`GET /stats/health`); and the folder rules with what breaks them (STATS-10). */
 export function HealthStats(props: { ws: string; prefix?: string }) {
   // Keyed on the workspace, so another workspace starts with none of the last one's lists.
   return <WorkspaceHealth key={props.ws} {...props} />;
@@ -115,6 +116,15 @@ function WorkspaceHealth({ ws, prefix = "" }: { ws: string; prefix?: string }) {
               <span className="cx-kpi-value">{num(h.notes_needing_review)}</span>
               <span className="cx-faint">on symbols {where}</span>
             </div>
+            {h.rules.items.length > 0 && (
+              <div className="cx-kpi">
+                <span className="cx-kpi-label">Broken folder rules</span>
+                <span className="cx-kpi-value">{num(h.rules.items.filter((r) => r.count > 0).length)}</span>
+                <span className="cx-faint">
+                  of {plural(h.rules.items.length, "rule", "rules")}, {where}
+                </span>
+              </div>
+            )}
           </div>
           {h.cycles.items.length > 0 && (
             <section aria-labelledby="cx-cycles-title">
@@ -158,6 +168,7 @@ function WorkspaceHealth({ ws, prefix = "" }: { ws: string; prefix?: string }) {
               <More shown={h.unreadable.items.length} count={h.unreadable.count} />
             </section>
           )}
+          <FolderRules ws={ws} rules={h.rules} where={where} />
         </>
       )}
     </section>

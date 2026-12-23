@@ -35,6 +35,14 @@ index a folder once and print counts
 |---|---|
 | `folder` | the project folder |
 
+## `codeithax rules`
+
+check which folders use which against .codeithax/rules.json (for CI)
+
+| Argument | What it does |
+|---|---|
+| `folder` | the project folder |
+
 ## `codeithax doctor`
 
 check Python, SQLite, FTS5 and grammars

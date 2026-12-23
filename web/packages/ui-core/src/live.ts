@@ -160,6 +160,9 @@ export function applyEvent(
   } else if (ev.type === "view.changed") {
     // A named view was saved or deleted, here or from another client (VIEW-09).
     if (ws) void client.invalidateQueries({ queryKey: ["views", ws] });
+  } else if (ev.type === "rules.changed") {
+    // A folder rule was added or deleted, here or from another client (STATS-10).
+    if (ws) void client.invalidateQueries({ queryKey: ["stats-health", ws] });
   } else if (ev.type.startsWith("note.")) {
     // A note moved with its code, came from a pulled file or was deleted there (NOTE-02, NOTE-04).
     if (ws) void client.invalidateQueries({ queryKey: ["notes", ws] });

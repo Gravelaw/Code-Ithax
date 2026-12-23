@@ -1,5 +1,5 @@
 """Health counts (STATS-07, ADR-44): import cycles between files, functions nothing uses, files that failed
-to index or parsed with errors, and notes waiting for review."""
+to index or parsed with errors, notes waiting for review, and what breaks the folder rules (STATS-10)."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ from typing import Any
 from codeithax.core.errors import CodeIthaxError
 from codeithax.core.models import Confidence, EdgeKind
 from codeithax.lang.notebook import source_text
-from codeithax.services import notes
+from codeithax.services import notes, rules
 from codeithax.services.workspaces import Workspace
 from codeithax.store.repo import SymbolRow
 
@@ -165,4 +165,5 @@ def health(ws: Workspace, path_prefix: str, limit: int) -> dict[str, Any]:
         "notes_needing_review": sum(
             1 for n in store.notes(state="needs_review") if notes.under(n["anchor_symbol"] or "", prefix)
         ),
+        "rules": rules.check(ws, prefix, limit),
     }
