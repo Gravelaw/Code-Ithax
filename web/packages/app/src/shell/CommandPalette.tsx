@@ -49,10 +49,12 @@ export function CommandPalette({
   isOpen,
   onOpenChange,
   onHelp,
+  onTutorial,
 }: {
   isOpen: boolean;
   onOpenChange: (open: boolean) => void;
   onHelp: () => void;
+  onTutorial: () => void;
 }) {
   const api = useApi();
   const navigate = useNavigate();
@@ -126,6 +128,7 @@ export function CommandPalette({
         ]
       : []),
     { id: "help", label: "Help: what the screens and words mean", run: onHelp },
+    { id: "tutorial", label: "Start the tutorial", run: onTutorial },
     theme("paper", "Use the Paper theme (light)"),
     theme("ink", "Use the Ink theme (dark)"),
     theme("system", "Follow the system theme"),

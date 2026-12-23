@@ -20,6 +20,13 @@ open), for touch too, and in Help, a dialog with every screen (the one shown is 
 written tutorial; the palette opens it with "help". A new screen needs its text there (a test compares it with the
 navigation), and nothing else explains a word a second time.
 
+**Tutorial** (NAV-08, ADR-99). `TutorialCard`, a card (`surface`, the popover shadow) in the bottom left corner, over the
+page and under dialogs; at 900 px or less it is a row under the top bar, so it covers nothing. It is offered once ("New to Code-Ithax?", with "No thanks"), then Help and the palette start it.
+Each of the five steps says one thing to do in the app; when the app shows that it is done, the card says what is now on
+the screen and Next is the primary button. The new text is read aloud (`role="status"`) and the focus stays where the
+person works; Next moves it to the next step's title. "Take me there" does the step. In another project the card offers
+the way back.
+
 **Said aloud** (WCAG 4.1.3): `Announcer`, a line that is not drawn, says when something is done ("Note added", "Running
 tests: finished, 12 passed"), for screen readers. A change names its words in its mutation's `meta` (`said`). A view
 that shows its own status or error (`role="status"`, `role="alert"`) does not use it, or it would be read twice: a

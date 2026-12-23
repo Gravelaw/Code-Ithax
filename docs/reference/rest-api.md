@@ -11,6 +11,7 @@ schema is `web/packages/api-client/openapi.json` in the repository.
 | GET | `/api/v1/hello` | Hello |
 | GET | `/api/v1/llm` | The LLM route summaries use, as set by `codeithax llm` (never the key; ADR-75). |
 | GET | `/api/v1/prove` | Show that this server holds the discovery file's token without anyone sending it: a client checks the answer before it sends the token, so a program that took a stale port never sees the token (security review, 2026-12). |
+| POST | `/api/v1/sample` | Open the tutorial's sample project and index it. The first time it is copied to Code-Ithax's own folder; after that the copy is opened as it was left (NAV-08, ADR-99). |
 | GET | `/api/v1/settings/editor` | The user's editor command, read only: `codeithax editor set` sets it (ADR-30). |
 | GET | `/api/v1/ws` | List Ws |
 | POST | `/api/v1/ws` | Open Ws |

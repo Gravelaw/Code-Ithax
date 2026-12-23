@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import shutil
 from collections.abc import Iterator
 from pathlib import Path
@@ -13,6 +14,7 @@ from codeithax.services.core import Services
 ROOT = Path(__file__).resolve().parents[2]
 EXAMPLE = ROOT / "examples" / "tinyshop"
 TUTORIAL = ROOT / "docs" / "guides" / "tutorial.md"
+IN_APP = ROOT / "web" / "packages" / "app" / "src" / "shell" / "tutorial.ts"
 
 TRACE = """\
 Traceback (most recent call last):
@@ -76,3 +78,15 @@ def test_the_tutorial_steps_hold_on_the_sample_project(shop: tuple[Services, str
 def test_the_tutorial_names_the_sample_project_folder() -> None:
     assert "examples/tinyshop" in TUTORIAL.read_text("utf-8")
     assert (EXAMPLE / "README.md").is_file() and (EXAMPLE / "tests").is_dir()
+
+
+def test_the_in_app_tutorial_steps_hold_on_the_sample_project(shop: tuple[Services, str]) -> None:
+    s, wid = shop
+    named = dict(re.findall(r'^const (\w+) = "(py:[^"]+)";', IN_APP.read_text("utf-8"), re.M))
+    assert set(named) == {"TOTAL", "RECEIPT", "START"}
+    total, receipt, start = named["TOTAL"], named["RECEIPT"], named["START"]
+
+    assert total in {r["id"] for r in s.search_symbols(wid, "total")["items"]}  # step 2 types it
+    callers = {e["other_id"] for e in s.symbol_edges(wid, total, "in")["items"]}
+    assert receipt in callers  # step 3 clicks it under Called by
+    assert start in {e["id"] for e in s.entry_points(wid)["entries"]}  # step 4 picks it

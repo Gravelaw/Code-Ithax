@@ -93,6 +93,9 @@ packages = ["src/codeithax"]
 # The built web app is gitignored but shipped (scripts/check_web.sh build writes it).
 artifacts = ["src/codeithax/webui/**"]
 
+[tool.hatch.build.targets.wheel.hooks.custom]
+# hatch_build.py: the tutorial's sample project
+
 [tool.ruff]
 line-length = 120
 target-version = "py312"

@@ -91,7 +91,7 @@ export const HELP: Readonly<Record<string, ScreenWords>> = {
   "Project stats": {
     what: "The project in numbers: its size, its tests and the parts that may need care.",
     words: [
-      ["Hotspots", "Code that is both complicated and changed often. Problems tend to start there."],
+      ["Hotspots", "Code that is both long and changed often. Problems tend to start there."],
       ["Unused functions", "Functions that nothing in the project seems to call."],
     ],
   },

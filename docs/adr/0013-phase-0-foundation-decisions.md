@@ -3798,3 +3798,23 @@ helper in `benchmarks/` with any other name. Ruled out: reading `asv.conf.json` 
   durations from the page, so a view without the stylesheets, such as a test, never animates.
 - Rules out: an animation library; the browser's document-wide view transitions, which take no clicks while they run;
   animating width or height; loops, bounce and spinners.
+
+## ADR-99 The tutorial is done in the app itself, on the person's own copy of a sample project
+
+- Status: accepted (2026-12-23, the owner asked for a basic tutorial for people new to the app).
+- Problem: someone new meets a list of screens and words such as "flow" or "edge", often with a project they do not know
+  either. A guide outside the app (`docs/guides/tutorial.md`) has to be found first, and needs a clone.
+- Decision:
+  1. Five steps, each one thing to do in the app and then one or two sentences on what is now on the screen: the map,
+     a function, what uses it, the program from its start, a note. The card in the corner sees when a step is done,
+     covers no dialog and takes no focus of its own accord. "Take me there" does the step for the person.
+  2. It is offered once, in a card with "No thanks", and after that starts from Help or the command palette. How far
+     the person is stays in the browser.
+  3. It runs on tinyshop, which every install carries (`codeithax/sample/tinyshop` in the wheel, `examples/tinyshop`
+     in a clone). `POST /api/v1/sample` copies it to `~/.codeithax/sample/tinyshop` the first time, and after that opens
+     the copy as it was left.
+  4. The copy is a workspace like any other and is not trusted (ADR-18): no step runs its code.
+- Consequences: the sample's symbol IDs are part of the tutorial, so a test checks each step against a real index of it.
+  The wheel grows by the sample's few small files. The route takes no path, so it can open or write nothing else.
+- Rules out: a tour that dims the page and points at controls, which is read past and shows the app without using it;
+  steps on the person's own project, whose content cannot be known; a project fetched over the network.

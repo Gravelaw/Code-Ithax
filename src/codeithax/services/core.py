@@ -61,6 +61,7 @@ from codeithax.services import (
     notes_share,
     overlays,
     rules,
+    sample,
     start_here,
     stats,
     summaries,
@@ -155,6 +156,12 @@ class Services:
         self.jobs.resume_workspace(ws.id)
         self._watch(ws)
         return self._ws_info(ws)
+
+    def open_sample(self) -> dict[str, Any]:
+        """Open the tutorial's sample project, from the person's own copy, and index it (NAV-08, ADR-99)."""
+        info = self.open_workspace(sample.own_copy())
+        self.start_index(info["id"])
+        return info
 
     def _watch(self, ws: Workspace) -> None:
         if self.watch and ws.id not in self._watchers:

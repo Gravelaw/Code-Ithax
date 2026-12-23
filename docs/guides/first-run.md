@@ -102,7 +102,9 @@ and ends with an error, so a CI job can run it.
 
 ## 3. Find your way around
 
-For a guided walk through every step below on a sample project, see the [tutorial](tutorial.md).
+New here? The app offers a five-step tutorial on a sample project the first time you open it, and **Help** in the top
+bar starts it again. The sample is copied to `~/.codeithax/sample/tinyshop`, so you can change it freely.
+The written [tutorial](tutorial.md) goes further: tests, an error's trace and a change.
 In the app, point at a screen's name to see what it is for, press the **?** beside a title for the words on that
 screen, or open **Help** in the top bar for all of them.
 

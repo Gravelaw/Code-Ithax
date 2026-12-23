@@ -32,6 +32,9 @@ GOOD = [
     "codeithax/runner/py_block/codeithax_block.py",
     "codeithax/store/schema_index.sql",
     "codeithax/store/schema_state.sql",
+    "codeithax/sample/tinyshop/README.md",
+    "codeithax/sample/tinyshop/tinyshop/cart.py",
+    "codeithax/sample/tinyshop/tests/test_cart.py",
     f"codeithax-{V}.dist-info/licenses/LICENSE",
     f"codeithax-{V}.dist-info/METADATA",
 ]
@@ -76,6 +79,7 @@ def test_a_wheel_without_the_web_app_fails(tmp_path: Path) -> None:
         ".env.production",
         "node_modules/x/index.js",
         "tests/unit/t.py",
+        "codeithax/sample/tinyshop/.env",
         "web/packages/app/src/main.tsx",
     ],
 )

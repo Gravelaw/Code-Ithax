@@ -17,10 +17,12 @@ export function HelpDialog({
   isOpen,
   onOpenChange,
   here,
+  onTutorial,
 }: {
   isOpen: boolean;
   onOpenChange: (open: boolean) => void;
   here: string | undefined;
+  onTutorial: () => void;
 }) {
   return (
     <ModalOverlay className="cx-scrim" isOpen={isOpen} onOpenChange={onOpenChange} isDismissable>
@@ -37,10 +39,19 @@ export function HelpDialog({
           <p>
             Point at a screen’s name to see what it is for, or press the ? beside its title.{" "}
             <a href={GUIDES} target="_blank" rel="noreferrer">
-              The written tutorial
+              The longer, written tutorial
             </a>{" "}
             opens on the web and takes about 20 minutes.
           </p>
+          <Button
+            className="cx-button cx-primary"
+            onPress={() => {
+              onOpenChange(false);
+              onTutorial();
+            }}
+          >
+            Start the short tutorial
+          </Button>
           {Object.entries(HELP).map(([screen, { what, words }]) =>
             words.length === 0 ? (
               <p key={screen} className="cx-help-screen">

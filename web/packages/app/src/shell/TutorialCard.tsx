@@ -1,0 +1,163 @@
+import { must, useApi } from "@codeithax/ui-core/api.tsx";
+import type { Workspace } from "@codeithax/ui-core/model.ts";
+import { useChosenWorkspace } from "@codeithax/ui-core/workspace.ts";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
+import { useEffect, useRef } from "react";
+import { Button } from "react-aria-components";
+import { STEPS, useTutorial } from "./tutorial.ts";
+
+/** Opens the sample project (`POST /sample`) and starts the tutorial on it at its first step. */
+export function useStartTutorial() {
+  const api = useApi();
+  const client = useQueryClient();
+  const navigate = useNavigate();
+  const choose = useChosenWorkspace((s) => s.choose);
+  const begin = useTutorial((s) => s.start);
+  const open = useMutation({
+    mutationFn: async () => must((await api.POST("/api/v1/sample")).data),
+    onSuccess: async (ws) => {
+      await client.invalidateQueries({ queryKey: ["workspaces"] });
+      choose(ws.id);
+      begin(ws.id);
+      navigate({ to: "/explorer", search: {} });
+    },
+  });
+  return { start: () => open.mutate(), starting: open.isPending, error: open.error };
+}
+
+/** The tutorial, in a corner of the app: offered once to someone new, then a step at a time. It never covers the
+ * app or takes the focus away: each step is done in the app itself, and the card sees when it is. */
+export function TutorialCard({
+  ws,
+  open,
+  notes,
+  tutorial,
+}: {
+  ws: string | undefined;
+  open: Workspace[] | undefined;
+  /** Open notes in the workspace shown. */
+  notes: number | undefined;
+  tutorial: ReturnType<typeof useStartTutorial>;
+}) {
+  const t = useTutorial();
+  const choose = useChosenWorkspace((s) => s.choose);
+  const { path, symbol, entry } = useRouterState({
+    select: ({ location: l }) => {
+      const s = l.search as { symbol?: string; entry?: string };
+      return { path: l.pathname, symbol: s.symbol, entry: s.entry };
+    },
+    structuralSharing: true,
+  });
+  const step = STEPS[t.step];
+  const here = t.state === "on" && ws === t.ws;
+  const counting = here && t.step === STEPS.length - 1;
+  useEffect(() => {
+    if (counting && t.notesBefore === undefined && notes !== undefined) t.count(notes);
+  }, [counting, notes, t.notesBefore, t.count]);
+  const reached = here && !t.done && step?.done({ path, symbol, entry, notes, notesBefore: t.notesBefore });
+  useEffect(() => {
+    if (reached) t.finish();
+  }, [reached, t.finish]);
+  // Next goes with the step, so the focus moves to the next step's title, where to read on.
+  const title = useRef<HTMLHeadingElement>(null);
+  const was = useRef(t.step);
+  useEffect(() => {
+    if (t.step > was.current) title.current?.focus();
+    was.current = t.step;
+  }, [t.step]);
+  const failed = tutorial.error && (
+    <p className="cx-empty" role="alert">
+      Could not open the sample project. {tutorial.error.message}
+    </p>
+  );
+
+  if (t.state === "off") return failed ? <aside className="cx-tutorial">{failed}</aside> : null;
+  if (t.state === "new")
+    return (
+      <aside className="cx-tutorial" aria-label="Tutorial">
+        <h2 className="cx-tutorial-title">New to Code-Ithax?</h2>
+        <p>Learn the basics in five small steps, on a sample project. It takes a few minutes.</p>
+        {failed}
+        <div className="cx-tutorial-actions">
+          <Button className="cx-button cx-primary" isDisabled={tutorial.starting} onPress={tutorial.start}>
+            Start the tutorial
+          </Button>
+          <Button className="cx-button cx-ghost" onPress={t.end}>
+            No thanks
+          </Button>
+        </div>
+        <p className="cx-faint">You can start it later from Help.</p>
+      </aside>
+    );
+  if (!here)
+    return (
+      <aside className="cx-tutorial" aria-label="Tutorial">
+        <p>The tutorial is on the sample project, tinyshop.</p>
+        {failed}
+        <div className="cx-tutorial-actions">
+          {open?.some((w) => w.id === t.ws) ? (
+            <Button className="cx-button" onPress={() => choose(t.ws)}>
+              Go back to it
+            </Button>
+          ) : (
+            <Button className="cx-button" isDisabled={tutorial.starting} onPress={tutorial.start}>
+              Start it again
+            </Button>
+          )}
+          <Button className="cx-button cx-ghost" onPress={t.end}>
+            End the tutorial
+          </Button>
+        </div>
+      </aside>
+    );
+  if (!step)
+    return (
+      <aside className="cx-tutorial" aria-label="Tutorial">
+        <h2 className="cx-tutorial-title" ref={title} tabIndex={-1}>
+          That’s the tutorial
+        </h2>
+        <p>
+          Map, function, what uses it, the program’s path, a note: reading any project goes like this. To open your own,
+          go to{" "}
+          <Link to="/workspaces" onClick={t.end}>
+            Workspaces
+          </Link>
+          . The ? beside a title explains the words on that screen.
+        </p>
+        <div className="cx-tutorial-actions">
+          <Button className="cx-button cx-primary" onPress={t.end}>
+            Finish
+          </Button>
+        </div>
+      </aside>
+    );
+  return (
+    <aside className="cx-tutorial" aria-label="Tutorial">
+      <p className="cx-faint">
+        Step {t.step + 1} of {STEPS.length}
+      </p>
+      <h2 className="cx-tutorial-title" ref={title} tabIndex={-1}>
+        {step.title}
+      </h2>
+      <p role="status">
+        {t.done && <strong>Done. </strong>}
+        {t.done ? step.seen : step.ask}
+      </p>
+      <div className="cx-tutorial-actions">
+        {t.done ? (
+          <Button className="cx-button cx-primary" onPress={t.next}>
+            Next
+          </Button>
+        ) : (
+          <Link {...step.show} className="cx-button cx-tutorial-show">
+            Take me there
+          </Link>
+        )}
+        <Button className="cx-button cx-ghost" onPress={t.end}>
+          End the tutorial
+        </Button>
+      </div>
+    </aside>
+  );
+}

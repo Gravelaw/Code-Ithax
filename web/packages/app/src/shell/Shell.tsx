@@ -28,6 +28,7 @@ import { Button, Focusable, Menu, MenuItem, MenuTrigger, Popover, Text } from "r
 import { Approvals } from "./Approvals.tsx";
 import { CommandPalette } from "./CommandPalette.tsx";
 import { HelpDialog } from "./HelpDialog.tsx";
+import { TutorialCard, useStartTutorial } from "./TutorialCard.tsx";
 import "./shell.css";
 import { num, plural } from "@codeithax/ui-core/views/words.ts";
 
@@ -408,6 +409,7 @@ export function Shell() {
   const api = useApi();
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
+  const tutorial = useStartTutorial();
   const [navOpen, setNavOpen] = usePaneOpen(NAV_OPEN_KEY);
   const navTop = useLayout((s) => s.nav) === "top";
   const hello = useHello();
@@ -547,6 +549,7 @@ export function Shell() {
           Help
         </Button>
       </header>
+      {workspacesLoaded && <TutorialCard ws={ws?.id} open={workspaces} notes={counts.notes} tutorial={tutorial} />}
       {navTop ? (
         <MenuBar counts={counts} />
       ) : (
@@ -608,8 +611,13 @@ export function Shell() {
         )}
       </footer>
       {workspaces && hello.isSuccess && <Approvals workspaces={workspaces} />}
-      <CommandPalette isOpen={paletteOpen} onOpenChange={setPaletteOpen} onHelp={() => setHelpOpen(true)} />
-      <HelpDialog isOpen={helpOpen} onOpenChange={setHelpOpen} here={screenHere} />
+      <CommandPalette
+        isOpen={paletteOpen}
+        onOpenChange={setPaletteOpen}
+        onHelp={() => setHelpOpen(true)}
+        onTutorial={tutorial.start}
+      />
+      <HelpDialog isOpen={helpOpen} onOpenChange={setHelpOpen} here={screenHere} onTutorial={tutorial.start} />
     </div>
   );
 }

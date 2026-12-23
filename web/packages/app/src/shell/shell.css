@@ -371,13 +371,13 @@
   .cx-shell,
   .cx-shell.cx-nav-top {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: auto auto auto 1fr auto auto;
-    grid-template-areas: "top" "nav" "side" "main" "inspector" "status";
+    grid-template-rows: auto auto auto auto 1fr auto auto;
+    grid-template-areas: "top" "tutorial" "nav" "side" "main" "inspector" "status";
     height: auto;
     min-height: 100vh;
   }
   .cx-shell.cx-nav-top {
-    grid-template-areas: "top" "menu" "side" "main" "inspector" "status";
+    grid-template-areas: "top" "tutorial" "menu" "side" "main" "inspector" "status";
   }
   .cx-topbar {
     flex-wrap: wrap;
@@ -538,4 +538,54 @@
 }
 .cx-nav-links[hidden] {
   display: none;
+}
+/* The tutorial (NAV-08): in the corner over the screens' list, away from the code and from agent requests. */
+.cx-tutorial {
+  position: fixed;
+  left: var(--space-4);
+  bottom: calc(var(--space-6) + var(--space-4));
+  z-index: 2;
+  box-sizing: border-box;
+  width: min(22rem, calc(100vw - 2 * var(--space-4)));
+  max-height: 50vh;
+  overflow: auto;
+  padding: var(--space-4);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow-popover);
+}
+.cx-tutorial p {
+  margin: 0;
+}
+.cx-tutorial-title {
+  margin: 0 0 var(--space-1);
+  font-size: var(--type-title-size);
+  font-weight: var(--type-title-weight);
+}
+.cx-tutorial-title:focus-visible {
+  outline: none; /* focus is put there to read on from, not to act on it */
+}
+.cx-tutorial-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.cx-tutorial-show {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
+}
+/* Where the page is one column (a small window, or zoom), it has a row of its own under the top bar: over the page
+   it would cover what the step asks for. */
+@media (max-width: 900px) {
+  .cx-tutorial {
+    grid-area: tutorial;
+    position: static;
+    width: auto;
+    max-height: none;
+    margin: var(--space-2) var(--space-4) 0;
+    box-shadow: none;
+  }
 }
