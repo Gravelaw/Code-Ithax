@@ -86,7 +86,8 @@ jobs:
         run: |
           uv venv -q venv
           if [[ -d venv/Scripts ]]; then bin=venv/Scripts; else bin=venv/bin; fi
-          uv pip install -q --python "$bin/python" dist/*.whl
+          # --python takes the environment's folder: uv 0.14 no longer finds venv/Scripts/python without .exe
+          uv pip install -q --python venv dist/*.whl
           "$bin/codeithax" doctor
           mkdir -p sample/pkg
           printf 'def add(a, b):\n    return a + b\n\n\ndef twice(a):\n    return add(a, a)\n' > sample/pkg/calc.py

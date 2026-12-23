@@ -43,7 +43,9 @@ These need the owner's accounts, so no agent does them.
 The upload itself is the `pypi` job at the end of `.github/workflows/release.yml`. It runs after the
 GitHub release, uploads the same wheel and sdist that were installed on three systems, and checks nothing
 out (so the SHA-256 checkout does not matter there). It also uploads signed attestations of where the files
-were built. Until steps 2 and 3 are done, that job fails and nothing reaches PyPI.
+were built. Make the `pypi` environment (step 3) before the trusted publisher (step 2): a job that names an
+environment that does not exist yet gets a new one with no required reviewer, so with the publisher in
+place the upload would run without asking. Without the publisher, the job fails and nothing reaches PyPI.
 
 ## Each release
 
