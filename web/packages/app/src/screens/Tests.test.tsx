@@ -75,6 +75,7 @@ function setup(
     flaky?: string[]; // ids the server calls flaky
     historyError?: boolean;
     flakyError?: boolean;
+    listError?: boolean;
     // The first job fails or is cancelled; its retry (j2) ends well. "mixed": discovery (j1) is cancelled
     // and a test run (j3) fails.
     jobFails?: boolean | "cancelled" | "mixed";
@@ -107,6 +108,7 @@ function setup(
         const test_id = url.searchParams.get("test_id");
         return { total: 1, items: test_id?.includes("test_scale") ? [{ id: "e7", test_id }] : [] };
       }
+      if (url.pathname === "/api/v1/ws/w1/tests" && opts.listError) return "404";
       if (url.pathname === "/api/v1/ws/w1/tests") return { total: tests.length, offset: 0, items: tests };
       if (url.pathname === "/api/v1/ws/w1/tests/history") {
         if (opts.historyError) return "404";
@@ -738,6 +740,12 @@ describe("Tests screen", () => {
     await user.click(screen.getByRole("button", { name: "Find tests" }));
     expect((await screen.findByText(/^Looked for tests and found none\./)).textContent).toContain("Vitest");
     expect(screen.queryByText(/^No tests found yet/)).toBeNull();
+  });
+
+  it("does not point at Find tests while it cannot tell whether there are tests", async () => {
+    setup(undefined, { listError: true });
+    expect(await screen.findByText(/^Could not load the tests\./)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Find tests" }).className).not.toContain("cx-primary");
   });
 
   it("does not claim to have looked where it could not", () => {

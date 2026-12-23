@@ -182,7 +182,8 @@ function useDiscovery(ws: string) {
 }
 
 /** Find tests, run them all or only the failing ones, and say what the run is doing. */
-function TestActions({ ws, tests, discover }: { ws: string; tests: TestRow[]; discover: Discovery }) {
+function TestActions(props: { ws: string; tests: TestRow[]; read: boolean; discover: Discovery }) {
+  const { ws, tests, discover } = props;
   const api = useApi();
   const runAll = useJobRun(
     ws,
@@ -220,10 +221,10 @@ function TestActions({ ws, tests, discover }: { ws: string; tests: TestRow[]; di
   const left = notInstalledText((discover.job?.result?.not_installed as NotInstalled[] | undefined) ?? []);
   return (
     <div className="cx-tests-actions">
-      {/* The one primary button is the next step: Find tests while there are none, Run failed tests while any
+      {/* The one primary button is the next step: Find tests once the list has come and holds none, Run failed tests while any
           failed, else Run all tests. */}
       <Button
-        className={tests.length === 0 ? "cx-button cx-primary" : "cx-button"}
+        className={props.read && tests.length === 0 ? "cx-button cx-primary" : "cx-button"}
         onPress={discover.run}
         isDisabled={busy}
       >
@@ -567,7 +568,7 @@ export function TestsScreen() {
         ) : undefined
       }
     >
-      {ws && <TestActions ws={ws} tests={rows} discover={discover} />}
+      {ws && <TestActions ws={ws} tests={rows} read={tests.data !== undefined} discover={discover} />}
       <div className="cx-note-fields">
         <Segmented<View>
           label="View"

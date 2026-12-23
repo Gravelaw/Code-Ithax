@@ -694,19 +694,29 @@ def test_reading_goes_on_after_the_git_program_ended(tmp_path: Path, monkeypatch
     git = source._GitProgram(tmp_path / "repo", "forced")
     try:
         oid = (git.tree("HEAD") or {})["calc.py"]
-        assert git.blob(oid) == ADD.encode()
-        ended = git._batch
-        assert ended is not None
-        ended.kill()
-        ended.wait()
+
+        def stand_in(code: str) -> None:
+            monkeypatch.setattr(git, "_cmd", lambda args: [sys.executable, "-c", code])
+            git.close()
+
+        with monkeypatch.context() as m:
+            m.setattr(git, "_cmd", lambda args: [sys.executable, "-c", ""])
+            ended = git._batch_program()
+            ended.wait()
         monkeypatch.setattr(ended, "poll", lambda: None)
         assert git.blob(oid) == ADD.encode()
         assert git._batch is not ended
-        # Ended without an answer: the object is not there, and the next read has a program of its own.
-        monkeypatch.setattr(git, "_cmd", lambda args: [sys.executable, "-c", "input()"])
-        git.close()
+        # git gives up on the object: it is not there, and the next read has a program of its own.
+        stand_in("input(); raise SystemExit(128)")
         assert git.blob(oid) is None
-        # Not started at all: an error, never "not there", which would leave the file out of the history.
+        # Any other end, or no start at all: an error, never "not there", which would leave the file out of
+        # the history.
+        stand_in("input()")
+        with pytest.raises(HistoryError, match="twice"):
+            git.blob(oid)
+        stand_in("import sys; sys.stdin.close()")
+        with pytest.raises(HistoryError, match="twice"):
+            git.blob(oid)
         monkeypatch.setattr(git, "_cmd", lambda args: [str(tmp_path / "no-such-program")])
         with pytest.raises(HistoryError, match="could not start"):
             git.blob(oid)

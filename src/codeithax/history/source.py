@@ -39,6 +39,7 @@ def blob_limit(path: str) -> int:
 
 
 LAZY_FETCH_OFF = (2, 45)  # the first git that honours GIT_NO_LAZY_FETCH
+GIT_FATAL = 128  # the exit code of a git program that gives up (its `die`)
 GIT_TIMEOUT_S = 600.0  # one `git` listing (rev-list, log, diff-tree)
 
 
@@ -444,14 +445,16 @@ class _GitProgram:
                     self.close()
                     continue
                 line = proc.stdout.readline()
-                if not line:  # git stops at an object it may not fetch (a partial clone); the next read starts another
+                if not line:
                     self.close()
-                    return None
+                    if proc.returncode == GIT_FATAL:  # an object it may not fetch (a partial clone)
+                        return None
+                    continue
                 header = line.split()
                 if len(header) != 3 or header[1] != b"blob":
                     return None  # "<oid> missing"
                 return _read(proc.stdout, int(header[2]) + 1)[:-1]  # the content and its newline
-            raise HistoryError("git ends before it reads what it is asked for")
+            raise HistoryError("git cat-file ended without an answer, twice")
 
     def _batch_program(self) -> subprocess.Popen[bytes]:
         """The running ``git cat-file --batch``, started when there is none. Hold the lock."""
