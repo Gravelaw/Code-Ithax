@@ -152,6 +152,17 @@ function duration(ms: number | null): string {
   return ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(1)} s`;
 }
 
+type NotInstalled = { framework: string; folder: string };
+
+/** What discovery did not look at: projects below the workspace folder whose packages are not installed
+ * (ADR-88), so a list without their tests does not read as "they have none". */
+export function notInstalledText(items: NotInstalled[]): string | undefined {
+  if (items.length === 0) return undefined;
+  const named = items.slice(0, 3).map((i) => `${i.folder} (${i.framework})`);
+  const more = items.length > 3 ? ` and ${items.length - 3} more` : "";
+  return `Tests in ${named.join(", ")}${more} were not looked for: the packages there are not installed. Install them, then find tests again.`;
+}
+
 /** Find tests, run them all or only the failing ones, and say what the run is doing. */
 function TestActions({ ws, tests }: { ws: string; tests: TestRow[] }) {
   const api = useApi();
@@ -194,6 +205,7 @@ function TestActions({ ws, tests }: { ws: string; tests: TestRow[] }) {
       ? undefined
       : (refused ?? (workspace?.trusted === false ? trustCommandFor(workspace.root) : undefined));
   const error = shown?.untrusted ? undefined : shown?.error;
+  const left = notInstalledText((discover.job?.result?.not_installed as NotInstalled[] | undefined) ?? []);
   return (
     <div className="cx-tests-actions">
       <Button className="cx-button" onPress={discover.run} isDisabled={busy}>
@@ -227,6 +239,7 @@ function TestActions({ ws, tests }: { ws: string; tests: TestRow[] }) {
           {error}
         </p>
       )}
+      {left && !busy && <p className="cx-faint">{left}</p>}
       {shown && !busy && !shown.untrusted && <JobRetry run={shown} />}
       {trust && <TrustNotice command={trust} what="Finding and running tests" folder={workspace?.root} />}
     </div>

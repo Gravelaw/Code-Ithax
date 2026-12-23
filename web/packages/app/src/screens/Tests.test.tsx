@@ -73,6 +73,7 @@ function setup(
     // The first job fails or is cancelled; its retry (j2) ends well. "mixed": discovery (j1) is cancelled
     // and a test run (j3) fails.
     jobFails?: boolean | "cancelled" | "mixed";
+    notInstalled?: { framework: string; folder: string }[]; // folders the discovery left out
     // The workspace starts untrusted: starts are refused as untrusted_workspace until `trust.now` is set.
     untrusted?: boolean;
     // The server's command for the refused start (a Windows folder name the shells would expand: "trust .").
@@ -139,7 +140,8 @@ function setup(
         return opts.jobFails === "cancelled" || opts.jobFails === "mixed"
           ? { state: "cancelled", result: null }
           : { state: "failed", result: { error: "pytest crashed" } };
-      if (url.pathname === "/api/v1/ws/w1/jobs/j1") return { state: opts.running ? "running" : "done", result: {} };
+      if (url.pathname === "/api/v1/ws/w1/jobs/j1")
+        return { state: opts.running ? "running" : "done", result: { not_installed: opts.notInstalled } };
       if (url.pathname === "/api/v1/ws/w1/jobs/j1/retry") return { job_id: "j2", retry_of: "j1" };
       if (url.pathname === "/api/v1/ws/w1/jobs/j2") return { state: "done", result: {} };
       if (url.pathname === "/api/v1/ws/w1/jobs/j3") return { state: "failed", result: { error: "pytest crashed" } };
@@ -545,6 +547,18 @@ describe("Tests screen", () => {
     await waitFor(() => expect(posts("/jobs/j1/retry")).toHaveLength(1));
     await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
     expect(screen.queryByRole("button", { name: "Retry the test discovery" })).toBeNull();
+  });
+
+  it("names the projects whose tests were not looked for, after finding tests (ADR-88)", async () => {
+    const folders = ["web", "docs", "tools", "site"].map((folder) => ({ framework: "vitest", folder }));
+    const user = userEvent.setup();
+    setup(undefined, { notInstalled: folders });
+    await user.click(await screen.findByRole("button", { name: /^Find tests/ }));
+    expect(
+      await screen.findByText(
+        "Tests in web (vitest), docs (vitest), tools (vitest) and 1 more were not looked for: the packages there are not installed. Install them, then find tests again.",
+      ),
+    ).toBeTruthy();
   });
 
   it("shows a later run's failure over an earlier cancelled discovery", async () => {
