@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { must, useApi } from "../../api.tsx";
-import { KIND_TAG } from "../../model.ts";
+import { KindTag } from "../explorer/KindTag.tsx";
 import { SyntaxText } from "../Syntax.tsx";
 import { highlight, langOf } from "../syntax.ts";
 
@@ -172,7 +172,7 @@ export function ReadingPath({ ws, answer, onWord }: { ws: string; answer: Answer
                   >
                     <span aria-hidden="true">{isOpen ? "▾" : "▸"}</span>
                     <span className="cx-ask-n">{s.step}</span>
-                    <span className="cx-tag">{KIND_TAG[s.kind] ?? s.kind}</span>
+                    <KindTag kind={s.kind} className="cx-tag" />
                     <span className="cx-mono">{s.kind === "module" ? s.path : s.qualname}</span>
                     <span className="cx-faint cx-mono">
                       {s.path}:{s.start_line}
@@ -214,7 +214,7 @@ export function ReadingPath({ ws, answer, onWord }: { ws: string; answer: Answer
               <ul className="cx-rel-list" aria-label="Also matches">
                 {more.map((m) => (
                   <li key={m.id} className="cx-edge-row">
-                    <span className="cx-tag">{KIND_TAG[m.kind] ?? m.kind}</span>
+                    <KindTag kind={m.kind} className="cx-tag" />
                     <Link to="/explorer" search={{ symbol: m.id }} className="cx-link cx-mono">
                       {m.name}
                     </Link>

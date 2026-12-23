@@ -2,7 +2,8 @@ import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { Button } from "react-aria-components";
 import { must, useApi } from "../../api.tsx";
-import { type FileItem, KIND_TAG } from "../../model.ts";
+import type { FileItem } from "../../model.ts";
+import { KindTag } from "./KindTag.tsx";
 import { OpenInEditor } from "./OpenInEditor.tsx";
 
 /** A folder or file picked in the tree: a path, and whether it is a folder. */
@@ -126,7 +127,7 @@ function FileSummary(props: { ws: string; file: FileItem | undefined; path: stri
         <ul className="cx-place-list">
           {items.map((s) => (
             <li key={s.id}>
-              <span className="cx-tag">{KIND_TAG[s.kind] ?? s.kind}</span>{" "}
+              <KindTag kind={s.kind} className="cx-tag" />{" "}
               <button type="button" className="cx-link cx-mono" onClick={() => props.onSelect(s.id)}>
                 {s.name}
               </button>
@@ -134,7 +135,7 @@ function FileSummary(props: { ws: string; file: FileItem | undefined; path: stri
                 <ul className="cx-place-list">
                   {s.children.map((c) => (
                     <li key={c.id}>
-                      <span className="cx-tag">{KIND_TAG[c.kind] ?? c.kind}</span>{" "}
+                      <KindTag kind={c.kind} className="cx-tag" />{" "}
                       <button type="button" className="cx-link cx-mono" onClick={() => props.onSelect(c.id)}>
                         {c.name}
                       </button>

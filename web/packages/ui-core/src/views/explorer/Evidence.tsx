@@ -9,19 +9,32 @@ export const CONFIDENCE_MARK: Record<Confidence, string> = { high: "", medium: "
 /** Resolver names as people read them (architecture.md, "Edges"). Unknown names show as sent. */
 export const RESOLVER_WORDS: Record<string, string> = {
   naming: "name match",
-  treesitter: "parse tree",
+  treesitter: "read from the code",
   jedi: "Jedi",
   scip: "SCIP",
   lsp: "language server",
   coverage: "coverage",
-  runtime: "stack trace",
+  runtime: "test run",
   llm: "suggestion",
 };
 
+/** What found an edge, for a reader who does not know the tool's name. */
+export const FOUND_BY: Record<string, string> = {
+  naming: "comparing names across the project",
+  treesitter: "reading the code, without running it",
+  jedi: "Jedi, a tool that works out what each Python name refers to",
+  scip: "a SCIP index, which the language's own compiler tools write",
+  lsp: "the language server, the tool editors use for Go to definition",
+  coverage: "a test run that recorded which lines it ran",
+  runtime: "a test run that made this very call",
+  llm: "a language model: check it before relying on it",
+};
+
 const MEANS: Record<Confidence, string> = {
-  high: "High confidence: a precise tool or a test run confirmed the target.",
-  medium: "Medium confidence: bound through scopes, self. and imports in the parse tree.",
-  low: "Low confidence: matched by name only.",
+  high: "High confidence: a closer check or a test run confirmed it.",
+  medium:
+    "Medium confidence: following the name through this file and its imports leads here, but nothing confirmed it.",
+  low: "Low confidence: only the name matches, so it may be another one with the same name.",
 };
 
 /** What "disputed" means, in the words every view uses. */
@@ -30,8 +43,7 @@ export const DISPUTED = "Disputed: a closer check of this call could not confirm
 /** What a confidence level means for this edge: high edges from the parse tree are its structure
  * (a module or class containing what it defines), not a confirmed guess. */
 export function means(confidence: Confidence, resolver: string): string {
-  if (confidence === "high" && resolver === "treesitter")
-    return "High confidence: read from the structure of the parse tree.";
+  if (confidence === "high" && resolver === "treesitter") return "High confidence: the code says so directly.";
   return MEANS[confidence];
 }
 
@@ -52,7 +64,7 @@ export function Evidence({
   return (
     <span
       className="cx-faint cx-evidence"
-      title={`${means(confidence, resolver)} Found by: ${by}.${disputed ? ` ${DISPUTED}` : ""}`}
+      title={`${means(confidence, resolver)} Found by ${FOUND_BY[resolver] ?? by}.${disputed ? ` ${DISPUTED}` : ""}`}
     >
       {mark && (
         <span className="cx-conf-mark" aria-hidden="true">
@@ -72,9 +84,10 @@ export function ConfidenceLegend({ items }: { items: { confidence: Confidence; d
   if (!items.some((e) => e.confidence !== "high")) return null;
   return (
     <p className="cx-faint cx-legend">
-      ~ medium: bound in the same file, through self. or through imports. ? low: matched by name only.
+      ~ medium: the name leads here through this file and its imports. ? low: only the name matches.
       {items.some((e) => e.disputed) && " Dashed or marked disputed: a closer check of the call could not confirm it."}
-      {hello.data?.capabilities?.includes("index.precise") && " The Jedi check on Index status confirms Python calls."}
+      {hello.data?.capabilities?.includes("index.precise") &&
+        " To confirm Python calls, run the Jedi check on Index status."}
     </p>
   );
 }

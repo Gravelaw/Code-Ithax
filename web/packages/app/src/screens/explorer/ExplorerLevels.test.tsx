@@ -307,9 +307,9 @@ describe("Explorer zoom levels", () => {
     const covered = await within(level).findByRole("region", { name: "Covered by · 2" });
     expect(within(covered).getByRole("button", { name: /^test test_total tests\/test_invoice\.py / })).toBeTruthy();
     expect(within(covered).getByText("high · coverage")).toBeTruthy();
-    expect(within(covered).getByText("medium · parse tree")).toBeTruthy();
+    expect(within(covered).getByText("medium · read from the code")).toBeTruthy();
     expect(within(level).getByText("def compute_total(invoice, *, region)")).toBeTruthy();
-    expect(within(level).getByText(/\? low: matched by name only/)).toBeTruthy();
+    expect(within(level).getByText(/\? low: only the name matches/)).toBeTruthy();
     // A card click focuses that symbol.
     await user.click(within(calls).getByRole("button", { name: /apply_discount/ }));
     await waitFor(() => expect(history.location.search).toContain("apply_discount"));
@@ -442,7 +442,9 @@ describe("Explorer zoom levels", () => {
     await user.click(screen.getByRole("button", { name: /Legend/ }));
     const legend = screen.getByRole("complementary", { name: "Legend" });
     expect(within(legend).getByText("calls · arrow points to the function being called")).toBeTruthy();
-    expect(within(legend).getByText(/medium and low confidence/)).toBeTruthy();
+    expect(within(legend).getByText(/~ medium, the name leads here .* \? low, only the name matches/)).toBeTruthy();
+    expect(within(legend).getByText(/fn function or method, .* mod a whole file/)).toBeTruthy();
+    expect(within(legend).getByText(/Jedi works out what each Python name refers to/)).toBeTruthy();
   });
 });
 

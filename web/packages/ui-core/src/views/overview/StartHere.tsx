@@ -46,10 +46,11 @@ export function StartHere({ ws, folder, onFolder }: { ws: string; folder: string
       </h2>
       {/* Said in words, not by dimming, so the text keeps its contrast (WCAG 1.4.3). */}
       {q.isPlaceholderData && <p className="cx-faint">Loading this folder's reading order; this is the last one.</p>}
+      {/* Not found is also a README.md that is a link, which is never followed. */}
       {q.data?.source === "code" ? (
         <p className="cx-faint">
           Found in the code, as{" "}
-          {q.data.found ? `${q.data.doc_path} links to no code` : `there is no ${q.data.doc_path}`}:
+          {q.data.found ? `${q.data.doc_path} links to no code` : `no ${q.data.doc_path} could be read here`}:
         </p>
       ) : (
         <p className="cx-faint">

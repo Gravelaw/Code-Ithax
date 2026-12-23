@@ -145,7 +145,7 @@ export function StatsScreen() {
           <input type="checkbox" checked={includeGenerated} onChange={(e) => setIncludeGenerated(e.target.checked)} />
           Include generated code
         </label>
-        <span className="cx-faint">Lines are counted from the parse tree.</span>
+        <span className="cx-faint">Lines are counted by reading the code.</span>
       </div>
       {stats.isError && <p className="cx-empty">Could not load the stats. {stats.error.message}</p>}
       {s && (
