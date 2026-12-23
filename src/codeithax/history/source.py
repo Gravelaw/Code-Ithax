@@ -90,7 +90,8 @@ class GitSource(Protocol):
     def tree(self, rev: str) -> dict[str, str] | None:
         """Every file of a commit's tree, path -> blob id, and each submodule as its folder (``path/``) ->
         ""; symbolic links are left out (their blob is the link's target path, not a file's text). None when
-        ``rev`` names no commit. ``rev`` is checked with ``check_rev`` first."""
+        ``rev`` names no commit. ``rev`` is checked with ``check_rev`` first. Raises ``HistoryError`` when a
+        folder of it is not here (a partial clone)."""
         ...
 
     def close(self) -> None: ...
@@ -233,13 +234,17 @@ class _Pygit2:
         if not _is(rev, str(commit.id)):
             return None
         out: dict[str, str] = {}
-        todo: list[tuple[str, pygit2.Tree]] = [("", commit.tree)]
+        try:
+            todo: list[tuple[str, pygit2.Tree]] = [("", commit.tree)]
+        except (KeyError, pygit2.GitError) as e:
+            raise HistoryError(f"the tree of {rev} is not here") from e
         while todo:
             base, tree = todo.pop()
             for entry in tree:
                 if entry.type_str == "tree":
                     sub = self.repo.get(entry.id)
-                    assert isinstance(sub, pygit2.Tree)
+                    if not isinstance(sub, pygit2.Tree):
+                        raise HistoryError(f"the folder {base}{entry.name} of {rev} is not here")
                     todo.append((f"{base}{entry.name}/", sub))
                 elif entry.type_str == "blob" and entry.filemode != _LINK:
                     out[f"{base}{entry.name}"] = str(entry.id)

@@ -1205,7 +1205,8 @@ history is slow, so it cannot be redone on every request, and it must not run th
   commit is not parsed again for the next. These snapshots are kept in scope `history`, with the commit's own
   time, and say null for everything about tests, since tests are found and run only in the working folder. A
   snapshot the index takes of the same commit stands before one from history. A commit some of whose
-  files are not in the clone (a partial clone) is left out until they are. Nothing of the project runs and
+  files or folders are not in the clone (a partial clone) is left out until they are. While none is counted
+  (the history was not read, or was read before this), Trend offers to read it. Nothing of the project runs and
   nothing is checked out. On this repository (378 commits read) it adds about 40 seconds to a first history
   read of 4 minutes, and nothing to the next. Rules out: checking out old commits to run their tests.
 
@@ -1774,8 +1775,12 @@ helper in `benchmarks/` with any other name. Ruled out: reading `asv.conf.json` 
   reaches the code that uses it, and a function handed on by name (a callback) reaches the code that hands
   it on. A read of a class or a module is not followed: `isinstance(x, Store)` or an import would make
   most of a project "affected". A constant or variable that a method is called on (`PATTERN.sub(...)`) has a
-  `reads` edge too since index version 49: one of the same file, or an imported name in capitals. Another imported
-  name (`logger.info(...)`) may be a module or a class, so that use is still missed.
+  `reads` edge too since index version 49: one of the same file, or an imported name in capitals. Another name
+  brought in by `from m import name` or a JavaScript import (`logger.info(...)`) may be a module or a class,
+  which one file cannot tell: since index version 50 it is kept with a mark (`refs.hidden` 2, `how`
+  `receiver`), and the import tier makes it a read when it finds a variable or constant of the project. Any
+  other stays out of every list and count, since the call itself shows the use, and is never matched by name.
+  Edges changed (HIST-06) reads one file at a time, so it leaves these reads out.
 - Addendum 6 (2026-12-22, what an answer left out): disputed calls stay hidden by default (IDX-07), but no
   answer may read as "nothing calls it" because of that. `GET /symbol` always counts the callers and
   callees known only by a disputed call (`disputed`). `impact` counts the callers within its depth that it

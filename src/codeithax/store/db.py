@@ -14,7 +14,7 @@ from pathlib import Path
 
 from codeithax.core.models import CODE_TABLES
 
-INDEX_SCHEMA_VERSION = 49
+INDEX_SCHEMA_VERSION = 50
 # 2: imports table (Python import resolution); 3: files.mtime_ns, files.error;
 # 4: files.content_hash is the hash of the facts held, even for failed and skipped files; imports.id
 # 5: no table change. Since #16 the Python adapter extracts definitions and calls inside
@@ -109,6 +109,9 @@ INDEX_SCHEMA_VERSION = 49
 #     key, are read right, so Python files are read again.
 # 49: no table change. A constant or variable that a method is called on (`PATTERN.sub(...)`) is read, so Python,
 #     JavaScript and TypeScript files are read again.
+# 50: refs.hidden 2 and refs.how 'receiver'. What a method is called on by an imported name (`logger.info()`) is
+#     kept, and is a read once its import leads to a variable, so Python, JavaScript and TypeScript files are read
+#     again.
 STATE_SCHEMA_VERSION = 20  # 2: index on test_runs(test_id), for each test's last result
 # 3: index on coverage_links(symbol_id), for the tests that cover one symbol (/tests/for)
 # 4: observed_calls, the calls seen during test runs (ADR-35)

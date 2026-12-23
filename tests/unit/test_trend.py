@@ -206,10 +206,12 @@ def test_reading_the_history_counts_the_commits_before_the_first_index(tmp_path:
     wid = str(services.open_workspace(root)["id"])
     _done(services, wid, services.start_index(wid)["job_id"])
     (own,) = services.stats_trend(wid)["items"]
+    assert services.stats_trend(wid)["uncounted"]  # the history was never read
     job = services.start_history_walk(wid)["job_id"]
     _done(services, wid, job)
     assert services.job_status(wid, job)["result"]["trend"] == 2
     first, second, last = services.stats_trend(wid)["items"]
+    assert not services.stats_trend(wid)["uncounted"]
     assert [first["rev"], second["rev"], last] == [revs[0], revs[1], own]  # the indexed one stays as it was
     assert first["app"] == {"files": 1, "code": 2, "comment": 1, "blank": 1} and first["symbols"] == 2
     assert first["tests"] == {"files": 0, "code": 0, "comment": 0, "blank": 0}
@@ -228,6 +230,12 @@ def test_reading_the_history_counts_the_commits_before_the_first_index(tmp_path:
     _done(services, wid, job)
     assert services.job_status(wid, job)["result"]["trend"] == 0 and len(services.stats_trend(wid)["items"]) == 3
 
+    with services.workspaces.get(wid).store.tx() as c:  # read by a version that did not count them
+        c.execute("DELETE FROM stats_snapshots WHERE scope='history'")
+    assert services.stats_trend(wid)["uncounted"]
+    _done(services, wid, services.start_history_walk(wid)["job_id"])
+    assert len(_items(services, wid)) == 3 and not services.stats_trend(wid)["uncounted"]
+
     from fastapi.testclient import TestClient
 
     from codeithax.api.app import create_app
@@ -235,7 +243,7 @@ def test_reading_the_history_counts_the_commits_before_the_first_index(tmp_path:
     token, port = "t" * 40, 47137
     with TestClient(create_app(services, token, port), base_url=f"http://127.0.0.1:{port}") as c:
         got = c.get(f"/api/v1/ws/{wid}/stats/trend", headers={"Authorization": f"Bearer {token}"}).json()
-    assert [i["test_counts"] is None for i in got["items"]] == [True, True, False]
+    assert [i["test_counts"] is None for i in got["items"]] == [True, True, False] and got["uncounted"] is False
 
     _git(root, "checkout", "-q", revs[1])  # indexed after all: its own snapshot stands for it
     _done(services, wid, services.start_index(wid)["job_id"])
@@ -320,6 +328,21 @@ def test_commits_made_after_a_first_index_on_another_branch_are_not_its_past(
     assert [i["rev"] for i in _items(services, wid)] == [first, side, _git(root, "rev-parse", "HEAD")]
 
 
+def test_a_history_with_nothing_older_than_the_first_index_has_nothing_uncounted(
+    tmp_path: Path, services: Services
+) -> None:
+    root = tmp_path / "proj"
+    (first,) = _repo(root, [{"a.py": "x = 1\n"}])
+    wid = str(services.open_workspace(root)["id"])
+    _done(services, wid, services.start_index(wid)["job_id"])
+    for i, when in enumerate([timedelta(hours=1), timedelta(days=-1)]):  # one made after it, one pulled in
+        (root / "a.py").write_text(f"x = {i + 3}\n")
+        _git(root, "commit", "-q", "-am", f"later {i}", date=(datetime.now(UTC) + when).isoformat())
+    _done(services, wid, services.start_history_walk(wid)["job_id"])
+    trend = services.stats_trend(wid)
+    assert [i["rev"] for i in trend["items"]] == [first] and trend["uncounted"] is False
+
+
 @pytest.mark.parametrize("program", [False, True])
 def test_a_commit_with_missing_objects_is_not_counted(
     tmp_path: Path, services: Services, monkeypatch: pytest.MonkeyPatch, program: bool
@@ -344,12 +367,39 @@ def test_a_commit_with_missing_objects_is_not_counted(
     _done(services, wid, services.start_history_walk(wid)["job_id"])
     assert [(i["rev"], i["app"]["code"]) for i in _items(services, wid)] == [(revs[0], 5), (revs[1], 4), (revs[2], 3)]
 
-    with services.workspaces.get(wid).store.tx() as c:
-        c.execute("DELETE FROM stats_snapshots WHERE scope='history'")
-    kind = source._GitProgram if program else source._Pygit2
-    monkeypatch.setattr(kind, "tree", lambda _self, _rev: None)  # a tree that cannot be read
+
+@pytest.mark.parametrize("program", [False, True])
+@pytest.mark.parametrize("folder", ["", "pkg"])
+def test_a_commit_with_a_missing_folder_does_not_end_the_count(
+    tmp_path: Path, services: Services, monkeypatch: pytest.MonkeyPatch, program: bool, folder: str
+) -> None:
+    from codeithax.history import source
+    from codeithax.services import trend
+
+    if program:
+        monkeypatch.setattr(trend, "open_source", lambda root: source._GitProgram(root, "forced"))
+    root = tmp_path / "proj"
+    (root / "pkg").mkdir(parents=True)
+    _git(root, "init", "-q")
+    revs = []
+    for n in (4, 3, 2):
+        (root / "pkg" / "a.py").write_text("x = 1\n" * n)
+        _git(root, "add", "-A")
+        _git(root, "commit", "-q", "-m", f"{n} lines")
+        revs.append(_git(root, "rev-parse", "HEAD"))
+    wid = str(services.open_workspace(root)["id"])
+    _done(services, wid, services.start_index(wid)["job_id"])
     _done(services, wid, services.start_history_walk(wid)["job_id"])
-    assert [i["rev"] for i in _items(services, wid)] == [revs[2]]
+    assert [i["rev"] for i in _items(services, wid)] == revs
+    ws = services.workspaces.get(wid)
+    with ws.store.tx() as c:
+        c.execute("DELETE FROM stats_snapshots WHERE scope='history'")
+    oid = _git(root, "rev-parse", f"{revs[1]}:{folder}")
+    obj = root / ".git" / "objects" / oid[:2] / oid[2:]
+    obj.chmod(0o600)
+    obj.unlink()  # as in a clone made with --filter=tree:0
+    _done(services, wid, services.start_history_walk(wid)["job_id"])
+    assert [(i["rev"], i["app"]["code"]) for i in _items(services, wid)] == [(revs[0], 4), (revs[2], 2)]
 
 
 def test_a_cancelled_count_keeps_no_part_of_a_commit(tmp_path: Path, services: Services) -> None:

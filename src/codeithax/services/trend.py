@@ -133,7 +133,10 @@ def _past_metrics(
     totals = {side: {"files": 0, "code": 0, "comment": 0, "blank": 0} for side in ("app", "tests")}
     symbols = 0
     adapters = default_adapters()
-    tree = source.tree(rev)
+    try:
+        tree = source.tree(rev)
+    except HistoryError as e:
+        raise _Missing from e
     if tree is None:
         raise _Missing
     for path, oid in tree.items():
@@ -170,8 +173,8 @@ def _past_metrics(
 
 def trend(ws: Workspace, limit: int) -> dict[str, Any]:
     """The newest ``limit`` snapshots, oldest first, one per commit (STATS-08): those counted from history,
-    which are all older than the first index and say nothing of tests, then the index's own. ``walked`` is how
-    many commits the history read has been through: none until it is asked for."""
+    which are all older than the first index and say nothing of tests, then the index's own. ``uncounted`` says
+    that a history read would look for such commits: none was asked for yet, or none since they are counted."""
     if not 1 <= limit <= 1000:
         raise CodeIthaxError("bad_request", "limit must be between 1 and 1000")
     own = ws.store.snapshots(limit)
@@ -181,5 +184,5 @@ def trend(ws: Workspace, limit: int) -> dict[str, Any]:
     rows = [*past, *own][-limit:]
     return {
         "items": [{"rev": rev, "taken_at": at, **data} for rev, at, data in rows],
-        "walked": ws.store.walked_count(),
+        "uncounted": ws.store.walked_count() == 0 or ws.store.past_uncounted(),
     }

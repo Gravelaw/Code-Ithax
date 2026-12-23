@@ -490,9 +490,10 @@ graph lane (concepts, guided exploring), keep their own lists.
 2. Done (this PR): functions passed by value (`call(services.list_tests, ...)`, `set_defaults(fn=cmd_index)`)
    are followed in Flows and marked "Handed on by name"; Explorer lists them under "Handed on by"
    (ADPT-02, VIEW-08, IDX-03, ADR-87). `argparse` subcommands are listed under Commands in Flows. Left: the
-   same for attributes of local names in JavaScript and TypeScript.
+   same for attributes of local names in JavaScript and TypeScript (`call(services.listTests)`): only a type
+   checker can say what `services` is, so it waits for a language server or SCIP index to be read for them.
 3. Junior: done (this PR): a constant used only as a receiver (`PATTERN.sub(...)`) gets a `reads` edge (IDX-03),
-   in Python, JavaScript and TypeScript. Left: an imported variable not in capitals (`logger.info(...)`).
+   in Python, JavaScript and TypeScript, and so does an imported variable not in capitals (`logger.info(...)`).
 4. Beginner: Reading mode links the names it shows and steps to the next function, as the Code tab does
    (done, this PR, NAV-02); the search box finds files by their path, as its hint
    says (done, this PR, NAV-01); the Overview offers a place to start

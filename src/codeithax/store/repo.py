@@ -45,6 +45,13 @@ def _first(rows: list[sqlite3.Row]) -> sqlite3.Row | None:
     return rows[0] if rows else None
 
 
+# refs.hidden: what a ref is while no target is bound. A receiver is what a method is called on, by an imported
+# name (Reference.receiver): only the import tier binds it, and only to a variable.
+RECEIVER = 2
+_HOW = {0: None, 1: "hidden", RECEIVER: "receiver"}
+_UNBOUND = "CASE hidden WHEN 1 THEN 'hidden' WHEN 2 THEN 'receiver' END"
+
+
 def now() -> str:
     return datetime.now(UTC).isoformat(timespec="milliseconds")
 
@@ -643,7 +650,7 @@ class Store:
     def _unresolve(self, c: sqlite3.Connection, where: str, params: tuple[Any, ...]) -> None:
         """Turn matching refs back into unresolved refs and drop the evidence they produced."""
         c.execute(f"DELETE FROM idx.edge_evidence WHERE ref_id IN (SELECT id FROM idx.refs WHERE {where})", params)
-        c.execute(f"UPDATE idx.refs SET dst=NULL, how=CASE WHEN hidden THEN 'hidden' END WHERE {where}", params)
+        c.execute(f"UPDATE idx.refs SET dst=NULL, how={_UNBOUND} WHERE {where}", params)
 
     def _delete_file_facts(self, c: sqlite3.Connection, file_id: int, keep: set[int]) -> None:
         """Remove one file's symbols, refs and structural evidence.
@@ -868,6 +875,7 @@ class Store:
                 if src is None:
                     continue
                 target = new_sids.get(r.local_target) if r.local_target else None
+                held = RECEIVER if r.receiver else int(r.hidden)
                 cur = c.execute(
                     """INSERT INTO idx.refs(file_id, src, name_sid, qualifier, kind, line, col, args, dst, how,
                        lookup, nargs, hidden)
@@ -882,10 +890,10 @@ class Store:
                         r.col,
                         r.args,
                         target,
-                        "local" if target is not None else "hidden" if r.hidden else None,
+                        "local" if target is not None else _HOW[held],
                         r.lookup,
                         r.nargs,
-                        r.hidden,
+                        held,
                     ),
                 )
                 ref_at.setdefault((r.line, r.col), int(cur.lastrowid or 0))
@@ -965,9 +973,10 @@ class Store:
         one of them (``ref_deps``) are returned. Either way only changed answers are written, which
         keeps an incremental index equal to a full one.
         """
-        cols = """SELECT r.id, r.file_id, r.src, f.lang, n.s AS name, r.qualifier, r.kind, r.dst, r.how
+        cols = """SELECT r.id, r.file_id, r.src, f.lang, n.s AS name, r.qualifier, r.kind, r.dst, r.how, r.hidden
                FROM {refs} JOIN idx.files f ON f.id=r.file_id JOIN idx.strs n ON n.id=r.name_sid
-               WHERE ((r.dst IS NULL AND (r.how IS NULL OR r.how='external')) OR r.how IN ('import', 'name'))"""
+               WHERE ((r.dst IS NULL AND (r.how IS NULL OR r.how='external'))
+                     OR r.how IN ('import', 'name', 'receiver'))"""
         if changed is None:
             return [dict(r) for r in self._own(cols.format(refs="idx.refs r"))]
         # From the changed files' own refs and their dependents' (refs_file, ref_deps_file), not from every
@@ -1198,6 +1207,14 @@ class Store:
         )
         return int(row[0]) if row else None
 
+    def kinds_of(self, sids: Collection[int]) -> dict[int, SymbolKind]:
+        """The kind of each symbol, by row id."""
+        rows = self._own(
+            "SELECT sid, kind FROM idx.symbols WHERE sid IN (SELECT value FROM json_each(?))",
+            (json.dumps(sorted(sids)),),
+        )
+        return {int(r[0]): SymbolKind(r[1]) for r in rows}
+
     def bind_refs(
         self,
         bound: list[tuple[int, int]],
@@ -1264,7 +1281,7 @@ class Store:
         calls = self._own(
             """SELECT r.id, r.line, r.col, n.s, r.kind FROM idx.refs r JOIN idx.files f ON f.id=r.file_id
                JOIN idx.strs p ON p.id=f.path_sid JOIN idx.strs n ON n.id=r.name_sid
-               WHERE p.s=? AND r.kind IN (?, ?) ORDER BY r.id""",
+               WHERE p.s=? AND r.kind IN (?, ?) AND r.how IS NOT 'receiver' ORDER BY r.id""",
             (path, int(EdgeKind.CALLS), int(EdgeKind.READS)),
         )
         return bytes(rows[0][0]), [(int(r[0]), int(r[1]), int(r[2] or 0), str(r[3]), EdgeKind(r[4])) for r in calls]
@@ -1975,7 +1992,7 @@ class Store:
                       (SELECT MAX(ev.confidence) FROM idx.edge_evidence ev WHERE ev.ref_id=r.id) AS confidence
                FROM idx.refs r JOIN idx.files f ON f.id=r.file_id JOIN idx.strs p ON p.id=f.path_sid
                JOIN idx.strs n ON n.id=r.name_sid LEFT JOIN idx.strs ds ON ds.id=r.dst
-               WHERE p.s=? AND r.line=? ORDER BY r.col""",
+               WHERE p.s=? AND r.line=? AND r.how IS NOT 'receiver' ORDER BY r.col""",
             (path, line),
         )
         return [
@@ -2458,7 +2475,7 @@ class Store:
         row = self._read(
             """SELECT (SELECT COUNT(*) FROM idx.files) AS files, (SELECT COUNT(*) FROM idx.symbols) AS symbols,
                       (SELECT COUNT(*) FROM idx.edges) AS edges, (SELECT COUNT(*) FROM idx.refs) AS refs,
-                      (SELECT COUNT(*) FROM idx.refs WHERE dst IS NULL) AS unresolved"""
+                      (SELECT COUNT(*) FROM idx.refs WHERE dst IS NULL AND how IS NOT 'receiver') AS unresolved"""
         )[0]
         return {k: int(v) for k, v in dict(row).items()}
 
@@ -2624,6 +2641,7 @@ class Store:
                        SELECT 1 FROM base CROSS JOIN idx.symbols m INDEXED BY symbols_parent
                        ON m.parent_sid = base.sid WHERE m.name_sid = sy.name_sid))
                    AND NOT EXISTS (SELECT 1 FROM idx.refs r WHERE r.name_sid = sy.name_sid AND r.dst IS NULL
+                                   AND r.how IS NOT 'receiver'
                                    AND (r.how IS NOT 'hidden' OR r.qualifier IS NOT NULL))
                    AND NOT (f.lang = 'cpp' AND EXISTS (
                        SELECT 1 FROM idx.symbols o JOIN idx.edges e ON e.dst = o.sid
@@ -2819,6 +2837,18 @@ class Store:
             (limit,),
         )
         return [(r[0], r[1], json.loads(zlib.decompress(r[2]))) for r in reversed(rows)]
+
+    def past_uncounted(self) -> bool:
+        """Whether commits read from the git history are older than the index's first snapshot, and none of them
+        is counted: they were read before a history read counted them for the trend."""
+        rows = self._read(
+            """WITH own AS (SELECT rev, taken_at FROM stats_snapshots WHERE scope='workspace' AND scope_key='')
+               SELECT NOT EXISTS (SELECT 1 FROM stats_snapshots WHERE scope='history')
+                      AND EXISTS (SELECT 1 FROM history_commits h
+                                  WHERE h.rev_time < (SELECT MIN(taken_at) FROM own) AND h.seq < IFNULL(
+                                    (SELECT MIN(o.seq) FROM history_commits o JOIN own ON own.rev=o.rev), h.seq + 1))"""
+        )
+        return bool(rows[0][0])
 
     def test_history(self, test_id: str, limit: int) -> list[tuple[str, str, int | None, str | None, str, str | None]]:
         """One test's runs, newest first (TEST-06): (run id, status, duration, message, started at, code rev)."""

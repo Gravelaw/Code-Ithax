@@ -43,7 +43,7 @@ function WorkspaceHotspots({ ws, prefix = "", commits = 500, onCommits }: Props)
     ws,
     async () => must((await api.POST("/api/v1/ws/{ws}/history/walk", { params: { path: { ws } } })).data),
     "history read",
-    ["history", "hotspots"],
+    ["history", "hotspots", "stats-trend"],
   );
   const live = useLiveJob(ws, "history.walk");
   const walking = walk.running || Boolean(live);

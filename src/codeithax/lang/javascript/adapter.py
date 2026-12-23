@@ -634,12 +634,14 @@ class _Extractor:
 
     def _resolve_locals(self) -> None:
         aliases = self._local_aliases
+        named = {i.alias for i in self.facts.imports if i.name}  # not `import * as ns`
 
         values = {d.qualname for d in self.facts.definitions if d.kind in (SymbolKind.VARIABLE, SymbolKind.CONSTANT)}
 
         def constant(r: Reference) -> bool:
             """Whether what a method is called on is a module's constant or variable: one of this file, or an
-            imported name in capitals (another may be a module or a class, whose use the call shows)."""
+            imported name in capitals (another may be a module or a class, whose use the call shows: the import
+            tier tells)."""
             if r.qualifier is None and r.name in self._module_names and r.name not in aliases:
                 return self._module_names[r.name] in values
             return r.name.isupper()
@@ -648,7 +650,8 @@ class _Extractor:
             if r.kind not in (EdgeKind.READS, EdgeKind.WRITES):
                 return True
             if id(r) in self._receivers and not constant(r):
-                return False
+                r.receiver = r.qualifier is None and r.name in named
+                return r.receiver
             if r.qualifier:
                 return r.qualifier.split(".")[0] in aliases
             return r.name in self._module_names or r.name in aliases

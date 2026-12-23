@@ -449,7 +449,7 @@ describe("project stats", () => {
     const user = userEvent.setup();
     const none = { test_counts: null, functions: null, tested: null, function_share: null, line_share: null };
     const old = { ...TREND.items[0], ...none, rev: "0".repeat(40), app: { files: 1, code: 400, comment: 0, blank: 0 } };
-    setup({ items: [old, ...TREND.items], walked: 3 });
+    setup({ items: [old, ...TREND.items], uncounted: false });
     const block = await screen.findByRole("region", { name: "Trend" });
     expect(
       await within(block).findByText(
@@ -463,15 +463,23 @@ describe("project stats", () => {
     await user.click(within(block).getByText("Every snapshot"));
     const rows = within(within(block).getByRole("table", { name: "Snapshots" })).getAllByRole("row");
     expect(rows[1]?.textContent).toContain("400100not knownnot knownnot knownnot known");
-    const hint = "Reading the git history, under Hotspots, adds any earlier commits.";
-    expect(within(block).queryByText(hint)).toBeNull();
+  });
+
+  it("offers to add the commits from before the first index while none is counted", async () => {
+    const user = userEvent.setup();
+    setup({ ...TREND, uncounted: false });
+    const counted = await screen.findByRole("region", { name: "Trend" });
+    await within(counted).findByRole("list", { name: "Trend lines" });
+    expect(within(counted).queryByRole("button", { name: "Add earlier commits" })).toBeNull();
     cleanup();
-    setup({ ...TREND, walked: 3 }); // read already, with nothing earlier to count
-    await screen.findByText(/^2 snapshots/);
-    expect(screen.queryByText(hint)).toBeNull();
-    cleanup();
-    setup({ ...TREND, walked: 0 });
-    expect(await screen.findByText(hint)).toBeTruthy();
+    const { requests } = setup({ ...TREND, uncounted: true });
+    const block = await screen.findByRole("region", { name: "Trend" });
+    expect(await within(block).findByText(/Any commits from before the first index are not here yet/)).toBeTruthy();
+    const asked = () => requests.filter((u) => u.pathname.endsWith("/stats/trend")).length;
+    const before = asked();
+    await user.click(within(block).getByRole("button", { name: "Add earlier commits" }));
+    await waitFor(() => expect(requests.some((u) => u.pathname === "/api/v1/ws/w1/history/walk")).toBe(true));
+    await waitFor(() => expect(asked()).toBeGreaterThan(before)); // drawn again once the read ends
   });
 
   it("says when there are no snapshots yet, one only, or the trend fails to load", async () => {

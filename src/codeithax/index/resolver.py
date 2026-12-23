@@ -28,13 +28,13 @@ import weakref
 from collections.abc import Callable, Collection, Iterable, Mapping
 from typing import Any
 
-from codeithax.core.models import EdgeKind
+from codeithax.core.models import EdgeKind, SymbolKind
 from codeithax.index.cpp_config import CppConfig
 from codeithax.index.cpp_scope import resolve_cpp_scopes
 from codeithax.index.js_config import JsConfig
 from codeithax.lang.javascript.adapter import module_name as js_module_name
 from codeithax.lang.python.adapter import module_name
-from codeithax.store.repo import Store
+from codeithax.store.repo import RECEIVER, Store
 
 MODULE_NAMERS: dict[str, Callable[[str], str]] = {"py": module_name, "js": js_module_name, "ts": js_module_name}
 # Languages that import each other's files: a TypeScript file imports a JavaScript one and back.
@@ -432,6 +432,9 @@ def _stars_after(file_bindings: dict[str, tuple[str, str | None]], alias: str) -
     return {a: file_bindings[a] for a in names[names.index(alias) + 1 :] if a.startswith("*")}
 
 
+_VALUES = {SymbolKind.VARIABLE, SymbolKind.CONSTANT}
+
+
 def _decide(
     ref: dict[str, Any],
     target: int | None,
@@ -552,6 +555,7 @@ def resolve_imports(
     external: list[int] = []
     release: list[int] = []
     deps: list[tuple[int, int]] = []
+    receivers: list[tuple[dict[str, Any], int | None]] = []
     for ref in pending:
         if ref["lang"] == "cpp" and ref["kind"] == int(EdgeKind.IMPORTS):
             includes = includes or IncludeIndex(store.module_symbols("cpp"), cpp)
@@ -625,8 +629,17 @@ def resolve_imports(
             target, local = None, False  # an import naming the referring symbol itself: nothing to bind
         elif target is None and not local and modules.sibling(ref["file_id"], via):
             local = True  # a neighbour in a plain folder: left to the name fallback
-        _decide(ref, target, local, bound, external, release)
+        if ref["hidden"] == RECEIVER:
+            receivers.append((ref, target))
+        else:
+            _decide(ref, target, local, bound, external, release)
         deps.extend((ref["id"], f) for f in read)
+    # What a method is called on is read when it is a variable. A module's or a class's use the call shows.
+    kinds = store.kinds_of({target for _, target in receivers if target is not None})
+    for ref, target in receivers:
+        value = target if target is not None and kinds.get(target) in _VALUES else None
+        if value is not None or ref["how"] == "import":
+            _decide(ref, value, True, bound, external, release)
     decided = None if changed is None else [ref["id"] for ref in pending]
     store.bind_refs(bound, external, release, deps, decided)
     return len(bound) + resolve_cpp_scopes(store, changed)  # answers that changed to a binding this pass

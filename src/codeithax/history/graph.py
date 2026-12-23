@@ -59,7 +59,7 @@ def edges_from(facts: FileFacts, rel: str) -> list[FileEdge]:
     out: list[FileEdge] = []
     for r in facts.references:
         source = ids.get(r.src_qualname)
-        if source is None or r.kind not in KINDS:
+        if source is None or r.kind not in KINDS or r.receiver:  # maybe a module: the file alone cannot tell
             continue
         target = ids.get(r.local_target) if r.local_target else None
         name = f"{r.qualifier}.{r.name}" if r.qualifier else r.name
