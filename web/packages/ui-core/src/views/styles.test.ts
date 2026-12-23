@@ -29,3 +29,24 @@ it.each(["app/src/main.tsx", "vscode/src/webview/main.tsx", "jupyterlab/src/page
     expect(all.slice(0, at).every((i) => i?.endsWith(".css"))).toBe(true);
   },
 );
+
+it("gives no kind of button a rule of its own that is meant for something else", () => {
+  const views = readdirSync(import.meta.dirname, { recursive: true, encoding: "utf-8" });
+  const kinds = new Set(
+    views
+      .filter((f) => f.endsWith(".tsx"))
+      .flatMap((f) => [...read(f).matchAll(/"cx-button ([^"]+)"/g)].flatMap((m) => m[1]?.split(" ") ?? [])),
+  );
+  expect(kinds).toContain("cx-ghost");
+  const bare = views
+    .filter((f) => f.endsWith(".css"))
+    .flatMap((f) => {
+      const css = read(f).replace(/\/\*[\s\S]*?\*\//g, "");
+      return [...css.matchAll(/([^{}]+)\{[^{}]*position:\s*(?:fixed|absolute)/g)].flatMap((m) =>
+        (m[1] ?? "").split(",").map((s) => s.trim()),
+      );
+    });
+  // `.cx-ghost` once named both a quiet button and the picture a drawing leaves, which took the buttons off their
+  // place and let no click through.
+  expect([...kinds].filter((k) => bare.includes(`.${k}`))).toEqual([]);
+});

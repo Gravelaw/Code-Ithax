@@ -529,6 +529,8 @@ graph lane (concepts, guided exploring), keep their own lists.
 2. Done (this PR): the graphs (VIEW-01, VIEW-02): opening a folder and going back, focusing another symbol, hiding and
    folding boxes, call cards, and zoom that keeps the point under the pointer in place;
    and the Files pane is no longer drawn again on every hover (NFR-04).
+3. Done (this PR): quiet buttons (Clear on Ask, Discard changes in Settings, Cancel when removing a workspace) sat over
+   other content and took no clicks, because the graph passage's picture used the same class name (VIEW-01, NFR-15).
 
 ## Repository layout
 
