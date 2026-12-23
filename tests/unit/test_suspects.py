@@ -7,10 +7,12 @@ import traceback
 from collections.abc import Iterator
 from pathlib import Path
 
+import pygit2
 import pytest
 
 from codeithax.core.errors import CodeIthaxError
 from codeithax.index.indexer import index_workspace
+from codeithax.services import history
 from codeithax.services.core import Services
 from codeithax.store.repo import TestRow as Row
 
@@ -164,6 +166,30 @@ def test_changed_signals_and_no_failing_tests(proj: tuple[Services, str, Path]) 
     calm = services.error_suspects(wid, err["id"])
     assert calm["failing_tests"] == 0
     assert all("coverage" not in _reasons(s) for s in calm["items"])
+
+
+def test_an_edit_that_is_not_committed_makes_a_suspect_changed(proj: tuple[Services, str, Path]) -> None:
+    services, wid, calc = proj
+    err = services.trace_error(wid, _trace(calc))
+
+    def changed() -> dict[str, str]:
+        items = services.error_suspects(wid, err["id"])["items"]
+        return {i["symbol_id"]: r["detail"] for i in items for r in i["reasons"] if r["signal"] == "changed"}
+
+    repo = pygit2.init_repository(str(calc.parents[1]))
+    assert changed() == {}  # no commit yet: nothing is newer than another
+    # Committed with another price and without checkout; the files are as before.
+    calc.write_text(CALC.replace("n / RATE", "n").partition("def checkout")[0])
+    repo.index.add_all()
+    who = pygit2.Signature("Dev", "dev@example.invalid", 1_700_000_000, 0)
+    repo.create_commit("HEAD", who, who, "first", repo.index.write_tree(), [])
+    calc.write_text(CALC)
+    (calc.parent / "other.py").write_text("def price(n): ...\n")
+    assert changed() == {PRICE: "changed since the last commit", CHECKOUT: "new since the last commit"}
+    ws = services.workspaces.get(wid)
+    index_workspace(ws.root, ws.store)
+    assert {i["path"] for i in history.uncommitted(ws)["items"]} == {"app/calc.py", "app/other.py"}
+    assert {i["path"] for i in history.uncommitted(ws, only={"app/other.py"})["items"]} == {"app/other.py"}
 
 
 def test_suspects_of_an_unknown_error_and_bad_limits(proj: tuple[Services, str, Path]) -> None:

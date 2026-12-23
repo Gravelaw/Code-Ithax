@@ -1918,12 +1918,18 @@ class Services:
             return history.hotspots(ws, commits, path_prefix, limit)
 
     def graph_changes(
-        self, wid: str, from_rev: str = "HEAD~1", to_rev: str = "HEAD", path_prefix: str = "", limit: int = 1000
+        self,
+        wid: str,
+        from_rev: str = "HEAD~1",
+        to_rev: str = "HEAD",
+        path_prefix: str = "",
+        limit: int = 1000,
+        include_outside: bool = False,
     ) -> dict[str, Any]:
         """Edges added and removed between two versions (HIST-06, ADR-56); ``to_rev`` "working" is the
-        working folder."""
+        working folder; uses of names outside the project only with ``include_outside``."""
         # no snapshot around it: the git reads and parsing would hold the store's read lock (#208 review)
-        return history.graph_changes(self.workspaces.get(wid), from_rev, to_rev, path_prefix, limit)
+        return history.graph_changes(self.workspaces.get(wid), from_rev, to_rev, path_prefix, limit, include_outside)
 
     def uncommitted_changes(self, wid: str, path_prefix: str = "", limit: int = 1000) -> dict[str, Any]:
         """What the working folder changed against HEAD, per symbol (HIST-02, ADR-54)."""

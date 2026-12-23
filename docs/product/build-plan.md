@@ -485,7 +485,8 @@ graph lane (concepts, guided exploring), keep their own lists.
    are followed in Flows and marked "Handed on by name"; Explorer lists them under "Handed on by"
    (ADPT-02, VIEW-08, IDX-03, ADR-87). `argparse` subcommands are listed under Commands in Flows. Left: the
    same for attributes of local names in JavaScript and TypeScript.
-3. Junior: a constant used only as a receiver (`PATTERN.sub(...)`) gets a `reads` edge (IDX-03).
+3. Junior: done (this PR): a constant used only as a receiver (`PATTERN.sub(...)`) gets a `reads` edge (IDX-03),
+   in Python, JavaScript and TypeScript. Left: an imported variable not in capitals (`logger.info(...)`).
 4. Beginner: Reading mode links the names it shows and steps to the next function, as the Code tab does
    (done, this PR, NAV-02); the search box finds files by their path, as its hint
    says (done, this PR, NAV-01); the Overview offers a place to start
@@ -493,8 +494,9 @@ graph lane (concepts, guided exploring), keep their own lists.
    names a function's parameters instead of asking for a JSON array (done, this PR, RUN-01). Short labels say what they
    mean (done, this PR, VIEW-06): kind tags, confidence levels, and the tools that find edges.
 5. Senior: done (this PR): Vitest, Jest and Mocha tests in a subfolder project (`web/`) are found, or the
-   Tests screen says they were not looked for (TEST-01, ADR-88). Left: suspects for a failing test include code changed since HEAD (TRACE-05);
-   Edges changed leaves out calls to names outside the project (HIST-06).
+   Tests screen says they were not looked for (TEST-01, ADR-88). Done too: the
+   suspects of an error count code changed since HEAD (TRACE-05), and Edges changed leaves out uses of names
+   outside the project unless asked for (HIST-06).
 6. Mid-level: a web client's call to a path (`api.GET("/api/v1/...")`) linked to the route that serves it,
    and never to an unrelated constant called `GET` (IDX-05). Needs a spec line first.
 7. Staff (graph overlays, VIEW-07, and saved views, VIEW-09, are done):

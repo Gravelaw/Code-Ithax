@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import difflib
 import sys
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from itertools import groupby
 from pathlib import Path
 from typing import Any
@@ -154,12 +154,15 @@ def _same(a: bytes, b: bytes) -> bool:
     return a == b or a.replace(b"\r\n", b"\n") == b.replace(b"\r\n", b"\n")
 
 
-def uncommitted(ws: Workspace, path_prefix: str = "", limit: int = 1000) -> dict[str, Any]:
+def uncommitted(
+    ws: Workspace, path_prefix: str = "", limit: int = 1000, only: Collection[str] | None = None
+) -> dict[str, Any]:
     """What the working folder changed against HEAD, per symbol (HIST-02, ADR-54): each file the index
     reads or HEAD holds under ``path_prefix`` whose content differs from HEAD's, both versions parsed and
     their symbols compared as the walker compares a commit's. ``elsewhere`` lists the changed files none of
     whose functions or classes changed (a constant, an import, module code), so an edit never reads as no
-    change; ``unread`` those that changed but could not be read or parsed. Reads git objects and the files only:
+    change; ``unread`` those that changed but could not be read or parsed. ``only`` keeps to those files.
+    Reads git objects and the files only:
     never ``git status``, which can run a repository's filters."""
     if not 1 <= limit <= MAX_CHANGES:
         raise CodeIthaxError("bad_request", f"limit must be 1 to {MAX_CHANGES}")
@@ -179,6 +182,7 @@ def uncommitted(ws: Workspace, path_prefix: str = "", limit: int = 1000) -> dict
             p
             for p in set(committed) | ws.store.indexed_paths()
             if p.startswith(path_prefix)
+            and (only is None or p in only)
             and not p.startswith(modules)
             and not rules.ignored(p)
             and adapter_for(Path(p).name, adapters)
@@ -391,14 +395,21 @@ MAX_GRAPH_FILES = 500  # changed files one graph comparison reads at most
 
 
 def graph_changes(
-    ws: Workspace, from_rev: str = "HEAD~1", to_rev: str | None = "HEAD", path_prefix: str = "", limit: int = 1000
+    ws: Workspace,
+    from_rev: str = "HEAD~1",
+    to_rev: str | None = "HEAD",
+    path_prefix: str = "",
+    limit: int = 1000,
+    include_outside: bool = False,
 ) -> dict[str, Any]:
     """Edges added and removed between two versions (HIST-06, ADR-56): ``from_rev`` and ``to_rev`` are
     HEAD, HEAD~N or a commit id (``to_rev`` None: the working folder). Only files that differ are read,
     both versions parsed with the index's adapters; an edge is its source symbol, kind and target, the
     target named by its ID when the file defines it or the index holds one symbol of that name, else by
     the name used. A symbol renamed or moved between the versions keeps its edges (its old ID is read
-    as its new one), so only what its code changed shows."""
+    as its new one), so only what its code changed shows. Calls, reads and writes of a name that nothing in
+    the project has (`len`, `x.append`, a library's) are counted in ``outside``, and listed only with
+    ``include_outside``: in most changes they hide the edges of the project's own code."""
     if not 1 <= limit <= MAX_CHANGES:
         raise CodeIthaxError("bad_request", f"limit must be 1 to {MAX_CHANGES}")
     if to_rev == "working":
@@ -505,7 +516,7 @@ def graph_changes(
     names = {n for e in edges if (n := bare(e))}
     vias = {(_lang(e.source), e.via) for e in edges if e.via and e.kind != "imports" and e.target is None}
     with ws.store.snapshot():  # names and module files from one index state: two short reads (#212 minor)
-        found = ws.store.ids_named(names | {v.rpartition(".")[2] for _, v in vias})
+        found = ws.store.ids_named(names | {v.rpartition(".")[2] for _, v in vias} | {_last(e.name) for e in edges})
         through = _through_imports(ws, vias, found)
     unique = {n: ids[0] for n, ids in found.items() if n in names and len(ids) == 1}
 
@@ -523,20 +534,29 @@ def graph_changes(
         return out
 
     was, now_ = side(before, renamed), side(after, {})
+    # Also what only the versions compared define: a function deleted since is the project's own.
+    own = found.keys() | {s.name for s in (*before_syms.values(), *after_syms.values())}
+
+    def outside(k: tuple[str, str, str], e: FileEdge) -> bool:
+        return k[2].startswith("?") and e.kind not in ("imports", "inherits") and _last(e.name) not in own
 
     def row(k: tuple[str, str, str], e: FileEdge) -> dict[str, Any]:
         target = None if k[2].startswith("?") else k[2]
         how = "file" if e.target else ("import" if target and e.via else "name" if target else None)
         return {"source": k[0], "kind": k[1], "target": target, "name": e.name, "line": e.line, "resolved": how}
 
-    added = [row(k, now_[k]) for k in sorted(now_.keys() - was.keys())]
-    removed = [row(k, was[k]) for k in sorted(was.keys() - now_.keys())]
+    came, went = sorted(now_.keys() - was.keys()), sorted(was.keys() - now_.keys())
+    away = {k for k in came if outside(k, now_[k])} | {k for k in went if outside(k, was[k])}
+    left_out = set() if include_outside else away
+    added = [row(k, now_[k]) for k in came if k not in left_out]
+    removed = [row(k, was[k]) for k in went if k not in left_out]
     total = len(added) + len(removed)
     return {
         "from_rev": from_rev,
         "to_rev": to_rev,
         "files": compared,
         "total": total,
+        "outside": len(away),
         "truncated": truncated_files or total > limit,
         "added": added[:limit],
         "removed": removed[: max(limit - len(added), 0)],
@@ -545,6 +565,11 @@ def graph_changes(
 
 def _lang(sid: str) -> str:
     return sid.split(":", 1)[0]
+
+
+def _last(name: str) -> str:
+    """The last part of a dotted or C++ name."""
+    return name.rpartition(".")[2].rpartition("::")[2]
 
 
 def _through_imports(

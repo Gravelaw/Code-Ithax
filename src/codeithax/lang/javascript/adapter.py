@@ -227,6 +227,7 @@ class _Extractor:
         self.facts = FileFacts(path=path, lang=lang_id)
         self._seen: Counter[str] = Counter()
         self._module_names: dict[str, str] = {}
+        self._receivers: set[int] = set()  # ids of the reads of what a method is called on
         self._class_members: dict[str, dict[str, str]] = {}
         self._namespaces: dict[str, str] = {}  # requested namespace qualname -> the one defined
         self._local_aliases: set[str] = set()  # names this file's imports bind
@@ -624,6 +625,8 @@ class _Extractor:
                     refs.append(call)
                     if _dotted(obj) is None:
                         stack.append((obj, this_q))  # a computed object: `make().run()` calls make too
+                    elif use(obj, EdgeKind.READS):
+                        self._receivers.add(id(refs[-1]))  # kept for a constant: `PATTERN.test(...)`
                 elif fn is not None:
                     stack.append((fn, this_q))
                 kids = [args] if args is not None else []
@@ -632,9 +635,20 @@ class _Extractor:
     def _resolve_locals(self) -> None:
         aliases = self._local_aliases
 
+        values = {d.qualname for d in self.facts.definitions if d.kind in (SymbolKind.VARIABLE, SymbolKind.CONSTANT)}
+
+        def constant(r: Reference) -> bool:
+            """Whether what a method is called on is a module's constant or variable: one of this file, or an
+            imported name in capitals (another may be a module or a class, whose use the call shows)."""
+            if r.qualifier is None and r.name in self._module_names and r.name not in aliases:
+                return self._module_names[r.name] in values
+            return r.name.isupper()
+
         def resolvable(r: Reference) -> bool:
             if r.kind not in (EdgeKind.READS, EdgeKind.WRITES):
                 return True
+            if id(r) in self._receivers and not constant(r):
+                return False
             if r.qualifier:
                 return r.qualifier.split(".")[0] in aliases
             return r.name in self._module_names or r.name in aliases

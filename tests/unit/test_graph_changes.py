@@ -110,9 +110,35 @@ def test_names_no_symbol_or_many_symbols_have_stay_names(tmp_path: Path, service
         },
     )
     wid = _index(services, tmp_path)
-    got = services.graph_changes(wid)
+    got = services.graph_changes(wid, include_outside=True)
     assert _edges(got["added"]) == [("py:a.py:f", "calls", None, "nowhere", None)]
     assert _edges(got["removed"]) == [("py:a.py:f", "calls", None, "g", None)]
+
+
+def test_uses_of_names_outside_the_project_are_counted_and_left_out(tmp_path: Path, services: Services) -> None:
+    r = Repo(tmp_path)
+    first = "import os\n\n\ndef f(o):\n    return gone() + len(o)\n"
+    b = "def g(o):\n    return 1\n\n\ndef h(o):\n    return 2\n"
+    r.commit("first", {"a.py": first, "b.py": b, "c.py": "def gone():\n    return 1\n"})
+    second = (
+        "import os\nimport enum\n\n\nclass E(enum.Enum):\n    A = 1\n\n\n"
+        "def f(o):\n    o.append(os.sep)\n    o.h()\n    return g(o)\n"
+    )
+    r.commit("second", {"a.py": second, "c.py": "def kept():\n    pass\n"})
+    wid = _index(services, tmp_path)
+    got = services.graph_changes(wid)
+    # A new import and a new base say something about the project; a method called h may be b.py's.
+    assert _edges(got["added"]) == [
+        ("py:a.py:<module>", "imports", None, "enum", None),
+        ("py:a.py:E", "inherits", None, "enum.Enum", None),
+        ("py:a.py:f", "calls", None, "o.h", None),
+        ("py:a.py:f", "calls", "py:b.py:g", "g", "name"),
+    ]
+    assert [(e["kind"], e["name"]) for e in got["removed"]] == [("calls", "gone")]  # deleted since, but ours
+    assert (got["total"], got["outside"]) == (5, 3)  # append, os.sep, len
+    every = services.graph_changes(wid, include_outside=True)
+    assert (every["total"], every["outside"]) == (8, 3)
+    assert {e["name"] for e in every["added"]} >= {"o.append", "os.sep"}
 
 
 async def test_graph_changes_over_rest_and_mcp(tmp_path: Path, services: Services) -> None:
@@ -138,6 +164,7 @@ async def test_graph_changes_over_rest_and_mcp(tmp_path: Path, services: Service
     sc = getattr(res, "structuredContent", None)
     out = sc.get("result", sc) if sc else unpack(json.loads(res.content[0].text))
     assert [(e["source"], e["target"]) for e in out["removed"]] == [("py:calc.py:total", "py:lib.py:helper")]
+    assert out["outside"] == 0
     bad = await remote.client.get(f"/api/v1/ws/{wid}/history/graph", params={"from_rev": "-x"})
     assert bad.status_code == 400
     await remote.client.aclose()
@@ -256,7 +283,7 @@ def test_qualified_names_are_not_resolved_by_name_alone(tmp_path: Path, services
     )
     r.commit("second", {"a.py": "import json\n\n\ndef f(o):\n    return json.dumps(o) + self_dumps(o)\n"})
     wid = _index(services, tmp_path)
-    assert _edges(services.graph_changes(wid)["added"]) == [
+    assert _edges(services.graph_changes(wid, include_outside=True)["added"]) == [
         ("py:a.py:f", "calls", None, "json.dumps", None),  # #208 review: it took util.dumps
         ("py:a.py:f", "calls", None, "self_dumps", None),
     ]

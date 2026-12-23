@@ -3172,6 +3172,9 @@
           "from_rev": {
             "type": "string"
           },
+          "outside": {
+            "type": "integer"
+          },
           "removed": {
             "items": {
               "$ref": "#/components/schemas/GraphChangeOut"
@@ -3200,6 +3203,7 @@
           "to_rev",
           "files",
           "total",
+          "outside",
           "truncated",
           "added",
           "removed"
@@ -10770,7 +10774,7 @@
     },
     "/api/v1/ws/{ws}/history/graph": {
       "get": {
-        "description": "Edges added and removed between two versions (HEAD, HEAD~N or a commit id; ``to_rev``\n\"working\": the working folder) in files under ``prefix`` (HIST-06, ADR-56).",
+        "description": "Edges added and removed between two versions (HEAD, HEAD~N or a commit id; ``to_rev``\n\"working\": the working folder) in files under ``prefix`` (HIST-06, ADR-56). Uses of names\nthat nothing in the project has are counted in ``outside``, and listed with ``include_outside``.",
         "operationId": "graph_changes_api_v1_ws__ws__history_graph_get",
         "parameters": [
           {
@@ -10815,6 +10819,15 @@
             "schema": {
               "default": 1000,
               "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "include_outside",
+            "required": false,
+            "schema": {
+              "default": false,
+              "type": "boolean"
             }
           }
         ],

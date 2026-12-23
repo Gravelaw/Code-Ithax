@@ -542,6 +542,29 @@ def test_reads_and_writes() -> None:
     assert lines == [7, 8, 12, 18, 19]
 
 
+def test_a_constant_that_a_method_is_called_on_is_read() -> None:
+    src = (
+        'import { WORDS, helper } from "./o";\n'
+        'import * as conf from "./c";\n'
+        "const P = /a/;\n"
+        "const fn = () => 1;\n"
+        "class K { static make() {} }\n"
+        "function f(x, Q) {\n"
+        "  P.test(x); WORDS.get(1); conf.TABLE.get(1);\n"
+        "  helper.go(); conf.load(); fn.call(); K.make();\n"  # a function, a class or perhaps a module: calls only
+        "  JSON.parse(x); Q.go(); x.P.y();\n"  # not of a module here
+        "}\n"
+        "function g(P) { P.test(1); }\n"  # a parameter hides the top-level name
+        "P.test(2);\n"
+    )
+    assert _uses(js(src)) == {
+        ("READS", "f", "P", None, "P"),
+        ("READS", "f", "WORDS", None, None),
+        ("READS", "f", "TABLE", "conf", None),
+        ("READS", "<module>", "P", None, "P"),
+    }
+
+
 def test_reads_and_writes_in_typescript_and_jsx() -> None:
     src = (
         'import { Button } from "./ui";\n'

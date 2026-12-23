@@ -393,6 +393,34 @@ describe("changes", () => {
     expect(within(inspector).getByText(/^In HEAD at app\/util\.py:3/)).toBeTruthy();
   });
 
+  it("counts the uses of names outside the project, and lists them when asked (HIST-06)", async () => {
+    const user = userEvent.setup();
+    const own = { source: "py:app/area.py:area", kind: "calls", target: null, name: "go", line: 3, resolved: null };
+    const answer = (added: GraphChanges["added"]): GraphChanges => ({
+      from_rev: "HEAD",
+      to_rev: null,
+      files: 1,
+      total: added.length,
+      outside: 1,
+      truncated: false,
+      added,
+      removed: [],
+    });
+    app("/changes", {
+      graph: (url) =>
+        answer(url.searchParams.get("include_outside") === "true" ? [own, { ...own, name: "len", line: 4 }] : [own]),
+    });
+    const block = await screen.findByRole("region", { name: "Edges changed" });
+    await user.click(within(block).getByRole("button", { name: "Compare edges" }));
+    expect(await within(block).findByText(/^1 more uses a name from outside the project/)).toBeTruthy();
+    expect(within(block).queryByRole("button", { name: /calls len/ })).toBeNull();
+    await user.click(within(block).getByRole("button", { name: "Show them" }));
+    expect(await within(block).findByRole("button", { name: /calls len/ })).toBeTruthy();
+    expect(within(block).getByText(/^1 of them uses a name from outside the project/)).toBeTruthy();
+    await user.click(within(block).getByRole("button", { name: "Leave them out" }));
+    await waitFor(() => expect(within(block).queryByRole("button", { name: /calls len/ })).toBeNull());
+  });
+
   it("lists the edges added and removed between two versions, on request (HIST-06)", async () => {
     const user = userEvent.setup();
     const edges: GraphChanges = {
@@ -400,6 +428,7 @@ describe("changes", () => {
       to_rev: null,
       files: 2,
       total: 4,
+      outside: 0,
       truncated: false,
       added: [
         {
@@ -442,6 +471,7 @@ describe("changes", () => {
             to_rev: "HEAD",
             files: 1,
             total: 0,
+            outside: 0,
             truncated: true,
             added: [],
             removed: [],
@@ -530,6 +560,7 @@ describe("changes", () => {
         to_rev: null,
         files: 1,
         total: 2,
+        outside: 0,
         truncated: false,
         added: [edge("py:app/area.py:area", "scale")],
         removed: [edge("py:app/geo.py:helpers", "hypot")],

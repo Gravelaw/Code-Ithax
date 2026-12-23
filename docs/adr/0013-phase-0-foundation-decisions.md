@@ -1747,8 +1747,9 @@ helper in `benchmarks/` with any other name. Ruled out: reading `asv.conf.json` 
   when the thing read is a constant, enum, variable, attribute, function or method, so a change to a constant
   reaches the code that uses it, and a function handed on by name (a callback) reaches the code that hands
   it on. A read of a class or a module is not followed: `isinstance(x, Store)` or an import would make
-  most of a project "affected". A name used only as a call's receiver (`PATTERN.sub(...)`) has no `reads`
-  edge, so that use is still missed.
+  most of a project "affected". A constant or variable that a method is called on (`PATTERN.sub(...)`) has a
+  `reads` edge too since index version 49: one of the same file, or an imported name in capitals. Another imported
+  name (`logger.info(...)`) may be a module or a class, so that use is still missed.
 - Addendum 6 (2026-12-22, what an answer left out): disputed calls stay hidden by default (IDX-07), but no
   answer may read as "nothing calls it" because of that. `GET /symbol` always counts the callers and
   callees known only by a disputed call (`disputed`). `impact` counts the callers within its depth that it
@@ -1784,6 +1785,9 @@ helper in `benchmarks/` with any other name. Ruled out: reading `asv.conf.json` 
   stale. Weights are constants for now; per-workspace weights come with the settings screen. Without
   coverage and results the ranking rests on distance, writes and tests. Rules out: storing rankings
   (the `suspects` table stays empty), and LLM input to the score (TRACE-06 explains, it does not rank).
+- Addendum (2026-12-23, edits not committed): `changed` also holds for a symbol whose code differs from HEAD's
+  (HIST-02's comparison, of the candidates' files only), and that reason is the one given: before, an edit
+  counted only once a coverage run or a commit had seen it. A folder without git gives no such reason.
 
 ## ADR-53 An error's path is drawn from its frames, joined by call edges or by calls only the trace shows
 
@@ -1968,6 +1972,10 @@ helper in `benchmarks/` with any other name. Ruled out: reading `asv.conf.json` 
   referring file's module space count (Python with Python; JavaScript with TypeScript), so a binding
   never resolves across languages. This replaces the first addendum's path matching. Bare specifiers
   that tsconfig paths or workspace packages map to project files are not followed here.
+- Addendum 3 (2026-12-23, names outside the project): a call, read, reference or write whose name (its last part)
+  no indexed symbol and no symbol of the versions compared has is counted in `outside` and left out of the lists
+  and `total`, unless `include_outside` is set. Imports and bases stay: a new library or base says something
+  about the project. A library's name that the project has too (`json.loads` beside its own `loads`) stays as well.
 
 
 ## ADR-57 A Python block runs in the project's interpreter through a harness script, as a limited job
