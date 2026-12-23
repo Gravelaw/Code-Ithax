@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import math
 from collections import Counter
-from collections.abc import Collection, Iterable
+from collections.abc import Collection, Iterable, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -178,13 +178,14 @@ class _Glossary:
     entries: dict[str, dict[str, Any]]  # every concept by key
     found: dict[str, _Word]  # the words of the code, those of an approved concept's other words with its own
     stands: dict[str, str]  # see ``_stands_for``
+    own: set[str]  # the words the code itself has: a draft again once nothing is decided about them
 
 
 def _entries(store: Store, asked: str = "") -> _Glossary:
     """Every concept: the user's decisions over the drafts, best drafts first, and the word ``asked`` also
     when it is too rare for a draft. A word an approved concept stands for is that concept, with its code."""
     found, decided = _collect(store), _decided(store)
-    drafts, stands = _best(found, DRAFTS), _stands_for(decided)
+    drafts, stands, own = _best(found, DRAFTS), _stands_for(decided), set(found)
     for other, key in stands.items():
         if other in found:
             found[key] = _joined(found.get(key, _Word()), found.pop(other))
@@ -205,7 +206,7 @@ def _entries(store: Store, asked: str = "") -> _Glossary:
             "symbols": len(w.symbols),
             "files": len(w.files),
         }
-    return _Glossary(out, found, stands)
+    return _Glossary(out, found, stands, own)
 
 
 def listing(ws: Workspace, query: str = "", status: str = "") -> dict[str, Any]:
@@ -256,6 +257,7 @@ def _get(store: Store, key: str, term: str) -> dict[str, Any]:
     return {
         **entry,
         "key": key,
+        "in_code": key in words.own,
         "code": [
             {"id": s.id, "name": s.name, "kind": s.kind, "path": s.path, "doc": first_sentence(s.docstring)}
             for s in (carriers[i] for i in best[:SYMBOLS])
@@ -266,9 +268,12 @@ def _get(store: Store, key: str, term: str) -> dict[str, Any]:
     }
 
 
-def _drafted(store: Store, key: str) -> str:
-    """The meaning the code gives a word, also one that another concept stands for until now."""
-    home = store.symbols_by_id([w.home[3]]) if (w := _collect(store).get(key)) and w.home[3] else []
+def _drafted(store: Store, keys: Sequence[str]) -> str:
+    """The meaning the code gives a word, the first of ``keys``, with the other words it will stand for."""
+    found, decided = _collect(store), _decided(store)
+    homes = [found[k].home for n, k in enumerate(keys) if k in found and (n == 0 or k not in decided)]
+    best = min(homes, key=lambda h: h[0], default=_Word().home)[3]  # as in ``_joined``
+    home = store.symbols_by_id([best]) if best else []
     return first_sentence(home[0].docstring, 300) if home else ""
 
 
@@ -303,7 +308,7 @@ def put(
     if meaning is None and before:
         meaning = before["meaning"]
     elif meaning is None:
-        meaning = _drafted(ws.store, key)
+        meaning = _drafted(ws.store, [key, *(map(term_key, other) if status == "approved" else [])])
     ws.store.save_concept(
         {
             "key": key,

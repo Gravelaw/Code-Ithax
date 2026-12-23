@@ -364,6 +364,46 @@ def test_a_recursive_function_is_not_reached_from_itself(tmp_path: Path, service
     assert services.explore(wid, "walk tree")["steps"][0]["via"] is None
 
 
+def test_a_function_handed_on_by_name_is_on_the_path(tmp_path: Path, services: Services) -> None:
+    code = """LIMIT = 3
+
+
+def later(work, *more) -> None:
+    work()
+
+
+def tidy_shelf() -> None: ...
+
+
+def grow() -> None: ...
+
+
+class Room:
+    @property
+    def heat(self) -> int:
+        return LIMIT
+
+    def water_plants(self) -> None:
+        later(tidy_shelf)
+        later(grow, LIMIT)
+        grow()
+        self.heat
+"""
+    wid = project(services, tmp_path / "home", {"room.py": code})
+    out = services.explore(wid, "how are plants watered")
+    own = "py:room.py:"
+    links = {(e["src"].removeprefix(own), e["kind"], e["dst"].removeprefix(own)) for e in out["links"]}
+    assert ("Room.water_plants", "passes", "tidy_shelf") in links  # it runs, though nothing here calls it
+    assert ("Room.water_plants", "reads", "Room.heat") in links  # a property runs where it is read
+    assert {kind for _src, kind, dst in links if dst == "grow"} == {"calls"}  # handed on and called: a call
+    assert not any(dst == "LIMIT" for _src, _kind, dst in links)
+    number = {s["name"]: s["step"] for s in out["steps"]}
+    assert number["water_plants"] < number["tidy_shelf"]
+    assert f"{number['water_plants']} passes {number['tidy_shelf']}" in out["text"]
+    who = services.explore(wid, "tidy shelf")  # and from the other end
+    assert "water_plants" in [s["name"] for s in who["steps"]]
+
+
 def test_a_folder_is_found_by_any_form_of_its_name(tmp_path: Path, services: Services) -> None:
     files = {"copies/x.py": "def alpha(): ...\n", "saving/y.py": "def beta(): ...\n"}
     wid = project(services, tmp_path / "p", files)

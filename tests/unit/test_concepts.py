@@ -264,6 +264,10 @@ def test_an_approved_word_has_the_code_of_its_other_words(services: Services, sh
         assert got[part] == before[part]
     listed = {c["term"]: c["symbols"] for c in services.list_concepts(shop)["items"]}
     assert listed["shipment"] == before["symbols"] and "parcel" not in listed
+    assert before["in_code"] and not got["in_code"]  # without the decision the word is gone, not a draft
+    services.forget_concept(shop, "shipment")
+    drafted = services.put_concept(shop, "shipment", aliases=["parcels"])  # approved as drafted
+    assert drafted["meaning"] == before["drafted_meaning"]
     assert "shipment" in [r["term"] for r in services.get_concept(shop, "carrier")["related"]]
     # A word with code of its own has both, each name once.
     services.put_concept(shop, "shipment", status="hidden")

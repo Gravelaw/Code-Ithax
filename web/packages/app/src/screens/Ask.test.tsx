@@ -47,6 +47,7 @@ const ANSWER = {
     { src: "py:shop.py:post", dst: "py:shop.py:send_parcel", kind: "calls", confidence: "medium" },
     { src: "py:shop.py:send_parcel", dst: "py:shop.py:Label", kind: "inherits", confidence: "medium" },
     { src: "py:shop.py:send_parcel", dst: "py:shop.py:gone", kind: "calls", confidence: "low" },
+    { src: "py:shop.py:Label", dst: "py:shop.py:post", kind: "passes", confidence: "high" },
   ],
   more: [{ id: "py:shop.py:weigh", name: "weigh", kind: "function", path: "shop.py" }],
   text: "",
@@ -72,6 +73,7 @@ function setup(path: string, answer: object = ANSWER, open = true) {
   const asked: string[] = [];
   const paths: string[] = [];
   const sent: [string, string, unknown][] = [];
+  const server = { broken: false };
   const fetch = (async (req: Request) => {
     const url = new URL(req.url);
     paths.push(url.pathname);
@@ -100,10 +102,14 @@ function setup(path: string, answer: object = ANSWER, open = true) {
       }
       if (req.method === "PUT") words.set(term, word({ term, ...(sent.at(-1)?.[2] as Partial<Word>) }));
       const w = words.get(term) ?? [...words.values()].find((x) => x.aliases.some((a) => term === `${a}s`));
-      if (w)
+      if (server.broken) {
+        status = 500;
+        body = { status: 500, detail: "it broke" };
+      } else if (w)
         body = {
           ...w,
           key: w.term.replace(/s$/, ""),
+          in_code: w.term !== "shipment",
           code: [{ id: "py:shop.py:Parcel", name: "Parcel", kind: "class", path: "shop.py", doc: "A box." }],
           related: [{ term: "carrier", uses: 2, used_by: 0 }],
         };
@@ -121,7 +127,7 @@ function setup(path: string, answer: object = ANSWER, open = true) {
       <App api={createApiClient({ baseUrl: "http://127.0.0.1:9", fetch })} history={history} />
     </QueryClientProvider>,
   );
-  return { user: userEvent.setup(), asked, sent, history, paths, words, client };
+  return { user: userEvent.setup(), asked, sent, history, paths, words, client, server };
 }
 
 describe("Ask", () => {
@@ -152,6 +158,7 @@ describe("Ask", () => {
     expect(await within(path).findByText("line_120")).toBeTruthy();
     // How it joins the others leads there.
     expect(within(path).getByText("Builds on")).toBeTruthy();
+    expect(within(path).getByText("Hands on").parentElement?.textContent).toBe("Hands on1 post");
     await user.click(within(path).getByRole("button", { name: "3 Label" }));
     expect(document.activeElement?.id).toBe("cx-ask-step-3");
     expect(document.activeElement?.getAttribute("aria-expanded")).toBe("true");
@@ -215,7 +222,7 @@ describe("Ask", () => {
   });
 
   it("keeps what is being typed when the code is indexed again, but not for another word", async () => {
-    const { user, words, client, sent } = setup("/ask?word=parcel");
+    const { user, words, client, sent, server } = setup("/ask?word=parcel");
     const panel = await screen.findByRole("complementary", { name: "Inspector" });
     await user.click(await within(panel).findByRole("button", { name: "Edit" }));
     await user.type(within(panel).getByLabelText("Meaning"), " Always one.");
@@ -234,6 +241,12 @@ describe("Ask", () => {
     await client.invalidateQueries({ queryKey: ["concept"] });
     await within(panel).findByRole("heading", { name: "parcels" });
     expect((within(panel).getByLabelText("Meaning") as HTMLTextAreaElement).value).toBe("A box. Always one. Kept.");
+    // It could not be read anew: the word stays, and what is typed.
+    server.broken = true;
+    await client.invalidateQueries({ queryKey: ["concept"] });
+    await within(panel).findByText(/Could not load this word\. it broke/);
+    expect((within(panel).getByLabelText("Meaning") as HTMLTextAreaElement).value).toBe("A box. Always one. Kept.");
+    server.broken = false;
     // The word turns out to be another one's: what was typed for it is not that one's meaning.
     words.set("parcel", word({ term: "crate", status: "approved", meaning: "A wooden box." }));
     await client.invalidateQueries({ queryKey: ["concept"] });
@@ -251,6 +264,14 @@ describe("Ask", () => {
     setup("/ask");
     await screen.findByRole("list", { name: /words/i });
     expect(screen.queryByRole("complementary", { name: "Inspector" })).toBeNull();
+  });
+
+  it("says that a word the code does not have is deleted, also when its other word is in the code", async () => {
+    const { words } = setup("/ask?word=shipment");
+    words.set("shipment", word({ term: "shipment", status: "approved", aliases: ["parcel"] }));
+    const panel = await screen.findByRole("complementary", { name: "Inspector" });
+    expect(await within(panel).findByRole("button", { name: "Delete" })).toBeTruthy();
+    expect(within(panel).queryByRole("button", { name: "Back to the draft" })).toBeNull();
   });
 
   it("adds a word the code does not have, and shows the hidden ones", async () => {

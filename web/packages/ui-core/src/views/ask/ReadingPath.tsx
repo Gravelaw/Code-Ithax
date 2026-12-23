@@ -83,6 +83,15 @@ export function bestStep<S extends Pick<Step, "matched" | "detail">>(steps: read
 
 const stepId = (n: number) => `cx-ask-step-${n}`;
 
+/** How a step uses another one, by the kinds of the links. "Hands on" is a function given to another by name,
+ * which runs it later (ADR-87). */
+const JOINED: [string, string[]][] = [
+  ["Calls", ["calls"]],
+  ["Hands on", ["passes"]],
+  ["Reads", ["reads"]],
+  ["Builds on", ["inherits", "overrides"]],
+];
+
 /** "Calls 3 save, 4 commit": the other steps this one is joined to, each going to that step. */
 function Joined({ words, steps, onStep }: { words: string; steps: Step[]; onStep: (s: Step) => void }) {
   if (steps.length === 0) return null;
@@ -169,16 +178,14 @@ export function ReadingPath({ ws, answer, onWord }: { ws: string; answer: Answer
                   <div className="cx-ask-body">
                     {s.doc && <p className="cx-ask-doc">{s.doc}</p>}
                     <p className="cx-ask-links">
-                      <Joined
-                        words="Calls"
-                        steps={joined(from.filter((l) => l.kind === "calls").map((l) => l.dst))}
-                        onStep={go}
-                      />
-                      <Joined
-                        words="Builds on"
-                        steps={joined(from.filter((l) => l.kind !== "calls").map((l) => l.dst))}
-                        onStep={go}
-                      />
+                      {JOINED.map(([words, kinds]) => (
+                        <Joined
+                          key={words}
+                          words={words}
+                          steps={joined(from.filter((l) => kinds.includes(l.kind)).map((l) => l.dst))}
+                          onStep={go}
+                        />
+                      ))}
                     </p>
                     {isOpen && (
                       <>

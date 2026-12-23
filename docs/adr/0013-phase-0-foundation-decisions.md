@@ -3286,7 +3286,8 @@ helper in `benchmarks/` with any other name. Ruled out: reading `asv.conf.json` 
      words it covers, times the share of words covered; a word that only its class, its module's
      docstring or its path has counts for less. Tests, generated files and stubs count a quarter unless
      the question is about tests.
-  2. Walk: the 24 best pass part of their score along calls, inheritance and overrides of medium
+  2. Walk: the 24 best pass part of their score along calls, inheritance and overrides (and, since the
+     amendment below, functions handed on by name) of medium
      confidence or better, divided by the square root of their fan-out. What is reached is damped by how
      many symbols use it, so a helper that everything calls does not fill the answer. Each further symbol
      of one name counts 0.6 of the one before: it is mostly a wrapper (a route, a tool) of the first.
@@ -3306,6 +3307,11 @@ helper in `benchmarks/` with any other name. Ruled out: reading `asv.conf.json` 
   about 1,900 tokens. On eight questions about httpx 0.27.2, which it was not tuned on, 75% of 16. Symbol
   search found none of either. On the 5,300-file, 106,000-line benchmark project an answer takes 0.12 to
   0.18 s.
+- Amended 2026-12-23: the walk and the links also follow a function handed on by name (`run(job.work)`,
+  ADR-87), which ended a path before. Such a link is `passes`, or `reads` for a property; a constant that is
+  read joins no steps, and a function both called and handed on is a call. Measured on the ten questions
+  with the names Jedi binds: 70% of the 23 symbols before and after (the code has grown since the 74%), 48%
+  with code instead of 43%, in as many tokens. httpx stays at 75%.
 - Consequences: token counts are an estimate (3.5 characters a token), as no tokenizer is shipped. English
   questions only. Words that share no stem and are not on the list are missed ("sent back" for
   `set_cookie_header`); `missing` names words that matched nothing. A word list and weights are tuned by

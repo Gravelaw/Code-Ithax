@@ -19,13 +19,13 @@ from __future__ import annotations
 import math
 import re
 import unicodedata
-from collections.abc import Callable, Collection, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
 from codeithax.core.errors import CodeIthaxError
 from codeithax.core.models import Confidence, EdgeKind
-from codeithax.store.repo import Store, SymbolRow, words
+from codeithax.store.repo import EdgeRow, Store, SymbolRow, words
 
 MIN_BUDGET, MAX_BUDGET, DEFAULT_BUDGET = 300, 20_000, 2_000
 MAX_QUESTION = 2_000  # characters
@@ -38,7 +38,8 @@ FIXED = 0.7  # the most of the budget that lines, links and further names may ta
 FILES = 6  # files about the question whose every symbol is considered
 MORE = 10  # further symbols named, not shown
 CHARS_PER_TOKEN = 3.5  # an estimate: code and paths take more tokens per character than prose
-_EDGES = (EdgeKind.CALLS, EdgeKind.INHERITS, EdgeKind.OVERRIDES)
+_EDGES = (EdgeKind.CALLS, EdgeKind.INHERITS, EdgeKind.OVERRIDES, EdgeKind.READS)
+_RUNS = {"function", "method"}  # what is read by name and run later; a constant that is read joins no two steps
 _CONTAINERS = {"module", "namespace"}
 _MINOR = {"variable", "constant", "import", "attribute", "cell", "block"}
 # Words of a question that say nothing about the code it asks for.
@@ -265,14 +266,26 @@ def _match(store: Store, terms: Sequence[str], tests: bool, also: _Also) -> tupl
     return hits, missing
 
 
+def _joins(store: Store, kinds: Mapping[str, str], way: str, least: Confidence) -> list[tuple[str, EdgeRow]]:
+    """The edges a reader follows from the symbols of ``kinds`` (their kinds by ID): calls, classes built on,
+    and functions handed on by name (ADR-87). Of a function both called and handed on, only the call."""
+    rows = [
+        (sid, e)
+        for sid, e in store.edges_of(list(kinds), way, _EDGES, least)
+        if e.other_id != sid and (e.kind != "reads" or (e.other_kind if way == "out" else kinds[sid]) in _RUNS)
+    ]
+    called = {(sid, e.other_id) for sid, e in rows if e.kind == "calls"}
+    return [(sid, e) for sid, e in rows if e.kind != "reads" or (sid, e.other_id) not in called]
+
+
 def _spread(store: Store, hits: dict[str, _Hit], tests: bool) -> None:
     """Pass part of each strong match's score to what it calls, what calls it and what it extends."""
     seeds = sorted((h for h in hits.values() if h.sym.kind not in _CONTAINERS), key=lambda h: (-h.score, h.sym.id))
     seeds = [h for h in seeds[:SEEDS] if h.score > 0]
-    ids = [h.sym.id for h in seeds]
+    kinds = {h.sym.id: h.sym.kind for h in seeds}
     gains: dict[str, dict[str, float]] = {}
     for direction in ("out", "in"):
-        rows = [r for r in store.edges_of(ids, direction, _EDGES, Confidence.MEDIUM) if r[1].other_id != r[0]]
+        rows = _joins(store, kinds, direction, Confidence.MEDIUM)
         fan: dict[str, int] = {}
         for sid, _e in rows:
             fan[sid] = fan.get(sid, 0) + 1
@@ -397,10 +410,16 @@ def explore(
     size = min(max(budget // 140, SHOWN[0]), SHOWN[1])
     shown = ranked[: max(size, len(asked))]
     more = ranked[len(shown) : len(shown) + MORE]
+    joins = _joins(store, {h.sym.id: h.sym.kind for h in shown}, "out", Confidence.LOW)
+    getters = store.getters({e.other_id for _sid, e in joins if e.kind == "reads"})  # they run where they are read
     edges = [
-        {"src": sid, "dst": e.other_id, "kind": e.kind, "confidence": e.confidence}
-        for sid, e in store.edges_of([h.sym.id for h in shown], "out", _EDGES, Confidence.LOW)
-        if e.other_id != sid
+        {
+            "src": sid,
+            "dst": e.other_id,
+            "kind": "passes" if e.kind == "reads" and e.other_id not in getters else e.kind,
+            "confidence": e.confidence,
+        }
+        for sid, e in joins
     ]
     seen = store.symbols_by_id(known)  # a known class: its methods were read with it
     read_already = {

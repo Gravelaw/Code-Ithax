@@ -41,12 +41,13 @@ export function ConceptPanel(props: {
       }
     },
   });
-  if (one.isError) return <p className="cx-empty">Could not load this word. {one.error.message}</p>;
-  if (one.isPending) return <p className="cx-faint">Loading.</p>;
+  const failed = one.isError && <p className="cx-empty">Could not load this word. {one.error.message}</p>;
+  if (one.data === undefined) return failed || <p className="cx-faint">Loading.</p>;
   const c = one.data;
   return (
     <div className="cx-ask-panel">
       <h2 className="cx-focus-title">{c?.term ?? term}</h2>
+      {failed /* a refresh: what was read before stays, and what is being typed */}
       {c ? (
         <>
           <p>{c.meaning || "No meaning written yet."}</p>
@@ -190,7 +191,7 @@ function Decide({ ws, term, concept }: { ws: string; term: string; concept: Conc
         )}
         {concept && concept.status !== "draft" && (
           <button type="button" className="cx-button" disabled={save.isPending} onClick={() => save.mutate(null)}>
-            {concept.symbols > 0 ? "Back to the draft" : "Delete"}
+            {concept.in_code ? "Back to the draft" : "Delete"}
           </button>
         )}
       </div>
