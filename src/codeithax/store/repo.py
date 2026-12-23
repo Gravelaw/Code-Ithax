@@ -1901,17 +1901,19 @@ class Store:
         )
         return {r["path"] for r in rows}
 
-    def used_by_counts(self, symbol_ids: Collection[str]) -> dict[str, int]:
-        """How many symbols call or extend each of these (undisputed edges): a hub is used by many."""
+    def used_by_counts(self, symbol_ids: Collection[str], reads: bool = False) -> dict[str, int]:
+        """How many symbols call or extend each of these (undisputed edges): a hub is used by many. With
+        ``reads``, also those that hand it on by name or read it."""
         out: dict[str, int] = {}
         ids = list(symbol_ids)
+        kinds = (int(EdgeKind.CALLS), int(EdgeKind.INHERITS), *((int(EdgeKind.READS),) if reads else ()))
         for i in range(0, len(ids), 500):  # stay under SQLite's bound-parameter limit
             chunk = ids[i : i + 500]
             rows = self._read(
-                f"""SELECT s.s AS id, COUNT(*) AS n FROM idx.strs s JOIN idx.edges e ON e.dst=s.id
+                f"""SELECT s.s AS id, COUNT(DISTINCT e.src) AS n FROM idx.strs s JOIN idx.edges e ON e.dst=s.id
                     WHERE s.s IN ({",".join("?" * len(chunk))}) AND e.state=0
-                      AND e.kind IN ({int(EdgeKind.CALLS)}, {int(EdgeKind.INHERITS)}) GROUP BY s.s""",
-                chunk,
+                      AND e.kind IN ({",".join("?" * len(kinds))}) GROUP BY s.s""",
+                (*chunk, *kinds),
             )
             out.update({r["id"]: int(r["n"]) for r in rows})
         return out

@@ -328,7 +328,8 @@ def build_mcp(backend: Backend, tools: Literal["all", "core"] = "all") -> MCPSer
         description="Start here. Ask how something works, or where it is, in plain words ('how are redirects "
         "followed?'); names from the code help. One answer in about `budget` tokens (300 to 20000): the symbols "
         "that matter in reading order, callers first, the best with source, the rest as an excerpt or one line, "
-        "and the links between them by step number (? marks a low-confidence one). An ID is the `##` heading "
+        "and the links between them by step number (? marks a low-confidence one; passes = hands the function "
+        "on by name). An ID is the `##` heading "
         "joined to the name under it. expand=[ids] reads symbols whole; known=[ids] names code you already "
         "have, so it is not sent again."
     )
