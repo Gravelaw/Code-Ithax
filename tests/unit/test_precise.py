@@ -198,6 +198,31 @@ def test_a_project_beside_its_src_is_no_exception(tmp_path: Path, store: Store, 
     assert not [d for s, d, k, c in store.edge_snapshot() if k == "calls" and "test_pay" in s and c == "high"]
 
 
+def test_an_import_by_the_path_from_the_workspace_stands_beside_the_files_own_package(
+    tmp_path: Path, store: Store
+) -> None:
+    files = {"one/calc/__init__.py": "", "one/calc/a.py": SHOP, "two/calc/__init__.py": "", "two/calc/b.py": THING}
+    user = "from calc.b import Thing\n" + PAY.replace("shopx.a", "one.calc.a")
+    root = _write(tmp_path / "p", {**files, "two/main.py": user})
+    index_workspace(root, store)
+    upgrade_calls(root, store, threading.Lock())
+    got = {(d, c) for s, d, k, c in store.edge_snapshot() if k == "calls" and s.endswith(":pay")}
+    assert got == {(f"py:one/calc/a.py:{n}", "high") for n in ("Cart", "price", "Cart.total")}
+
+
+@pytest.mark.parametrize("short", ["calc.a", "calc"])  # the module, or its package, which exports the names
+def test_an_import_by_both_names_does_not_lift_the_check_for_the_short_one(
+    tmp_path: Path, store: Store, short: str
+) -> None:
+    files = {"one/calc/__init__.py": "", "one/calc/a.py": SHOP, "two/calc/__init__.py": "", "two/calc/b.py": THING}
+    files["one/calc/__init__.py"] = "from .a import Cart, price\n"
+    user = "from one.calc.a import Cart as Other\n" + PAY.replace("shopx.a", short)  # two/calc offers neither
+    root = _write(tmp_path / "p", {**files, "two/main.py": user})
+    index_workspace(root, store)
+    upgrade_calls(root, store, threading.Lock())
+    assert "high" not in {c for s, _, k, c in store.edge_snapshot() if k == "calls" and s.endswith(":pay")}
+
+
 def test_a_fixture_imported_by_the_path_from_the_workspace_is_no_guess(tmp_path: Path, store: Store) -> None:
     calc = {f"{r}/calc/{f}": s for r in ("one", "two") for f, s in (("__init__.py", ""), ("a.py", SHOP))}
     conf = "import pytest\nfrom one.calc.a import Cart\n\n\n@pytest.fixture\ndef cart():\n    return Cart()\n"
@@ -353,6 +378,19 @@ def test_more_projects_than_are_tried_leave_only_calls_through_the_shared_name_o
     upgrade_calls(root, store, threading.Lock())
     high = {d for s, d, k, c in store.edge_snapshot() if k == "calls" and s.endswith(":pay") and c == "high"}
     assert high == {"py:src/shop/x.py:Thing", "py:src/shop/x.py:Thing.run"}
+
+
+def test_a_library_answer_of_the_orders_tried_disputes_nothing_an_untried_one_may_confirm(
+    tmp_path: Path, store: Store, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(upgrade, "MAX_ORDERS", 2)
+    files = {f"{r}/calc/__init__.py": "" for r in ("one", "two", "zed")}
+    files |= {f"{r}/calc/a.py": "class Cart(dict):\n    pass\n" for r in ("one", "zed")}
+    files["two/calc/a.py"] = "class Cart:\n    def update(self, x):\n        return x\n"  # neither first nor last
+    user = "from calc.a import Cart\n\n\ndef pay():\n    c = Cart()\n    c.update({})\n"
+    root = _write(tmp_path / "p", {**files, "top/__init__.py": "", "top/m.py": user})
+    index_workspace(root, store)
+    assert upgrade_calls(root, store, threading.Lock()).disputed == 0
 
 
 def test_a_file_finds_its_own_projects_module_before_anothers_of_the_same_name(tmp_path: Path, store: Store) -> None:

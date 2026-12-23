@@ -17,7 +17,25 @@ from codeithax.store.repo import EdgeRow, Store, SymbolRow
 ENTRY_KINDS = ("main", "cli", "route", "test")
 MAX_DEPTH = 5  # the spec caps graph depth at 5
 MAX_NODES = 2000  # NFR-04, as the focus graph
-_CALLS = (EdgeKind.CALLS,)
+# A function handed on by name (`call(services.list_tests)`) runs when what it was handed to calls it, so a
+# read of a function is followed as a call is (ADR-87). Reads of data are not.
+_FOLLOWED = (EdgeKind.CALLS, EdgeKind.READS)
+_RUNS = frozenset({"function", "method"})
+
+
+def _next(
+    store: Store, ids: list[str], direction: str, floor: Confidence, disputed: bool, kinds: dict[str, str]
+) -> list[tuple[str, EdgeRow]]:
+    """The edges a flow follows from ``ids``: calls, and reads of a function (``kinds`` has the kind of each
+    of ``ids``). A symbol both called and handed on is one call."""
+    out: dict[tuple[str, str], EdgeRow] = {}
+    for mine, e in store.edges_of(ids, direction, _FOLLOWED, floor, disputed):
+        if e.kind != "calls" and (e.other_kind if direction == "out" else kinds[mine]) not in _RUNS:
+            continue
+        if (mine, e.other_id) not in out or e.kind == "calls":
+            out.pop((mine, e.other_id), None)  # a call takes its own place in the order of lines
+            out[(mine, e.other_id)] = e
+    return [(mine, e) for (mine, _), e in out.items()]
 
 
 def _kinds(value: str) -> list[str]:
@@ -53,19 +71,23 @@ def _edge(src: str, dst: str, e: EdgeRow) -> dict[str, Any]:
         "resolver": e.resolver,
         "line": e.line,
         "disputed": e.disputed,
+        "passed": e.kind != "calls",
     }
 
 
 def _confirm(store: Store, flows: list[dict[str, Any]]) -> None:
-    """Mark each step covered and each call observed, and count the covered steps of every flow."""
+    """Mark each step covered and each call observed, count the covered steps of every flow, and tell a property's read
+    from a function handed on."""
     ids = {n["id"] for f in flows for n in f["steps"]}
     covered = store.covered(ids)
     observed = store.observed_calls({e["src"] for f in flows for e in f["edges"]})
+    getters = store.getters({e["dst"] for f in flows for e in f["edges"] if e["passed"]})
     for f in flows:
         for n in f["steps"]:
             n["covered"] = n["id"] in covered
         for e in f["edges"]:
             e["observed"] = (e["src"], e["dst"]) in observed
+            e["passed"] = e["passed"] and e["dst"] not in getters  # a property runs where it is read
         f["confirmed_steps"] = sum(n["covered"] for n in f["steps"])
         f["confirmed"] = f["confirmed_steps"] == len(f["steps"])
 
@@ -87,7 +109,8 @@ def trace(
     With ``symbol_id``: the flows that reach the symbol, one per entry point (of ``kinds``, comma-separated;
     all when empty) among its callers within ``depth`` calls, each the shortest call path from the entry
     point to the symbol; at most ``limit`` flows, mains first, then CLI commands, routes and tests, shorter
-    paths first. ``truncated`` says a cap cut the walk or the list short."""
+    paths first. ``truncated`` says a cap cut the walk or the list short. An edge with ``passed`` is no call:
+    the function was handed on by name, to be called later (ADR-87)."""
     if bool(entry_id) == bool(symbol_id):
         raise CodeIthaxError("bad_request", "give entry_id or symbol_id, not both")
     if not 1 <= depth <= MAX_DEPTH:
@@ -116,7 +139,7 @@ def _forward(
     frontier, truncated = [root.id], False
     for level in range(1, depth + 1):
         reached: list[str] = []
-        for sid, e in store.edges_of(frontier, "out", _CALLS, floor, disputed):
+        for sid, e in _next(store, frontier, "out", floor, disputed, {}):
             if e.other_id not in nodes:
                 if len(nodes) >= MAX_NODES:
                     truncated = True
@@ -137,7 +160,7 @@ def _backward(
     frontier, truncated = [root.id], False
     for level in range(1, depth + 1):
         reached: list[str] = []
-        for callee, e in store.edges_of(frontier, "in", _CALLS, floor, disputed):
+        for callee, e in _next(store, frontier, "in", floor, disputed, {s: seen[s]["kind"] for s in frontier}):
             if e.other_id in seen:
                 continue
             if len(seen) >= MAX_NODES:

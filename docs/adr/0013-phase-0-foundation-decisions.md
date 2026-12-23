@@ -3427,3 +3427,41 @@ helper in `benchmarks/` with any other name. Ruled out: reading `asv.conf.json` 
   carries no marks. A named view (ADR-85) keeps the overlay; one saved without it opens with none.
 - Rules out: several overlays at once, cycles through calls, and marks on the focus graph, where a
   function's callers and tests are in view already.
+
+## ADR-87 A function handed on by name is a step of a flow
+
+- Status: accepted (2026-12-22, Journeys lane). Amends ADR-51 (flows walked calls only) and ADR-44 (unused
+  functions).
+- Problem: code often gives a function to another one, which calls it later: `run_in_thread(services.list_tests)`,
+  `parser.set_defaults(fn=cmd_index)`. The index had no call there, so every route's flow of this repository
+  stopped after two steps, and a command's function read as called by nothing.
+- Decision:
+  1. An argument of a call that names a function is a `reads` edge from the function that hands it on, not a
+     `calls` edge: at that line nothing is called, and call lists, call counts and the call tree stay true.
+     Names of module functions and imports already had one. The Python adapter now also records a nested
+     function, a method of `self` or of a class of the file, and an attribute of a parameter, a local name or
+     the module's own variable (`services.list_tests`).
+  2. For the last kind nothing in the file says what the name is, so no tier but Jedi binds it. It is stored
+     with `refs.hidden`, never guessed by name, and goes back to hidden when its target is lost. It is not
+     counted among the calls that could not be followed.
+  3. A flow follows a `reads` edge whose target is a function or a method, as it follows a call. The edge
+     says so (`passed` on `GET /flows/trace` and MCP `trace_flow`), the Flows screen marks a step reached
+     only that way "Handed on by name", and Explorer lists who hands a function on under "Handed on by". A
+     function both called and handed on by the same one is a call. A property (`symbols.getter`) runs where
+     it is read: a flow follows it too, but it is not `passed`, and Explorer says "Read by".
+     Its reads through `self` in the class that defines it are recorded, on the way to something else
+     (`self.conn.execute()`) and in functions nested in a method too. A read through another value, or through
+     the `self` of a subclass, is recorded only when it is itself an argument of a call, and bound by Jedi; the
+     card says so. A name Jedi gives by its setter is bound to the getter, in the class or one it inherits from.
+  4. `sub.add_parser("index")` with `set_defaults(func=...)` (or `fn`, `handler`, `command` and the like) is
+     an entry point of kind `cli`, when the value names a function or a class.
+  5. A function whose name is an unbound hidden argument is not listed as unused: it may be the one meant.
+- Measured on this repository: 89 of 108 routes now go five steps deep (none went past two before) and its 9
+  commands are listed. 1,405 arguments are stored hidden, of which Jedi names a function for 130; its check
+  takes about 15% longer (118 s for 105 s). `INDEX_SCHEMA_VERSION` is 47.
+- Consequences: a flow can hold a step that never runs, when the receiver keeps the function and does not
+  call it, or a function is read for another reason (compared, stored); the mark lets the reader judge.
+  Without Jedi (an untrusted workspace) the hidden ones stay unknown, and flows are as short as before there.
+  JavaScript and TypeScript record names of module functions and imports only. Ruled out: a `calls` edge
+  from the receiver to the function, which needs to know what the receiver does with its parameter; and a new
+  edge kind, which every filter, export and client would have to learn for the same fact.

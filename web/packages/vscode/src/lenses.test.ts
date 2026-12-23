@@ -80,6 +80,7 @@ describe("lensSymbols", () => {
 describe("symbolLenses", () => {
   const detail = (callers: Edge[], callees: Edge[]): Detail => ({
     ...sym("f", "function", 5),
+    getter: false,
     callers,
     callees,
     children: [],

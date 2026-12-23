@@ -643,7 +643,7 @@ class Store:
     def _unresolve(self, c: sqlite3.Connection, where: str, params: tuple[Any, ...]) -> None:
         """Turn matching refs back into unresolved refs and drop the evidence they produced."""
         c.execute(f"DELETE FROM idx.edge_evidence WHERE ref_id IN (SELECT id FROM idx.refs WHERE {where})", params)
-        c.execute(f"UPDATE idx.refs SET dst=NULL, how=NULL WHERE {where}", params)
+        c.execute(f"UPDATE idx.refs SET dst=NULL, how=CASE WHEN hidden THEN 'hidden' END WHERE {where}", params)
 
     def _delete_file_facts(self, c: sqlite3.Connection, file_id: int, keep: set[int]) -> None:
         """Remove one file's symbols, refs and structural evidence.
@@ -811,8 +811,8 @@ class Store:
                 c.execute(
                     """INSERT OR REPLACE INTO idx.symbols(sid, file_id, kind, name_sid, qualname_sid, parent_sid,
                        start_line, end_line, start_col, end_col, signature, docstring, body_hash, is_test,
-                       least, most)
-                       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                       getter, setter, least, most)
+                       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                     (
                         sid,
                         file_id,
@@ -828,6 +828,8 @@ class Store:
                         d.docstring,
                         d.body_hash,
                         int(d.is_test),
+                        int(d.getter),
+                        int(d.setter),
                         d.arity[0] if d.arity else None,
                         d.arity[1] if d.arity else None,
                     ),
@@ -868,8 +870,8 @@ class Store:
                 target = new_sids.get(r.local_target) if r.local_target else None
                 cur = c.execute(
                     """INSERT INTO idx.refs(file_id, src, name_sid, qualifier, kind, line, col, args, dst, how,
-                       lookup, nargs)
-                       VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
+                       lookup, nargs, hidden)
+                       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                     (
                         file_id,
                         src,
@@ -883,6 +885,7 @@ class Store:
                         "local" if target is not None else "hidden" if r.hidden else None,
                         r.lookup,
                         r.nargs,
+                        r.hidden,
                     ),
                 )
                 ref_at.setdefault((r.line, r.col), int(cur.lastrowid or 0))
@@ -1309,6 +1312,11 @@ class Store:
                 if hit is None or ref is None:
                     continue
                 target = int(hit[0])
+                if ref[2] == int(EdgeKind.READS):  # Jedi names a property by its setter, the last definition
+                    getter = self._getter_of(c, target)
+                    if getter is None:
+                        continue  # a setter whose getter is not in the index: what runs is not known
+                    target = getter
                 above = c.execute(
                     "SELECT 1 FROM idx.edge_evidence WHERE ref_id=? AND resolver>? AND resolver<=? LIMIT 1",
                     (ref_id, int(resolver), int(Resolver.LSP)),
@@ -2520,8 +2528,9 @@ class Store:
         nothing in the project uses: no active edge other than ``contains`` reaches them, they override
         nothing (an ``overrides`` edge, or a member of the same name in a class theirs inherits from, at
         any depth: a call through the base may run them), no unresolved reference has their name
-        (``x.run()`` on a value of unknown type may be theirs), and for C++ no other symbol of the same
-        qualified name (its declaration) is reached either (STATS-07, ADR-44). By path and line."""
+        (``x.run()`` or ``call(x.run)`` on a value of unknown type may be theirs), and for C++ no other
+        symbol of the same qualified name (its declaration) is reached either (STATS-07, ADR-44). By path
+        and line."""
         rows = self._read(
             self._SYMBOL_SELECT
             + f""" WHERE sy.kind IN {_CALLABLE} AND sy.is_test = 0 AND f.is_test_file = 0 AND f.is_generated = 0
@@ -2541,7 +2550,7 @@ class Store:
                        SELECT 1 FROM base CROSS JOIN idx.symbols m INDEXED BY symbols_parent
                        ON m.parent_sid = base.sid WHERE m.name_sid = sy.name_sid))
                    AND NOT EXISTS (SELECT 1 FROM idx.refs r WHERE r.name_sid = sy.name_sid AND r.dst IS NULL
-                                   AND r.how IS NOT 'hidden')
+                                   AND (r.how IS NOT 'hidden' OR r.qualifier IS NOT NULL))
                    AND NOT (f.lang = 'cpp' AND EXISTS (
                        SELECT 1 FROM idx.symbols o JOIN idx.edges e ON e.dst = o.sid
                        WHERE o.qualname_sid = sy.qualname_sid AND o.sid <> sy.sid
@@ -3368,7 +3377,7 @@ class Store:
     # -- entry points and flows (ADPT-02, ADR-51) ----------------------------------------------------------
 
     # Every entry point: those files declare (the symbol, or the one their handler reference is bound to)
-    # and every test function or method.
+    # and every test function or method. `set_defaults(run=LIMIT)` hands argparse a constant: no command.
     _ENTRIES = f"""SELECT COALESCE(ep.sid, r.dst) AS sid, ep.kind AS entry_kind, ep.framework, ep.detail,
                           ep.file_id AS decl_file, ep.line AS decl_line
                    FROM idx.entry_points ep LEFT JOIN idx.refs r ON r.id = ep.ref_id
@@ -3376,6 +3385,7 @@ class Store:
                    SELECT sy.sid, 'test', '', '', sy.file_id, sy.start_line FROM idx.symbols sy
                    WHERE sy.is_test = 1 AND sy.kind IN {_RUNS}"""
     _ENTRY_FROM = f"""FROM ({_ENTRIES}) e JOIN idx.symbols sy ON sy.sid = e.sid
+                      AND (e.framework <> 'argparse' OR sy.kind IN {_CALLABLE} OR sy.kind = {int(SymbolKind.CLASS)})
                       JOIN idx.strs si ON si.id = sy.sid JOIN idx.strs n ON n.id = sy.name_sid
                       JOIN idx.files f ON f.id = sy.file_id JOIN idx.strs fp ON fp.id = f.path_sid
                       JOIN idx.files df ON df.id = e.decl_file JOIN idx.strs dp ON dp.id = df.path_sid"""
@@ -3498,6 +3508,37 @@ class Store:
             ):
                 found.setdefault(str(r[0]), []).append(self._entry(r))
         return found
+
+    def _getter_of(self, c: sqlite3.Connection, sid: int) -> int | None:
+        """The getter a property's setter or deleter belongs to: in its class, else in the nearest class that
+        inherits to it (``@Base.size.setter``). Any other symbol is its own answer."""
+        found = c.execute(
+            f"""WITH RECURSIVE own(sid, up) AS (
+                    SELECT parent_sid, 0 FROM idx.symbols WHERE sid=:sid AND setter=1
+                    UNION
+                    SELECT e.dst, own.up + 1 FROM own CROSS JOIN idx.edges e ON e.src = own.sid
+                    WHERE e.kind = {int(EdgeKind.INHERITS)} AND e.state = 0 AND own.up < 20)
+                SELECT g.sid FROM own CROSS JOIN idx.symbols g INDEXED BY symbols_parent ON g.parent_sid = own.sid
+                WHERE g.getter = 1 AND g.name_sid = (SELECT name_sid FROM idx.symbols WHERE sid=:sid)
+                ORDER BY own.up LIMIT 1""",
+            {"sid": sid},
+        ).fetchone()
+        if found is not None:
+            return int(found[0])
+        setter = c.execute("SELECT 1 FROM idx.symbols WHERE sid=? AND setter=1", (sid,)).fetchone()
+        return sid if setter is None else None
+
+    def getters(self, symbol_ids: Collection[str]) -> set[str]:
+        """Those of ``symbol_ids`` that are properties: code that runs where it is read (ADR-87)."""
+        return {
+            str(r[0])
+            for part in _chunked(sorted(set(symbol_ids)))
+            for r in self._read(
+                f"""SELECT s.s FROM idx.symbols sy JOIN idx.strs s ON s.id = sy.sid
+                    WHERE sy.getter = 1 AND s.s IN ({",".join("?" * len(part))})""",
+                tuple(part),
+            )
+        }
 
     def covered(self, symbol_ids: Collection[str]) -> set[str]:
         """Those of ``symbol_ids`` that a test's fresh coverage ran: a ``covers`` edge reaches them (ADR-34)."""

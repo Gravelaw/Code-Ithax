@@ -177,6 +177,10 @@ export function CallCards({
     edges.some((e) => e.kind === "calls") || (callsOff && (disputed ?? 0) > 0);
   const callers = cardsOf(s.callers, ["calls"], filters);
   const callees = cardsOf(s.callees, ["calls"], filters);
+  // A function read by name is handed on, to be called later: no caller, but why it runs (ADR-87). A property
+  // runs right where it is read.
+  const runs = s.kind === "function" || s.kind === "method";
+  const handed = runs ? cardsOf(s.callers, ["reads"], filters, true) : [];
   const reads = cardsOf(s.callees, ["reads", "writes"], filters, true);
   const tests = cardsOf((linked.data ?? []).map(testCard), ["tests", "covers"], filters, true);
   return (
@@ -210,6 +214,19 @@ export function CallCards({
             </span>
             {s.signature && <span className="cx-mono cx-callcard-call">{s.signature}</span>}
           </div>
+          {handed.length > 0 && (
+            <CardList
+              label={s.getter ? "Read by" : "Handed on by"}
+              note={
+                s.getter
+                  ? "only reads through self in its own class, and as an argument of a call, are found"
+                  : undefined
+              }
+              edges={handed}
+              empty=""
+              onSelect={onSelect}
+            />
+          )}
           <CardList label="Reads" edges={reads} empty="It reads no constant or variable." onSelect={onSelect} />
           <CardList
             label="Covered by"

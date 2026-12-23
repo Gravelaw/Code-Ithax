@@ -563,7 +563,8 @@ function setup(path = "/explorer", opts: Options = {}) {
             {
               entry: ep("main", "main.py", "cli"),
               steps: [step("main", "main.py", 0, false), step("run", "main.py", 1, false), { ...at, depth: 2 }],
-              edges: [],
+              // main hands run on by name (ADR-87)
+              edges: [{ src: "py:main.py:main", dst: "py:main.py:run", passed: true }],
               confirmed_steps: 1,
               confirmed: false,
             },
@@ -899,7 +900,7 @@ describe("explorer", () => {
       within(list)
         .getAllByRole("button")
         .map((b) => b.textContent),
-    ).toEqual(["command main 2 calls away", "test test_total 1 call away · run by a test"]);
+    ).toEqual(["command main 2 steps away", "test test_total 1 call away · run by a test"]);
     const asked = requests.filter((u) => u.pathname.endsWith("/flows/trace")).at(-1);
     expect([asked?.searchParams.get("id"), asked?.searchParams.get("depth")]).toEqual([
       "py:app/area.py:total_area",

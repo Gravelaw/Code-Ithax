@@ -299,8 +299,9 @@ class JediResolver:
             checked.add(site.ref_id)
             for n in names:
                 rel = self._relative(n.module_path)
-                # A read may name a module-level variable (a "statement"); a call names a function or class.
-                kinds = {"function", "class", "statement"} if site.read else {"function", "class"}
+                # A read may name a module-level variable (a "statement") or a property, which it runs; a call
+                # names a function or class.
+                kinds = {"function", "class", "statement", "property"} if site.read else {"function", "class"}
                 if rel is not None and n.line is not None and n.type in kinds:
                     out.append(Target(site.ref_id, rel, n.line, n.name))
                     break

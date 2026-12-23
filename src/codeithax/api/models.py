@@ -109,6 +109,7 @@ class DisputedOut(BaseModel):
 
 
 class SymbolDetailOut(SymbolOut):
+    getter: bool  # a property: it runs where it is read
     children: list[SymbolOut]
     callers: list[EdgeOut]
     callees: list[EdgeOut]
@@ -1226,6 +1227,7 @@ class FlowEdgeOut(BaseModel):
     line: int | None
     disputed: bool
     observed: bool
+    passed: bool  # not a call: src hands dst on by name, to be called later (ADR-87)
 
 
 class FlowOut(BaseModel):

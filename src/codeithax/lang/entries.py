@@ -117,10 +117,136 @@ def _package_main(root: Node, facts: FileFacts) -> None:
             return
 
 
+# The names a subcommand's function goes by in `set_defaults`; argparse documents `func`. Another keyword is
+# an ordinary default (`level=INFO`), so it names no command.
+_HANDLER_KEYS = frozenset({"func", "fn", "function", "handler", "callback", "command", "cmd", "run", "main"})
+
+
+def _method_call(node: Node | None, name: str) -> Node | None:
+    """The object of a call of the method ``name`` (``p`` in ``p.name(...)``), else None."""
+    fn = node.child_by_field_name("function") if node is not None and node.type == "call" else None
+    if fn is None or fn.type != "attribute" or _text(fn.child_by_field_name("attribute")) != name:
+        return None
+    return fn.child_by_field_name("object")
+
+
+def _subcommand(node: Node | None) -> str | None:
+    """``index`` for ``sub.add_parser("index", ...)``, else None."""
+    if node is None or _method_call(node, "add_parser") is None:
+        return None
+    first = _positional(node.child_by_field_name("arguments"))
+    return _string(first[0]) if first else None
+
+
+_COMPREHENSIONS = frozenset(
+    {"list_comprehension", "set_comprehension", "dictionary_comprehension", "generator_expression"}
+)
+
+
+def _scopes(node: Node) -> Iterator[Node]:
+    """The functions, lambdas and comprehensions around ``node``, innermost first, then the file."""
+    up = node.parent
+    while up is not None:
+        if up.type in {"function_definition", "lambda"} | _COMPREHENSIONS or up.parent is None:
+            yield up
+        up = up.parent
+
+
+def _binder(node: Node) -> Node:
+    """The function or file whose name an assignment, an import or a definition at ``node`` binds."""
+    return next(s for s in _scopes(node) if s.type == "function_definition" or s.parent is None)
+
+
+def _parameters(scope: Node) -> set[str]:
+    """The names a function, a lambda or a comprehension takes over from outside; none for a file."""
+    out: set[str] = set()
+    if scope.type in _COMPREHENSIONS:
+        for clause in (c for c in scope.named_children if c.type == "for_in_clause"):
+            left = clause.child_by_field_name("left")
+            out |= {_text(n) for n in _walk(left, frozenset({"identifier"}))} if left is not None else set()
+        return out
+    params = scope.child_by_field_name("parameters")
+    for p in params.named_children if params is not None else ():
+        name = p.child_by_field_name("name") or (p if p.type == "identifier" else next(iter(p.named_children), None))
+        out.add(_text(name))  # `/` and `*` alone name nothing
+    return out
+
+
+_BINDS = frozenset(
+    {"assignment", "for_statement", "as_pattern", "named_expression", "function_definition", "class_definition",
+     "import_statement", "import_from_statement"}
+)  # fmt: skip
+
+
+def _rebound(node: Node) -> list[tuple[str, Node | None]]:
+    """The names a node binds, each with its value when that is one expression (``p = ...``, ``(p := ...)``)."""
+    if node.type in {"function_definition", "class_definition"}:
+        return [(_text(node.child_by_field_name("name")), None)]
+    if node.type in {"import_statement", "import_from_statement"}:  # `import p.q` binds p, `import p as q` q
+        names = node.children_by_field_name("name")
+        return [(_text(n.child_by_field_name("alias") or n).split(".")[0], None) for n in names]
+    if node.type == "as_pattern":  # `with ... as p`, `except E as p`
+        target, value = node.child_by_field_name("alias"), None
+    elif node.type == "named_expression":
+        target, value = node.child_by_field_name("name"), node.child_by_field_name("value")
+    else:
+        target, value = node.child_by_field_name("left"), node.child_by_field_name("right")
+    while value is not None and value.type in {"assignment", "named_expression", "parenthesized_expression"}:
+        value = value.child_by_field_name("right") or value.named_children[-1]  # a = b = ..., a = (b := ...)
+    if target is None:
+        return []
+    if target.type in {"identifier", "attribute"}:
+        return [(_text(target), value if node.type != "for_statement" else None)]
+    return [(_text(n), None) for n in _walk(target, frozenset({"identifier"}))]
+
+
+def _argparse_entries(root: Node, facts: FileFacts) -> None:
+    """``p = sub.add_parser("index")`` then ``p.set_defaults(fn=cmd_index)``: the function a subcommand runs
+    (ADR-87). The parser is the last one assigned to the name above, in the same function or one around it, so
+    a reused variable is read right and a parameter is no other function's parser."""
+    parsers: dict[tuple[int, str], str | None] = {}
+
+    def parser_of(at: Node, name: str) -> str | None:
+        for scope in _scopes(at):
+            if (scope.id, name) in parsers:
+                return parsers[scope.id, name]
+            if name in _parameters(scope):
+                return None
+        return None
+
+    for node in _walk(root, _BINDS | {"call"}):
+        if node.type != "call":
+            for name, value in _rebound(node):
+                parsers[_binder(node).id, name] = _subcommand(value)
+            continue
+        parser = _method_call(node, "set_defaults")
+        command = _subcommand(parser) or parser_of(node, _text(parser)) if parser is not None else None
+        args = node.child_by_field_name("arguments")
+        if command is None or args is None:
+            continue
+        for a in args.named_children:
+            value = a.child_by_field_name("value") if a.type == "keyword_argument" else None
+            if value is None or _text(a.child_by_field_name("name")) not in _HANDLER_KEYS:
+                continue
+            if _is_name(value):
+                row, col = value.start_point
+                facts.entries.append(EntryFact("cli", "argparse", command, row + 1, ref_col=col))
+
+
+def _is_name(node: Node | None) -> bool:
+    """`index` or `views.index`. The handler is the reference at its start, so `app().run`, which starts with
+    another call, names none."""
+    while node is not None and node.type == "attribute":
+        node = node.child_by_field_name("object")
+    return node is not None and node.type == "identifier"
+
+
 def python_entries(root: Node, facts: FileFacts) -> None:
-    """Routes (FastAPI, Flask, Django ``path``), CLI commands (click, typer), the ``__main__`` guard and a
-    package's ``__main__.py``."""
+    """Routes (FastAPI, Flask, Django ``path``), CLI commands (click, typer, argparse subcommands), the
+    ``__main__`` guard and a package's ``__main__.py``."""
     found = _frameworks(facts)
+    if "argparse" in found:
+        _argparse_entries(root, facts)
     at = {(d.start_line, d.start_col): d.key for d in facts.definitions if d.kind in _CALLABLE}
     for node in _walk(root, frozenset({"decorated_definition", "if_statement", "call"})):
         line = node.start_point[0] + 1
@@ -144,7 +270,7 @@ def python_entries(root: Node, facts: FileFacts) -> None:
             route = _string(args[0]) if args else None
             if name in {"path", "re_path"} and route is not None and len(args) > 1:
                 view = args[1]
-                if view.type in {"identifier", "attribute"}:
+                if _is_name(view):
                     row, col = view.start_point
                     facts.entries.append(EntryFact("route", "django", route, row + 1, ref_col=col))
     _package_main(root, facts)

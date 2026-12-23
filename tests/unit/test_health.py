@@ -49,6 +49,10 @@ async def test_health_counts(tmp_path: Path, services: Services) -> None:
         "@property\ndef framework_calls_me():\n    return 4\n\n\n"
         "def main():\n    return caller(K()) + a.used()\n"
     )
+    (root / "pkg" / "handed.py").write_text(  # what `service` is, only Jedi can say: Service.fetch may be meant
+        "class Service:\n    def fetch(self):\n        return 1\n\n    def spare(self):\n        return 2\n\n\n"
+        "def handing(service, call):\n    return call(service.fetch)\n\n\nhanding(Service(), print)\n"
+    )
     (root / "other.py").write_text("def stray():\n    return 0\n")
     (root / "broken.py").write_text("def bad(:\n    pass\n")
     (root / "test_b.py").write_text("def test_nothing():\n    pass\n")  # test code is never unused
@@ -68,8 +72,9 @@ async def test_health_counts(tmp_path: Path, services: Services) -> None:
         ("other.py", "stray"),
         ("pkg/b.py", "lonely"),
         ("pkg/b.py", "K.method"),
+        ("pkg/handed.py", "Service.spare"),
     ]  # by path and line
-    assert h["unused"]["count"] == 5
+    assert h["unused"]["count"] == 6
     assert h["unreadable"] == {
         "count": 1,
         "failed": 0,
@@ -85,7 +90,7 @@ async def test_health_counts(tmp_path: Path, services: Services) -> None:
         )
     inside = services.project_health(wid, path_prefix="pkg/", limit=1)
     assert inside["path_prefix"] == "pkg" and inside["cycles"]["count"] == 1
-    assert inside["unused"]["count"] == 2 and len(inside["unused"]["items"]) == 1  # limit cuts the list only
+    assert inside["unused"]["count"] == 3 and len(inside["unused"]["items"]) == 1  # limit cuts the list only
     assert inside["unreadable"]["count"] == 0 and inside["notes_needing_review"] == 1
     assert services.project_health(wid, path_prefix="other.py")["unused"]["count"] == 1
     assert services.project_health(wid, path_prefix="other.py")["notes_needing_review"] == 0  # a note in pkg/
@@ -101,7 +106,7 @@ async def test_health_counts(tmp_path: Path, services: Services) -> None:
     )
     sc = getattr(res, "structuredContent", None)
     out = sc.get("result", sc) if sc else unpack(json.loads(res.content[0].text))
-    assert out["unused"]["count"] == 2 and out["cycles"]["files"] == 2
+    assert out["unused"]["count"] == 3 and out["cycles"]["files"] == 2
 
     from fastapi.testclient import TestClient
 
@@ -112,7 +117,7 @@ async def test_health_counts(tmp_path: Path, services: Services) -> None:
         got = c.get(
             f"/api/v1/ws/{wid}/stats/health", params={"prefix": "pkg"}, headers={"Authorization": f"Bearer {token}"}
         ).json()
-    assert got["unused"]["count"] == 2 and got["notes_needing_review"] == 1
+    assert got["unused"]["count"] == 3 and got["notes_needing_review"] == 1
 
 
 def test_an_import_inside_a_function_makes_no_cycle(tmp_path: Path, services: Services) -> None:
