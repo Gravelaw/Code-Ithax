@@ -2049,7 +2049,7 @@ class Store:
         main, command or route, each with its first entry point and how many of that kind it has: those that
         import most of the project's files first, so the application comes before a small script. Then the
         files that most others import. Tests, generated files and sample projects (``fixtures``) count on
-        neither side."""
+        neither side, nor does what only they register."""
         own = "{0}.is_test_file = 0 AND {0}.is_generated = 0 AND '/' || {1}.s NOT LIKE '%/fixtures/%'"
         uses = f"""uses AS MATERIALIZED (
             SELECT DISTINCT sf.id AS src, df.id AS dst FROM idx.edges e
@@ -2066,7 +2066,8 @@ class Store:
                            COUNT(*) OVER (PARTITION BY f.id, e.entry_kind) AS many,
                            ROW_NUMBER() OVER (PARTITION BY f.id
                                               ORDER BY {self._ENTRY_ORDER}, e.decl_line, si.s) AS nth
-                    {self._ENTRY_FROM} WHERE e.entry_kind <> 'test' AND {own.format("f", "fp")})
+                    {self._ENTRY_FROM} WHERE e.entry_kind <> 'test' AND {own.format("f", "fp")}
+                          AND {own.format("df", "dp")})
                 SELECT path, kind, name, many FROM starts WHERE nth = 1
                 ORDER BY (SELECT COUNT(*) FROM uses WHERE src = file) DESC, many DESC, path LIMIT ?""",
             (limit,),

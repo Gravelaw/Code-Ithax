@@ -164,6 +164,25 @@ def test_a_readme_without_steps_leaves_the_places_the_code_gives(tmp_path: Path,
     assert not none["found"] and none["source"] == "code" and len(none["steps"]) == 4
 
 
+def test_what_only_a_test_registers_is_no_start(tmp_path: Path, services: Services) -> None:
+    root = tmp_path / "web"
+    app = "const express = require('express');\nconst {{ {0} }} = require('{1}');\nconst app = express();\n{2}"
+    _write(
+        root,
+        {
+            "src/handlers.js": "function list(q, r) {}\nfunction spare(q, r) {}\nmodule.exports = { list, spare };\n",
+            "src/only.js": "function probe(req, res) {}\nmodule.exports = { probe };\n",
+            "index.js": app.format("list", "./src/handlers", "app.get('/u', list);\n"),
+            "tests/server.test.js": app.format("list, spare", "../src/handlers", "app.get('/users', spare);\n"),
+            "tests/probe.test.js": app.format("probe", "../src/only", "app.get('/probe', probe);\n"),
+        },
+    )
+    wid = _open(services, root)
+    assert services.entry_points(wid)["total"] == 3
+    starts = [(s["path"], s["why"]) for s in services.start_here(wid)["steps"] if s["why"]["kind"] != "imported"]
+    assert starts == [("src/handlers.js", {"kind": "route", "name": "GET /u", "count": 1})]
+
+
 def test_a_start_that_others_import_is_listed_once_and_three_of_each_at_most(
     tmp_path: Path, services: Services
 ) -> None:

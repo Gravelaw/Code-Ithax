@@ -410,6 +410,7 @@ describe("index pass", () => {
   it("marks the project stats, trend, health and test stats stale, since a pass may take a snapshot", () => {
     const client = new QueryClient();
     const keys = [
+      ["start-here", "w1", ""],
       ["stats", "w1", "folder", true, false],
       ["stats-trend", "w1"],
       ["stats-health", "w1", ""],

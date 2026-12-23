@@ -333,3 +333,32 @@ def test_the_services_find_and_run_the_tests_of_a_subfolder(
         )
     finally:
         services.close()
+
+
+def test_an_installed_project_inside_one_that_is_not_keeps_its_own_tests(
+    root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(testing, "JS_ADAPTERS", (Runner,))
+    monkeypatch.setattr(testing, "CPP_ADAPTERS", ())
+    monkeypatch.setattr(testing, "find_python", lambda _root: None)
+    _package(root, "web", "vitest absent")
+    _package(root, "web/app")
+    found = [Case("a.test.ts::adds", "vitest", "a.test.ts", 3, "adds"), Case("b", "vitest", "b.test.ts", 1, "b")]
+    monkeypatch.setattr(Runner, "discover", lambda *_args: found)
+    services = Services(workers=1)
+    try:
+        wid = str(services.open_workspace(root)["id"])
+
+        def done(job: str) -> None:
+            services.jobs.wait(job, timeout=60)
+            assert services.job_status(wid, job)["state"] == "done", services.job_status(wid, job)
+
+        done(services.start_test_discovery(wid)["job_id"])
+        assert services.list_tests(wid)["total"] == 2
+        found[:] = [Case("a.test.ts::adds", "vitest", "a.test.ts", 42, "adds")]  # one moved, one was removed
+        done(services.start_test_discovery(wid)["job_id"])
+        tests = [(t["id"], t["line"]) for t in services.list_tests(wid)["items"]]
+        assert tests == [("vitest:web/app/a.test.ts::adds", 42)]
+        done(services.start_test_coverage(wid, [tests[0][0]])["job_id"])
+    finally:
+        services.close()

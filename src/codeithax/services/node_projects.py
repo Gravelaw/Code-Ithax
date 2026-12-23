@@ -97,7 +97,10 @@ class NodeProjects:
             yield place
 
     def left_out(self, test_id: str) -> str | None:
-        """The folder a test is in, when its packages are not installed (any more)."""
+        """The folder a test is in, when its packages are not installed (any more). A project inside that
+        folder whose own packages are installed has its own tests."""
+        if any(test_id.startswith(p.prefix) for p in self._places):
+            return None
         return next((f for f in self.not_installed if test_id.startswith(f + "/")), None)
 
     def _failed(self, errors: dict[str, str]) -> RuntimeError:
