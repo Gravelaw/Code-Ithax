@@ -221,7 +221,7 @@ export function FocusGraph({
       {drawn && <DisputedNote count={disputedIn} direction="in" />}
       {drawn && <DisputedNote count={disputedOut} direction="out" />}
       {drawn && drawnEdges.length > 0 && !asTable && (
-        <ScrollCanvas label="Focus graph: callers on the left, callees on the right">
+        <ScrollCanvas label="Focus graph: callers on the left, callees on the right" margin={PAD}>
           <svg width={drawn.width + PAD * 2} height={(view?.height ?? drawn.height) + PAD * 2}>
             <title>{`${plural(drawn.placed.length, "symbol")} and ${plural(drawnEdges.length, "link")}; the table view lists them`}</title>
             <defs>
@@ -383,9 +383,9 @@ export function FocusGraph({
                     style={accent(styles.get(n.id))}
                     onClick={() => n.id !== f?.root && onSelect(n.id)}
                   >
-                    <span className="cx-kind-tag">{n.kind}</span> <span className="cx-mono">{n.name}</span>{" "}
-                    <StyleLabel style={styles.get(n.id)} /> <NoteMark mark={marks.symbols.get(n.id)} />{" "}
-                    <BookmarkMark mark={bookmarks.get(n.id)} />
+                    <span className="cx-kind-tag">{n.kind}</span>{" "}
+                    <span className="cx-mono cx-fnode-name">{n.name}</span> <StyleLabel style={styles.get(n.id)} />{" "}
+                    <NoteMark mark={marks.symbols.get(n.id)} /> <BookmarkMark mark={bookmarks.get(n.id)} />
                   </button>
                 </foreignObject>
               ))}

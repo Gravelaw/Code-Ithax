@@ -520,7 +520,8 @@
 }
 /* With several workspaces open, the name is a button that opens the switch menu. */
 .cx-crumb-switch {
-  padding: 0;
+  margin-right: calc(-1 * var(--space-1));
+  padding: 0 var(--space-1);
   border: 0;
   background: none;
   font: inherit;
@@ -528,7 +529,7 @@
 }
 .cx-crumb-switch[data-focus-visible] {
   outline: var(--focus-ring-width) solid var(--focus-ring);
-  outline-offset: var(--focus-ring-offset);
+  outline-offset: calc(-1 * var(--focus-ring-width)); /* the breadcrumb cuts off what is outside it */
 }
 .cx-crumb-ws:hover {
   color: var(--text);

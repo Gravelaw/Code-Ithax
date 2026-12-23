@@ -6,6 +6,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
@@ -683,6 +684,46 @@ def test_a_promisor_remote_in_an_included_config_is_seen(tmp_path: Path, monkeyp
     monkeypatch.setattr(source, "LAZY_FETCH_OFF", (999, 0))  # every git counts as old: the guard decides
     with pytest.raises(HistoryError, match="partial clone"):
         source._GitProgram(root, "forced")
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="needs the git program")
+def test_reading_goes_on_after_the_git_program_ended(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """git stops at an object it may not fetch; a read just after may still take it for running."""
+    r = Repo(tmp_path / "repo")
+    r.commit("first", {"calc.py": ADD})
+    git = source._GitProgram(tmp_path / "repo", "forced")
+    try:
+        oid = (git.tree("HEAD") or {})["calc.py"]
+
+        def stand_in(code: str) -> None:
+            monkeypatch.setattr(git, "_cmd", lambda args: [sys.executable, "-c", code])
+            git.close()
+
+        with monkeypatch.context() as m:
+            m.setattr(git, "_cmd", lambda args: [sys.executable, "-c", ""])
+            ended = git._batch_program()
+            ended.wait()
+        monkeypatch.setattr(ended, "poll", lambda: None)
+        assert git.blob(oid) == ADD.encode()
+        assert git._batch is not ended
+        # git gives up on the object: it is not there, and the next read has a program of its own.
+        stand_in("input(); raise SystemExit(128)")
+        assert git.blob(oid) is None
+        # Any other end, or no start at all: an error, never "not there", which would leave the file out of
+        # the history.
+        stand_in("input()")
+        with pytest.raises(HistoryError, match="twice"):
+            git.blob(oid)
+        stand_in("import sys; sys.stdin.close()")
+        with pytest.raises(HistoryError, match="twice"):
+            git.blob(oid)
+        monkeypatch.setattr(git, "_cmd", lambda args: [str(tmp_path / "no-such-program")])
+        with pytest.raises(HistoryError, match="could not start"):
+            git.blob(oid)
+        monkeypatch.undo()
+        assert git.blob(oid) == ADD.encode()
+    finally:
+        git.close()
 
 
 @pytest.mark.skipif(shutil.which("git") is None, reason="needs the git program")

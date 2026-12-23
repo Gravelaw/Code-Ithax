@@ -9,6 +9,11 @@
   gap: var(--space-3);
   margin: var(--space-3) 0;
 }
+/* The row has its own margin: a button's would set it lower than what is beside it. */
+.cx-note-fields > .cx-button,
+.cx-actions > .cx-button {
+  margin-top: 0;
+}
 /* A form or segmented control inside a filter row lines up with the controls beside it (Flows: Kind and
  * the folder picked in Files). */
 .cx-note-filters > .cx-note-fields,

@@ -28,7 +28,8 @@ export function SymbolCode({ ws, id, filters }: { ws: string; id: string; filter
   return (
     <section className="cx-symbol-code" aria-label="Its code">
       <p className="cx-faint">
-        <strong className="cx-mono">{s.qualname}</strong> · {s.path}:{s.start_line} · coverage marks beside each line
+        <strong className="cx-mono">{s.qualname}</strong> · {s.path}:{s.start_line}
+        {marks.size > 0 && " · coverage marks beside each line"}
       </p>
       {source.isError && <p className="cx-empty">Could not load the source. {source.error.message}</p>}
       {source.data && (
@@ -42,7 +43,7 @@ export function SymbolCode({ ws, id, filters }: { ws: string; id: string; filter
         />
       )}
       {source.data?.stale && <p className="cx-faint">The file changed since it was indexed: lines may be off.</p>}
-      <MarksLegend tests={tests.data} measured={measured} />
+      <MarksLegend tests={tests.data} measured={measured} marked={marks.size} />
     </section>
   );
 }

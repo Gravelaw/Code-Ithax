@@ -553,7 +553,9 @@ describe("errors", () => {
     const list = await screen.findByRole("list", { name: "Errors list" });
     await within(list).findByRole("button");
     expect(within(list).getByRole("button").textContent).toMatch(/^ZeroDivisionError division by zero ×3 · last /);
-    await user.click(screen.getByRole("textbox", { name: "Stack trace" }));
+    const box = screen.getByRole("textbox", { name: "Stack trace" }) as HTMLTextAreaElement;
+    expect(box.rows).toBe(3); // small beside a list of errors, until something is pasted
+    await user.click(box);
     await user.paste(TRACE);
     await user.click(screen.getByRole("button", { name: "Trace" }));
     await waitFor(() => expect(new URLSearchParams(history.location.search).get("error")).toBe("e1"));

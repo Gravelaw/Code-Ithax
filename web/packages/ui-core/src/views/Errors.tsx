@@ -430,7 +430,8 @@ export function ErrorsScreen() {
               Stack trace
               <textarea
                 className="cx-input cx-mono"
-                rows={8}
+                // With errors to look at, the list matters more than the empty box.
+                rows={items.length > 0 && !draft ? 3 : 8}
                 value={draft}
                 placeholder="Paste a Python traceback, a Node stack or a C++ backtrace"
                 onChange={(e) => setDraft(e.target.value)}

@@ -162,28 +162,35 @@ export function MarkedLines({
   );
 }
 
-/** What the marks mean, and a note when no linked test has measured coverage. */
+/** What the marks mean, while any line has one, and a note when no linked test has measured coverage. */
 export function MarksLegend({
   tests,
   measured,
+  marked,
   children,
 }: {
   tests: unknown[] | undefined;
   /** How many linked tests were measured, once known. */
   measured: number | undefined;
+  /** How many lines carry a mark: with none, there are no colours to explain. */
+  marked: number;
   children?: ReactNode;
 }) {
   return (
     <p className="cx-reading-legend cx-faint">
-      <span>
-        <span className="cx-reading-mark cx-reading-covered" /> covered
-      </span>
-      <span>
-        <span className="cx-reading-mark cx-reading-failing" /> failing test runs here
-      </span>
-      <span>
-        <span className="cx-reading-mark cx-reading-missed" /> not covered
-      </span>
+      {marked > 0 && (
+        <>
+          <span>
+            <span className="cx-reading-mark cx-reading-covered" /> covered
+          </span>
+          <span>
+            <span className="cx-reading-mark cx-reading-failing" /> failing test runs here
+          </span>
+          <span>
+            <span className="cx-reading-mark cx-reading-missed" /> not covered
+          </span>
+        </>
+      )}
       {measured === 0 && tests && <span>No linked test has measured coverage yet.</span>}
       {children}
     </p>

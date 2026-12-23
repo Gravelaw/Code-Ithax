@@ -53,6 +53,7 @@ function setup(
     doubted?: boolean | "beside";
     callers?: Edge[];
     getter?: boolean;
+    unmeasured?: boolean;
   } = {},
 ) {
   const requests: URL[] = [];
@@ -196,7 +197,7 @@ function setup(
                   last_message: null,
                   last_run_at: null,
                   link_confidence: "high",
-                  link_types: ["coverage", "static"],
+                  link_types: opts.unmeasured ? ["static"] : ["coverage", "static"],
                 },
                 {
                   id: "pytest:tests/test_receipt.py::test_receipt",
@@ -218,6 +219,7 @@ function setup(
             },
           ];
         case "/api/v1/ws/w1/tests/coverage":
+          if (opts.unmeasured) return [200, { test_id: "", run_id: null, measured: false, items: [] }];
           return [
             200,
             {
@@ -235,6 +237,8 @@ function setup(
             },
           ];
         case "/api/v1/ws/w1/tests/unreached":
+          if (opts.unmeasured)
+            return [200, { path_prefix: "", files: 0, executable: 0, reached: 0, total: 0, items: [] }];
           return [
             200,
             {
@@ -469,6 +473,15 @@ describe("Explorer zoom levels", () => {
 });
 
 describe("Explorer code view and inspector sections", () => {
+  it("explains no coverage colours when no line has one", async () => {
+    setup(`/explorer?symbol=${encodeURIComponent(ID)}&view=code`, { unmeasured: true });
+    const own = await screen.findByRole("region", { name: "Its code" });
+    expect(await within(own).findByText("No linked test has measured coverage yet.")).toBeTruthy();
+    expect(within(own).queryByRole("img")).toBeNull();
+    expect(within(own).queryByText("failing test runs here")).toBeNull();
+    expect(own.textContent).not.toContain("coverage marks");
+  });
+
   it("shows the symbol's code with a coverage mark beside each line in the Code view", async () => {
     const user = userEvent.setup();
     setup(`/explorer?symbol=${encodeURIComponent(ID)}`);
@@ -484,6 +497,8 @@ describe("Explorer code view and inspector sections", () => {
         .getAllByRole("img")
         .map((m) => m.getAttribute("aria-label")),
     ).toEqual(["covered", "covered", "not covered"]);
+    expect(own.textContent).toContain("coverage marks beside each line");
+    expect(within(own).getByText("failing test runs here")).toBeTruthy();
     // Long lines scroll instead of wrapping, and keywords are coloured (Python, by the file's extension).
     expect(code.className).toContain("cx-reading-scroll");
     expect(code.querySelector(".cx-syn-kw")).not.toBeNull();
