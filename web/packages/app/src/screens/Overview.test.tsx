@@ -7,7 +7,9 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
 import { App } from "../App.tsx";
 
-function setup(opts: { clustersFail?: boolean; marks?: boolean; busy?: boolean; at?: string } = {}) {
+function setup(
+  opts: { clustersFail?: boolean; marks?: boolean; busy?: boolean; at?: string; noDocs?: "readme" | "none" } = {},
+) {
   const requests: URL[] = [];
   const patches: unknown[] = [];
   const c1 = {
@@ -55,6 +57,28 @@ function setup(opts: { clustersFail?: boolean; marks?: boolean; busy?: boolean; 
       // app/core has none.
       if (url.pathname === "/api/v1/ws/w1/start-here") {
         const path = url.searchParams.get("path") ?? "";
+        const why = (kind: string, name: string | null, count: number) => ({ kind, name, count });
+        const file = (path: string, reason: object) => ({
+          label: path.split("/").at(-1),
+          path,
+          kind: "file",
+          symbol_id: `py:${path}:<module>`,
+          why: reason,
+        });
+        if (opts.noDocs && !path)
+          return {
+            path,
+            doc_path: "README.md",
+            found: opts.noDocs === "readme",
+            source: "code",
+            steps: [
+              file("app/run.py", why("main", "__main__", 1)),
+              file("app/cli.py", why("cli", "build", 3)),
+              file("app/api/routes.py", why("route", "GET /a", 1)),
+              file("app/core/base.py", why("imported", null, 12)),
+            ],
+            truncated: false,
+          };
         const api = [{ label: "Routes", path: "app/api/routes.py", kind: "file", symbol_id: null }];
         const steps = path
           ? path === "app/api"
@@ -68,7 +92,8 @@ function setup(opts: { clustersFail?: boolean; marks?: boolean; busy?: boolean; 
           path,
           doc_path: path ? `${path}/README.md` : "README.md",
           found: steps.length > 0,
-          steps,
+          source: "readme",
+          steps: steps.map((s) => ({ ...s, why: null })),
           truncated: false,
         };
       }
@@ -559,6 +584,28 @@ describe("overview", () => {
     expect(screen.queryByRole("complementary", { name: "Inspector" })).toBeNull();
     expect(requests.some((u) => u.pathname.endsWith("/start-here") && u.searchParams.get("path") === "app/core")).toBe(
       true,
+    );
+  });
+
+  it("offers places to start found in the code when the README gives none, each with its reason (ADR-89)", async () => {
+    setup({ noDocs: "readme" });
+    const start = await screen.findByRole("region", { name: "Start here" });
+    expect(start.textContent).toContain("Found in the code, as README.md links to no code:");
+    expect(
+      within(start)
+        .getAllByRole("listitem")
+        .map((li) => li.textContent),
+    ).toEqual([
+      "run.py app/run.py: a program starts here",
+      "cli.py app/cli.py: runs the command build and 2 more",
+      "routes.py app/api/routes.py: answers GET /a",
+      "base.py app/core/base.py: 12 files import it",
+    ]);
+    expect(within(start).getByRole("link", { name: "run.py" }).getAttribute("href")).toContain("app%2Frun.py");
+    cleanup();
+    setup({ noDocs: "none" });
+    expect((await screen.findByRole("region", { name: "Start here" })).textContent).toContain(
+      "Found in the code, as there is no README.md:",
     );
   });
 

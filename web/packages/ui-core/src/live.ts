@@ -170,6 +170,7 @@ export function applyEvent(
       "symbol-blocks",
       // Answers and the project's words are worked out from the index (NAV-05, NAV-06).
       "explore",
+      "start-here", // from entry points and imports when the README gives no order (ADR-89)
       "concepts",
       "concept",
       "flows",
