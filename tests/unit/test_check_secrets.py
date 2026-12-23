@@ -102,7 +102,7 @@ def test_files_and_commits_that_would_be_pushed_are_read(
     (tmp_path / "new.py").write_text(f"x = 1\nKEY = '{key}'\n")
     (tmp_path / "web").mkdir()
     (tmp_path / "web" / ".env").write_text("")
-    (tmp_path / ".env.example").write_text("KEY=\n")
+    (tmp_path / ".env.example").write_bytes(b"KEY=\n")  # the same size on Windows
     found = ["new.py:2: Anthropic or OpenAI key", "web/.env: a file that holds credentials"]
     assert check.check(tmp_path, "pushed") == found
     _git(tmp_path, "add", "-A")
