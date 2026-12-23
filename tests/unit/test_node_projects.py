@@ -326,6 +326,15 @@ def test_the_services_find_and_run_the_tests_of_a_subfolder(
             assert status["result"]["error"] == "the packages of site (vitest) are not installed"
 
         _package(root, "docs", "vitest broken")
+        _package(root, "web")
+        done(services.start_test_discovery(wid)["job_id"])
+        assert services.list_tests(wid)["total"] == 2  # with the broken test that says docs has a broken config
+        _package(root, "docs", "vitest absent")  # it cannot be looked at now: what was wrong then says nothing
+        done(services.start_test_discovery(wid)["job_id"])
+        assert services.list_tests(wid)["total"] == 1
+
+        _package(root, "docs", "vitest broken")
+        (root / "web" / "package.json").unlink()
         job = services.start_test_discovery(wid)["job_id"]
         services.jobs.wait(job, timeout=60)
         assert services.job_status(wid, job)["result"]["error"] == (

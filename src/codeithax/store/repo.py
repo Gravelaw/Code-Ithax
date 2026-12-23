@@ -2048,7 +2048,7 @@ class Store:
         """Where the project's own code starts, and what most of it stands on (ADR-89). First the files with a
         main, command or route, each with its first entry point and how many of that kind it has: those that
         import most of the project's files first, so the application comes before a small script. Then the
-        files that most others import. Tests, generated files and sample projects (``fixtures``) count on
+        other files that most import. Tests, generated files and sample projects (``fixtures``) count on
         neither side, nor does what only they register."""
         own = "{0}.is_test_file = 0 AND {0}.is_generated = 0 AND '/' || {1}.s NOT LIKE '%/fixtures/%'"
         uses = f"""uses AS MATERIALIZED (
@@ -2074,9 +2074,9 @@ class Store:
         )
         used = self._read(
             f"""WITH {uses} SELECT p.s, COUNT(*) AS many FROM uses JOIN idx.files f ON f.id = uses.dst
-                JOIN idx.strs p ON p.id = f.path_sid
+                JOIN idx.strs p ON p.id = f.path_sid WHERE p.s NOT IN (SELECT value FROM json_each(?))
                 GROUP BY f.id HAVING many > 1 ORDER BY many DESC, p.s LIMIT ?""",
-            (limit,),
+            (json.dumps([r[0] for r in starts]), limit),
         )
         return (
             [{"path": path, "kind": kind, "name": name, "count": int(n)} for path, kind, name, n in starts],

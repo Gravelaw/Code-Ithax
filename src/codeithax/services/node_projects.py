@@ -101,6 +101,8 @@ class NodeProjects:
         folder whose own packages are installed has its own tests."""
         if any(test_id.startswith(p.prefix) for p in self._places):
             return None
+        if test_id in {f"{f}/{MANIFEST}" for f in self.not_installed}:
+            return None  # says that the project could not list its tests: it is none of them
         return next((f for f in self.not_installed if test_id.startswith(f + "/")), None)
 
     def _failed(self, errors: dict[str, str]) -> RuntimeError:

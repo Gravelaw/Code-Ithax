@@ -64,8 +64,7 @@ def _from_code(ws: Workspace) -> list[dict[str, Any]]:
     """The files the project's programs start in, then those most of its files import; each once."""
     starts, used = ws.store.places_to_start()
     why = {s["path"]: {"kind": s["kind"], "name": s["name"], "count": s["count"]} for s in starts}
-    for u in used:
-        why.setdefault(u["path"], {"kind": "imported", "name": None, "count": u["count"]})
+    why |= {u["path"]: {"kind": "imported", "name": None, "count": u["count"]} for u in used}
     return [
         {"label": posixpath.basename(p), "path": p, "kind": "file", "symbol_id": _module_id(ws, p), "why": reason}
         for p, reason in why.items()

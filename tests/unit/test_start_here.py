@@ -188,17 +188,15 @@ def test_a_start_that_others_import_is_listed_once_and_three_of_each_at_most(
 ) -> None:
     root = tmp_path / "many"
     guard = '\nif __name__ == "__main__":\n    pass\n'
-    files = {f"m{i}.py": "import core\nimport util\nimport more\nimport last\n" + guard for i in range(4)}
-    _write(
-        root,
-        {**files, "core.py": "import util, more, last, m0, m1\n" + guard, "util.py": "", "more.py": "", "last.py": ""},
-    )
+    files = {f"m{i}.py": "import core, util, more\n" + ("import last\n" if i else "") + guard for i in range(4)}
+    core = "import util, more, last, m0, m1\n" + guard
+    _write(root, {**files, "core.py": core, "util.py": "import core\n", "more.py": "", "last.py": ""})
     steps = services.start_here(_open(services, root))["steps"]
     assert [(s["path"], s["why"]["kind"]) for s in steps] == [
-        ("core.py", "main"),  # imports most; four files import it too
-        ("m0.py", "main"),
+        ("core.py", "main"),  # imports most; it is imported most too, and leaves the three places below to others
         ("m1.py", "main"),
-        ("last.py", "imported"),
+        ("m2.py", "main"),
         ("more.py", "imported"),
         ("util.py", "imported"),
+        ("last.py", "imported"),
     ]
