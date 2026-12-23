@@ -87,7 +87,8 @@ function SnippetView({ ws, snippet, onSelect }: { ws: string; snippet: Snippet; 
                 This file changed since it was indexed, so the lines may be off.
               </p>
             )}
-            <pre className="cx-code cx-source">
+            {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a box that scrolls takes focus, so keys scroll it (2.1.1) */}
+            <pre className="cx-code cx-source" tabIndex={0}>
               {highlight(source.data.lines, langOf(path)).map((toks, i) => {
                 const n = (source.data?.start_line ?? start) + i;
                 const hit = hits.has(n);

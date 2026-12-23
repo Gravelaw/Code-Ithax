@@ -9,6 +9,7 @@ import { GraphExport } from "./GraphExport.tsx";
 import { type Mark, NoteMark, pathOf, useNoteMarks } from "./notes/marks.tsx";
 import { ClusterPanel } from "./overview/ClusterPanel.tsx";
 import { isHidden, useHidden } from "./overview/hidden.ts";
+import { modulesKey } from "./overview/key.ts";
 import { fitLabel } from "./overview/label.ts";
 import { BOX, layout, type Placed } from "./overview/layout.ts";
 import { markStep, markText, OVERLAYS, type OverlayKind, OverlayPanel, overlaySummary } from "./overview/Overlay.tsx";
@@ -199,7 +200,7 @@ export function OverviewScreen() {
     setTrail([]);
   }, [asked]);
   const graph = useQuery({
-    queryKey: ["modules", ws, prefix, level, direct, minConfidence, cluster?.id, overlay],
+    queryKey: modulesKey(ws, prefix, level, direct, minConfidence, cluster?.id, overlay),
     enabled: Boolean(ws),
     // Keep the old graph on screen only while the confidence filter or the overlay changes: after a drill-down the old
     // nodes would be drawn with the new level and prefix.
