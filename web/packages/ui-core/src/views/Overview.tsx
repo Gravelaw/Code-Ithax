@@ -758,7 +758,7 @@ export function OverviewScreen() {
       {graph.data?.truncated && (
         <p className="cx-empty">
           {direct || cluster
-            ? `This ${cluster ? "cluster" : "folder"} has more than ${DIRECT_LIMIT} files below it, so some of its own files with the fewest symbols may not be listed.`
+            ? `This ${cluster ? "cluster" : "folder"} has more than ${num(DIRECT_LIMIT)} files below it, so some of its own files with the fewest symbols may not be listed.`
             : level === "cluster"
               ? `Only the ${num(graph.data.nodes.length)} largest clusters are shown. Pick a folder in Files, then Clusters, to see the clusters there.`
               : level === "folder"
@@ -786,7 +786,7 @@ export function OverviewScreen() {
         >
           <ScrollCanvas label={`Dependencies between ${noun}`}>
             <svg width={size.w * zoom} height={size.h * zoom} viewBox={`0 0 ${size.w} ${size.h}`}>
-              <title>{`${num(drawn.placed.length)} ${noun} and ${num(drawn.links.length)} dependencies; the table view lists them`}</title>
+              <title>{`${plural(drawn.placed.length, noun.slice(0, -1))} and ${plural(drawn.links.length, "dependency", "dependencies")}; the table view lists them`}</title>
               <defs>
                 <LinkHead id="cx-arrow" />
               </defs>

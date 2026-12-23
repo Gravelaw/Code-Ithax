@@ -212,7 +212,7 @@ export function ImpactScreen() {
             ) : (
               <>
                 <Button className="cx-button" isDisabled={busy} onPress={run.run}>
-                  {r.tests.length > MAX_IDS ? `Run the first ${MAX_IDS}` : `Run these ${num(r.tests.length)}`}
+                  {r.tests.length > MAX_IDS ? `Run the first ${num(MAX_IDS)}` : `Run these ${num(r.tests.length)}`}
                 </Button>
                 {run.error && <p className="cx-empty">{run.error}</p>}
                 <JobRetry run={run} />

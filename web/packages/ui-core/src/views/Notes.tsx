@@ -122,7 +122,7 @@ function Sharing({ ws }: { ws: string }) {
       {r && (
         <p className="cx-faint" role="status">
           Read {r.read ?? 0}, wrote {r.written ?? 0}, deleted {r.deleted ?? 0} whose file was removed
-          {r.skipped ? `, left ${r.skipped} files that are not notes` : ""}.
+          {r.skipped ? `, left ${plural(r.skipped, "file that is not a note", "files that are not notes")}` : ""}.
         </p>
       )}
       {(sharing.error ?? set.error ?? sync.error) && (

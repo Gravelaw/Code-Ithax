@@ -151,7 +151,7 @@ function SuspectList(props: {
         <p className="cx-faint">
           {s.failing_tests === 0
             ? "No test is failing, so coverage does not rank them yet: run the tests to sharpen this."
-            : `Ranked with ${s.failing_tests} failing ${s.failing_tests === 1 ? "test" : "tests"}.`}
+            : `Ranked with ${plural(s.failing_tests, "failing test")}.`}
         </p>
       )}
       <ol className="cx-rel-list" aria-label="Suspect symbols">

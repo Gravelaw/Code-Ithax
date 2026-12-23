@@ -127,7 +127,7 @@ function CardList({
       )}
       {edges.length > shown.length && (
         <button type="button" className="cx-link" onClick={() => setAll(true)}>
-          Show {edges.length - shown.length} more
+          Show {num(edges.length - shown.length)} more
         </button>
       )}
       {unfollowed && <p className="cx-warn-note">{unfollowed}</p>}

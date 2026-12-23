@@ -206,7 +206,7 @@ export function FocusGraph({
       )}
       {hidden > 0 && (
         <p className="cx-faint">
-          {hidden} linked {hidden === 1 ? "symbol is" : "symbols are"} hidden by the Symbols, Language or Tests filter.
+          {plural(hidden, "linked symbol is", "linked symbols are")} hidden by the Symbols, Language or Tests filter.
         </p>
       )}
       {drawn && drawnEdges.length === 0 && (
@@ -223,7 +223,7 @@ export function FocusGraph({
       {drawn && drawnEdges.length > 0 && !asTable && (
         <ScrollCanvas label="Focus graph: callers on the left, callees on the right">
           <svg width={drawn.width + PAD * 2} height={(view?.height ?? drawn.height) + PAD * 2}>
-            <title>{`${num(drawn.placed.length)} symbols and ${num(drawnEdges.length)} links; the table view lists them`}</title>
+            <title>{`${plural(drawn.placed.length, "symbol")} and ${plural(drawnEdges.length, "link")}; the table view lists them`}</title>
             <defs>
               {/* End markers from the edge table; ids are per kind, drawn in the edge colour. */}
               <marker

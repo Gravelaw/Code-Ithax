@@ -61,7 +61,7 @@ export function ProjectLevel({ ws, path, onOpen }: { ws: string; path: string; o
       {drawn && !asTable && (
         <ScrollCanvas label={`Files in ${prefix || "the project root"}`}>
           <svg width={drawn.width + PAD * 2} height={drawn.height + PAD * 2}>
-            <title>{`${num(drawn.placed.length)} files and ${num(drawn.links.length)} dependencies`}</title>
+            <title>{`${plural(drawn.placed.length, "file")} and ${plural(drawn.links.length, "dependency", "dependencies")}`}</title>
             <defs>
               <LinkHead id="cx-level-arrow" />
             </defs>

@@ -210,7 +210,7 @@ function TestActions({ ws, tests }: { ws: string; tests: TestRow[] }) {
         Run failed tests{failed.length > 0 ? ` (${num(failed.length)})` : ""}
       </Button>
       {failed.length > MAX_IDS && (
-        <span className="cx-faint">More than {MAX_IDS} tests failed: run all tests instead.</span>
+        <span className="cx-faint">More than {num(MAX_IDS)} tests failed: run all tests instead.</span>
       )}
       {live && (
         <span className="cx-faint" role="status">
@@ -610,7 +610,7 @@ function Covers({ test, onOpen }: { test: TestRow; onOpen: (symbol: string) => v
           {s.name}
         </button>
       ))}
-      {more > 0 && <span className="cx-faint">{`+${more} more`}</span>}
+      {more > 0 && <span className="cx-faint">{`+${num(more)} more`}</span>}
     </span>
   );
 }

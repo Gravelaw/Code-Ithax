@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { must, useApi } from "../../api.tsx";
 import { useTestsFound } from "../testsFound.ts";
-import { num } from "../words.ts";
+import { num, plural } from "../words.ts";
 
 export type OverlayKind = "none" | "cycles" | "unused" | "untested";
 export type OverlayData = components["schemas"]["OverlayOut"];
@@ -110,11 +110,13 @@ export function OverlayPanel(props: {
               </li>
             ))}
           </ul>
-          {files.length > LISTED && <p className="cx-faint">and {files.length - LISTED} more</p>}
+          {files.length > LISTED && <p className="cx-faint">and {num(files.length - LISTED)} more</p>}
         </section>
       ))}
       {cycles.length > LISTED && (
-        <p className="cx-faint">and {cycles.length - LISTED} smaller cycles: click a box to list those through it.</p>
+        <p className="cx-faint">
+          and {plural(cycles.length - LISTED, "smaller cycle")}: click a box to list those through it.
+        </p>
       )}
     </section>
   );

@@ -254,7 +254,7 @@ export function IndexStatusScreen() {
       </Table>
       {pages.hasNextPage && (
         <Button className="cx-button" onPress={() => pages.fetchNextPage()} isDisabled={pages.isFetchingNextPage}>
-          Show {Math.min(PAGE, shown - items.length)} more of {shown - items.length}
+          Show {num(Math.min(PAGE, shown - items.length))} more of {num(shown - items.length)}
         </Button>
       )}
     </Panes>

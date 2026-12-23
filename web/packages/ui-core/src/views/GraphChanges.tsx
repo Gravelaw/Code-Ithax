@@ -177,8 +177,8 @@ export function GraphChanges({ ws, prefix }: { ws: string; prefix: string }) {
           {g.outside > 0 && (
             <p className="cx-faint">
               {listed
-                ? `${g.outside} of them ${g.outside === 1 ? "uses a name" : "use names"} from outside the project, such as a library's.`
-                : `${g.outside} more ${g.outside === 1 ? "uses a name" : "use names"} from outside the project, such as a library's.`}{" "}
+                ? `${num(g.outside)} of them ${g.outside === 1 ? "uses a name" : "use names"} from outside the project, such as a library's.`
+                : `${num(g.outside)} more ${g.outside === 1 ? "uses a name" : "use names"} from outside the project, such as a library's.`}{" "}
               <button type="button" className="cx-link" onClick={() => setOutside(!listed)}>
                 {listed ? "Leave them out" : "Show them"}
               </button>

@@ -43,6 +43,7 @@ function setup(
     preciseStatus?: number;
     preciseFails?: boolean;
     editorLinks?: 404;
+    fresh?: number;
   } = {},
 ) {
   const requests: Request[] = [];
@@ -57,8 +58,11 @@ function setup(
       if (url.pathname === "/api/v1/ws") return [{ id: "w1", name: "shapes", root: "/src/shapes" }];
       if (url.pathname === "/api/v1/ws/w1/files")
         return {
-          counts: { fresh: 2, stale: 0, failed: 1, skipped: 1 },
-          items: FILES.filter((f) => !status || f.status === status),
+          counts: { fresh: opts.fresh ?? 2, stale: 0, failed: 1, skipped: 1 },
+          // Many files: a full first page of them.
+          items: opts.fresh
+            ? Array.from({ length: 100 }, (_, i) => ({ ...FILES[0], path: `app/f${i}.py` }))
+            : FILES.filter((f) => !status || f.status === status),
         };
       if (url.pathname === "/api/v1/ws/w1/index") return { job_id: "j1" };
       if (url.pathname === "/api/v1/ws/w1/jobs/j1") return { state: ++jobPolls > 1 ? "done" : "running" };
@@ -124,6 +128,13 @@ describe("index status", () => {
     expect(within(table).getByText("Skipped")).toBeTruthy();
     expect(within(table).getByText(/2 parse errors/)).toBeTruthy();
     expect(screen.getByRole("radio", { name: "Failed 1" })).toBeTruthy();
+  });
+
+  it("writes large counts with separators, in the heading, the filter and Show more", async () => {
+    setup({ fresh: 1500 });
+    expect(await screen.findByText(/^1,502 files · 1,500 fresh/)).toBeTruthy();
+    expect(screen.getByRole("radio", { name: "All 1,502" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Show 100 more of 1,402" })).toBeTruthy();
   });
 
   it("filters by status on the server", async () => {
