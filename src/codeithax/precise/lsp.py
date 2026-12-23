@@ -63,9 +63,9 @@ def find_server(root: Path, lang: str) -> list[str]:
     """The first server program of the language that is installed: the project's own (``node_modules`` or its
     ``.venv``), then on PATH."""
     scripts = "Scripts" if sys.platform == "win32" else "bin"
-    own = (str(root / "node_modules" / ".bin"), str(root / ".venv" / scripts))
-    for argv in SERVERS[lang]:
-        for path in (*own, safe_env().get("PATH")):
+    own = os.pathsep.join((str(root / "node_modules" / ".bin"), str(root / ".venv" / scripts)))
+    for path in (own, safe_env().get("PATH")):
+        for argv in SERVERS[lang]:
             if (found := shutil.which(argv[0], path=path)) is not None:
                 return [found, *argv[1:]]
     names = " or ".join(argv[0] for argv in SERVERS[lang])
