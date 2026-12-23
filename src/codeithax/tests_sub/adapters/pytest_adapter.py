@@ -207,12 +207,13 @@ class PytestAdapter:
         mapping to {}. Needs coverage.py in the project's environment; without it, or when pytest wrote
         no coverage (it was stopped), raises RuntimeError. A test file's own lines are left out."""
         found: list[dict[str, CoverageData]] = []
-        results = []
+        ran: list[str] = []
         for r in self.run(project, tests, opts, coverage=found):
-            results.append(r)
+            if (r.message or "").startswith("No result"):
+                continue
+            ran.append(r.test_id)
             if opts.on_test is not None:
                 opts.on_test()
-        ran = [r.test_id for r in results if not (r.message or "").startswith("No result")]
         per_test: dict[str, CoverageData] = {t: {} for t in ran}
         if found:
             per_test.update({t: c for t, c in found[0].items() if t in per_test})

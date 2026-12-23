@@ -27,6 +27,11 @@ const note = (id: string, over: Partial<Note> = {}): Note => ({
 type Seen = { method: string; url: URL; body: unknown };
 
 /** A server holding notes in memory, so writes show up in the next read. */
+let gitIgnores = false;
+afterEach(() => {
+  gitIgnores = false;
+});
+
 function server(start: Note[]) {
   const notes = [...start];
   let sharing = false;
@@ -57,7 +62,7 @@ function server(start: Note[]) {
     if (p === "/api/v1/ws") return json(200, [{ id: "w1", name: "shapes", root: "/s", watch: "off" }]);
     if (p === "/api/v1/ws/w1/notes/sharing") {
       if (req.method === "PUT") sharing = Boolean(body?.enabled);
-      return json(200, { enabled: sharing });
+      return json(200, { enabled: sharing, ...(gitIgnores ? { ignored: true } : {}) });
     }
     if (p === "/api/v1/ws/w1/symbols") {
       const all = [
@@ -368,6 +373,17 @@ describe("notes", () => {
     );
     await user.click(await screen.findByRole("button", { name: "Read note files now" }));
     expect(await screen.findByText("Read 2, wrote 1, deleted 1 whose file was removed.")).toBeTruthy();
+  });
+
+  it("says that git ignores the notes folder once sharing is on", async () => {
+    const user = userEvent.setup();
+    gitIgnores = true;
+    app([]);
+    const box = await screen.findByRole("checkbox", { name: /Share notes through git/ });
+    await waitFor(() => expect((box as HTMLInputElement).disabled).toBe(false));
+    expect(screen.queryByText(/Git ignores/)).toBeNull();
+    await user.click(box);
+    expect(await screen.findByText(/Git ignores \.codeithax\/notes, so nobody else gets these notes/)).toBeTruthy();
   });
 
   it("adds, edits and lists a symbol's notes from its Notes tab, signed with a remembered name", async () => {

@@ -4,15 +4,19 @@ NOTE-06; ADR-45)."""
 from __future__ import annotations
 
 import json
+import shutil
 import sys
 from collections.abc import Iterator
 from pathlib import Path
 
+import pygit2
 import pytest
 
 from codeithax.core.errors import CodeIthaxError
 from codeithax.core.ids import make_id
+from codeithax.history import source
 from codeithax.mcp.lean import unpack
+from codeithax.services import notes_share
 from codeithax.services.core import Services
 
 BODY = "    total = 0\n    for x in items:\n        total += x * weight\n    return total\n"
@@ -450,6 +454,29 @@ def test_notes_shared_through_git_files(tmp_path: Path, services: Services) -> N
     got = services.set_notes_sharing(wid, True)
     assert got["deleted"] == 0 and got["written"] == 2
     assert json.loads(path.read_text())["body"] == "Not written"
+
+
+@pytest.mark.parametrize("by", ["pygit2", "git"])
+def test_sharing_says_when_git_ignores_the_notes_folder(
+    tmp_path: Path, services: Services, monkeypatch: pytest.MonkeyPatch, by: str
+) -> None:
+    if by == "git":
+        if shutil.which("git") is None:
+            pytest.skip("needs the git program")
+        monkeypatch.setattr(notes_share, "open_source", lambda root: source._GitProgram(root, "forced"))
+    root = _project(tmp_path)
+    wid = str(services.open_workspace(root)["id"])
+    if by == "pygit2":  # no repository yet: nothing to say
+        assert "ignored" not in services.notes_sharing(wid)
+    pygit2.init_repository(str(tmp_path))  # the workspace is a folder of the repository
+    assert "ignored" not in services.notes_sharing(wid)
+    (tmp_path / ".gitignore").write_text(".codeithax/\n")
+    assert services.notes_sharing(wid) == {"enabled": False, "ignored": True}
+    assert services.set_notes_sharing(wid, True)["ignored"] is True
+    # What the Notes screen says to write instead.
+    (tmp_path / ".gitignore").write_text(".codeithax/*\n!.codeithax/notes/\n")
+    (root / ".gitignore").write_text(".codeithax/*\n!.codeithax/notes/\n")
+    assert services.notes_sharing(wid) == {"enabled": True}
 
 
 def test_notes_sharing_over_rest(tmp_path: Path, services: Services) -> None:

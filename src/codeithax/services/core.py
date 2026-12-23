@@ -2059,8 +2059,9 @@ class Services:
         self.bus.publish("note.deleted", ws.id, notes=[note_id])
 
     def notes_sharing(self, wid: str) -> dict[str, Any]:
-        """Whether notes are shared through git as `.codeithax/notes/<id>.json` files (NOTE-04, ADR-46)."""
-        return {"enabled": notes_share.enabled(self.workspaces.get(wid))}
+        """Whether notes are shared through git as `.codeithax/notes/<id>.json` files (NOTE-04, ADR-46), and
+        whether git ignores that folder."""
+        return notes_share.state(self.workspaces.get(wid))
 
     def set_notes_sharing(self, wid: str, enabled: bool) -> dict[str, Any]:
         """Turn sharing through git on (writing and reading the files at once) or off."""

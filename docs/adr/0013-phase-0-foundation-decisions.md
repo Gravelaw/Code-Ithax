@@ -1403,6 +1403,11 @@ helper in `benchmarks/` with any other name. Ruled out: reading `asv.conf.json` 
   is turned on again (no tombstones); merging two edits of one note field by field, a sync server, encrypting files,
   private notes in the repository, and editing or deleting notes over MCP (adding them is the ADR-37
   addendum).
+- Addendum (senior and principal journeys, 2026-12): `GET` and `PUT /notes/sharing` say `ignored` when
+  the repository's ignore rules leave `.codeithax/notes` out (many projects ignore `.codeithax/` whole), and
+  the Notes screen says so and how to change `.gitignore`: until then shared notes were written where nobody
+  else would get them, silently. Code-Ithax only asks git (ADR-38's read-only source) and never edits
+  `.gitignore`. A person's own global ignore file is not read.
 
 
 

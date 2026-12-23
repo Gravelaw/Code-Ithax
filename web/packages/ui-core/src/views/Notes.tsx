@@ -119,6 +119,13 @@ function Sharing({ ws }: { ws: string }) {
           {sync.isPending ? "Reading the note files" : "Read note files now"}
         </Button>
       )}
+      {on && sharing.data?.ignored && (
+        <p className="cx-note-ignored">
+          Git ignores .codeithax/notes, so nobody else gets these notes. If .gitignore says{" "}
+          <span className="cx-mono">.codeithax/</span>, put <span className="cx-mono">.codeithax/*</span> and{" "}
+          <span className="cx-mono">!.codeithax/notes/</span> in its place.
+        </p>
+      )}
       {r && (
         <p className="cx-faint" role="status">
           Read {r.read ?? 0}, wrote {r.written ?? 0}, deleted {r.deleted ?? 0} whose file was removed

@@ -508,7 +508,7 @@ graph lane (concepts, guided exploring), keep their own lists.
 7. Staff (graph overlays, VIEW-07, and saved views, VIEW-09, are done):
    dependency rules that say which folders may use which, checked on each index pass (needs a spec line);
    cluster names a person can recognise, and one-file clusters folded together (done, ADPT-01).
-8. Principal: a warning when shared notes are written to a folder git ignores (NOTE-04); a project trend
+8. Principal: a warning when shared notes are written to a folder git ignores (done, NOTE-04); a project trend
    filled in from history rather than from the first index onwards (STATS-08); decision records and other
    docs linked to the code they name (needs a spec line).
 9. Junior: done: progress while coverage of the whole suite is measured (it stayed at 0% for over six

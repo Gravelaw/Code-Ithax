@@ -4713,6 +4713,16 @@
           "enabled": {
             "type": "boolean"
           },
+          "ignored": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "missing": {
             "anyOf": [
               {

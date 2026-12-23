@@ -16,7 +16,10 @@ import re
 from pathlib import Path
 from typing import Any
 
+import pygit2
+
 from codeithax.core.logging import get_logger
+from codeithax.history.source import HistoryError, open_source
 from codeithax.services import repo_files
 from codeithax.services.notes import MAX_BODY
 from codeithax.services.workspaces import Workspace
@@ -34,6 +37,26 @@ _KEYS = ("id", "body", "tags", "status", "author", "author_kind", "created_at", 
 
 def enabled(ws: Workspace) -> bool:
     return ws.store.get_setting(SETTING) == "on"
+
+
+def ignored(ws: Workspace) -> bool:
+    """Whether git leaves the notes folder out, so a shared note would never reach anyone else. The
+    repository's own rules decide; a person's global ignore file is not read. False outside git."""
+    try:
+        source = open_source(ws.root)
+    except HistoryError:
+        return False
+    try:
+        return source.ignored(ws.root.resolve() / FOLDER / "note.json")
+    except (ValueError, pygit2.GitError):  # the folder is not under the repository's working folder
+        return False
+    finally:
+        source.close()
+
+
+def state(ws: Workspace) -> dict[str, Any]:
+    """Whether notes are shared; ``ignored`` is there only when git would leave them out."""
+    return {"enabled": enabled(ws)} | ({"ignored": True} if ignored(ws) else {})
 
 
 def _folder(ws: Workspace) -> Path:
@@ -233,4 +256,4 @@ def set_enabled(ws: Workspace, on: bool) -> tuple[dict[str, Any], list[str]]:
             if note["synced_hash"] is not None:
                 ws.store.update_note(note["id"], {"synced_hash": None})
     counts, _, came = sync(ws)
-    return {"enabled": on, **counts}, came
+    return state(ws) | counts, came
