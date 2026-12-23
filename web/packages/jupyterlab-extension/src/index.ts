@@ -42,12 +42,14 @@ const graphIcon = new LabIcon({
 type Flat = OutlineItem & { children?: Flat[] };
 const flatten = (items: Flat[]): OutlineItem[] => items.flatMap((i) => [i, ...flatten(i.children ?? [])]);
 
-function frame(url: string | null, label: string): IFrame {
+/** `name` is the frame element's own name, which a screen reader says before going in (WCAG 4.1.2). */
+function frame(url: string | null, label: string, name: string): IFrame {
   const f = new IFrame({ sandbox: SANDBOX, referrerPolicy: "same-origin" });
   if (url) f.url = url;
   f.title.label = label;
   f.title.icon = graphIcon;
   f.title.caption = "Code-Ithax";
+  f.node.querySelector("iframe")?.setAttribute("title", name);
   return f;
 }
 
@@ -144,7 +146,7 @@ const plugin: JupyterFrontEndPlugin<void> = {
     };
 
     // The side panel: loaded when first shown.
-    const side = frame(null, "");
+    const side = frame(null, "", "Code-Ithax side panel");
     side.id = "codeithax-side";
     app.shell.add(side, "right", { rank: 900 });
     let sideLoaded = false;
@@ -191,7 +193,7 @@ const plugin: JupyterFrontEndPlugin<void> = {
         app.shell.activateById(main.id);
         return;
       }
-      main = new MainAreaWidget({ content: frame(panelUrl(base, to), "Code-Ithax") });
+      main = new MainAreaWidget({ content: frame(panelUrl(base, to), "Code-Ithax", "Code-Ithax graph") });
       main.id = "codeithax-main";
       main.title.label = "Code-Ithax";
       main.title.icon = graphIcon;

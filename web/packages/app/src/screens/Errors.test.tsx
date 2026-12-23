@@ -787,10 +787,13 @@ describe("errors", () => {
           .getAllByRole("button")
           .map((b) => b.getAttribute("aria-label")),
       ).toEqual([
-        "function main in main.py:9, step 1 of 2",
-        "function area in app/area.py:3, step 2 of 2, raised the error, suspect 1",
+        "1 function main in main.py:9, step 1 of 2",
+        "2 function area suspect 1 in app/area.py:3, step 2 of 2, raised the error",
       ]),
     );
+    // Each name starts with the words the box shows, spaced as it shows them (2.5.3, label in name).
+    for (const b of within(pathOnly).getAllByRole("button"))
+      expect(b.getAttribute("aria-label")?.startsWith(`${b.textContent?.trim()} in `)).toBe(true);
     // The path alone says nothing of what was left out beside each step: none of it is shown.
     expect(
       screen.getByText(/^2 steps from where the trace enters the project to the raise\./).textContent,
@@ -802,12 +805,12 @@ describe("errors", () => {
         .getAllByRole("button")
         .map((b) => b.getAttribute("aria-label"));
     await waitFor(() =>
-      expect(labels()).toContain("function area in app/area.py:3, step 2 of 2, raised the error, suspect 1"),
+      expect(labels()).toContain("2 function area suspect 1 in app/area.py:3, step 2 of 2, raised the error"),
     );
     expect(labels()).toEqual([
-      "function main in main.py:9, step 1 of 2",
+      "1 function main in main.py:9, step 1 of 2",
       "function cli in cli.py, calls it",
-      "function area in app/area.py:3, step 2 of 2, raised the error, suspect 1",
+      "2 function area suspect 1 in app/area.py:3, step 2 of 2, raised the error",
       "function w in app/area.py, data it uses",
       "function test_zero in tests/test_area.py, tests it",
     ]);
@@ -892,10 +895,10 @@ describe("errors", () => {
         .getAllByRole("button")
         .map((x) => x.getAttribute("aria-label")),
     ).toEqual([
-      "function a in app/r.py:1, step 1 of 3",
+      "1 function a in app/r.py:1, step 1 of 3",
       "function x in x.py, calls it",
-      "function b in app/r.py:5, step 2 of 3",
-      "function c in app/r.py:9, step 3 of 3, raised the error",
+      "2 function b in app/r.py:5, step 2 of 3",
+      "3 function c in app/r.py:9, step 3 of 3, raised the error",
     ]);
     expect(screen.getByText(/^3 steps from where the trace enters/)).toBeTruthy();
     const lines = [...figure.querySelectorAll("path[data-kind]")];
@@ -926,16 +929,16 @@ describe("errors", () => {
     await within(inspector).findByRole("button", { name: "Show more suspects" });
     expect(
       within(figure)
-        .getByRole("button", { name: /^function area/ })
+        .getByRole("button", { name: /^2 function area/ })
         .getAttribute("aria-label"),
-    ).toBe("function area in app/area.py:3, step 2 of 2, raised the error");
+    ).toBe("2 function area in app/area.py:3, step 2 of 2, raised the error");
     await user.click(within(inspector).getByRole("button", { name: "Show more suspects" }));
     await waitFor(() =>
       expect(
         within(figure)
-          .getByRole("button", { name: /^function area/ })
+          .getByRole("button", { name: /^2 function area/ })
           .getAttribute("aria-label"),
-      ).toBe("function area in app/area.py:3, step 2 of 2, raised the error, suspect 26"),
+      ).toBe("2 function area suspect 26 in app/area.py:3, step 2 of 2, raised the error"),
     );
   });
 
@@ -954,9 +957,9 @@ describe("errors", () => {
     const figure = await screen.findByRole("figure", { name: /^Error path/ });
     expect(
       within(figure)
-        .getByRole("button", { name: /^function area/ })
+        .getByRole("button", { name: /^2 function area/ })
         .getAttribute("aria-label"),
-    ).toBe("function area in app/area.py:3, step 2 of 2, after frames left out, raised the error");
+    ).toBe("2 function area in app/area.py:3, step 2 of 2, after frames left out, raised the error");
     const mark = figure.querySelector("text.cx-path-break");
     expect(mark?.querySelector("title")?.textContent).toBe("Frames left out between main and area");
     expect(screen.getByText(/^2 steps from where/).textContent).toContain(
@@ -984,9 +987,9 @@ describe("errors", () => {
     expect(figure.querySelector("text.cx-path-break")).toBeNull();
     expect(
       within(figure)
-        .getByRole("button", { name: /^function a / })
+        .getByRole("button", { name: /^1 function a / })
         .getAttribute("aria-label"),
-    ).toBe("function a in app/r.py:1, step 1 of 2, raised the error");
+    ).toBe("1 function a in app/r.py:1, step 1 of 2, raised the error");
     const caption = screen.getByText(/^2 steps from where/).textContent;
     // No break is drawn, so the caption sends the reader to the table instead.
     expect(caption).not.toContain("A break marks");
