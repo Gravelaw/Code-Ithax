@@ -29,7 +29,7 @@ import { type Place, reveal, useFiles, useFilesSide, useFilesState, useFollow } 
 import { pathOf } from "./notes/marks.tsx";
 import { Panes } from "./Panes.tsx";
 import { type ExplorerState, SavedViews, useOpenedView } from "./SavedViews.tsx";
-import { num } from "./words.ts";
+import { plural } from "./words.ts";
 
 const route = getRouteApi("/explorer");
 
@@ -214,7 +214,7 @@ export function ExplorerScreen() {
         foldInspector={Boolean(symbol) && mode === "split"}
         inspectorFor={symbol ? `${symbol}\n${tab ?? ""}` : undefined}
         askedTab={symbol && tab ? `${symbol}\n${tab}` : undefined}
-        meta={files.data ? `${num(files.data.length)} files indexed` : undefined}
+        meta={files.data ? `${plural(files.data.length, "file")} indexed` : undefined}
         // No inspector until a symbol is open (Screens.md "Explorer"): the search and summaries get the width.
         inspector={
           ws && symbol ? (

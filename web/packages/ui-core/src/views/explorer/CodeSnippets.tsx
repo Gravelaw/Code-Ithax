@@ -162,7 +162,7 @@ export function CodeSnippets({
       <>
         <p className="cx-faint">
           {sites.length < total ? `${num(sites.length)} of ${num(total)} uses loaded` : plural(total, "use")}
-          {noLine > 0 && ` · ${noLine} without a line, listed under References`}
+          {noLine > 0 && ` · ${num(noLine)} without a line, listed under References`}
         </p>
         <DisputedNote count={disputed} />
         <ul className="cx-snippets">

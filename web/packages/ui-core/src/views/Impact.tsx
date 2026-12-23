@@ -133,7 +133,7 @@ export function ImpactScreen() {
     <Panes
       title="Impact"
       side={side}
-      meta={r ? `${num(r.changed.length)} changed · ${num(r.tests.length)} tests to run` : undefined}
+      meta={r ? `${num(r.changed.length)} changed · ${plural(r.tests.length, "test")} to run` : undefined}
     >
       <p className="cx-intro">
         What a change reaches: the tests to run first, the symbols it changes, their callers and the entry points among

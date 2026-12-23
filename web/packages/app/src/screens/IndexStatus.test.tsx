@@ -253,6 +253,11 @@ describe("Jedi check words", () => {
     expect(jediWords({ confirmed: 1, calls: 1, reads: 0, confirmed_reads: 0, files: 1, disputed: 1 })).toBe(
       "Jedi confirmed 1 of 1 calls in 1 file; 1 disputed call is hidden unless Show disputed calls is on.",
     );
+    expect(
+      jediWords({ confirmed: 4210, calls: 5120, confirmed_reads: 1005, reads: 1200, files: 3, disputed: 1001 }),
+    ).toBe(
+      "Jedi confirmed 4,210 of 5,120 calls and 1,005 of 1,200 reads in 3 files; 1,001 disputed calls are hidden unless Show disputed calls is on.",
+    );
     expect(jediWords({ files: 3 })).toBe("The Jedi check finished.");
     // Files the Jedi worker did not check are said, after any disputed calls.
     expect(jediWords({ confirmed: 4, calls: 5, files: 2, skipped: 3 })).toBe(

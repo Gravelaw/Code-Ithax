@@ -243,7 +243,7 @@ export function ErrorView(props: {
         onOpen={(symbol) => navigate({ to: "/explorer", search: { symbol } })}
       />
       <h3>Frames</h3>
-      <p className="cx-faint">{`${mapped} of ${e.frames.length} frames mapped to symbols, outermost first.`}</p>
+      <p className="cx-faint">{`${num(mapped)} of ${plural(e.frames.length, "frame")} mapped to symbols, outermost first.`}</p>
       <ol className="cx-rel-list" aria-label="Frames">
         {e.frames.map((f) => (
           <li key={f.idx}>
@@ -429,7 +429,7 @@ export function ErrorsScreen() {
           </form>
           {trace.isError && tracedIn === ws && <p className="cx-empty">Could not trace it. {trace.error.message}</p>}
           {trace.data?.e.repeated && trace.data.ws === ws && trace.data.e.id === shown && (
-            <p className="cx-faint">{`Seen before: now ${trace.data.e.count} times.`}</p>
+            <p className="cx-faint">{`Seen before: now ${plural(trace.data.e.count, "time")}.`}</p>
           )}
           {list.isError && <p className="cx-empty">Could not load the errors. {list.error.message}</p>}
           {list.data && items.length === 0 && (

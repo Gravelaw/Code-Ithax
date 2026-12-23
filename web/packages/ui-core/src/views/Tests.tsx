@@ -22,7 +22,7 @@ import { TestUnreached } from "./TestUnreached.tsx";
 import { TrustNotice, trustCommandFor } from "./TrustNotice.tsx";
 import { MAX_IDS, StatusDot, testName } from "./testRow.tsx";
 import { When } from "./time.tsx";
-import { num } from "./words.ts";
+import { num, plural } from "./words.ts";
 
 const PAGE = 1000; // the server's largest page
 const route = getRouteApi("/tests");
@@ -491,7 +491,7 @@ export function TestsScreen() {
       side={side}
       meta={
         tests.data
-          ? `${num(rows.length)} tests · ${num(count((t) => t.last_status === "passed"))} passed · ${num(counts.failed)} failed · ${num(counts.none)} not run${counts.broken ? ` · ${num(counts.broken)} broken` : ""}`
+          ? `${plural(rows.length, "test")} · ${num(count((t) => t.last_status === "passed"))} passed · ${num(counts.failed)} failed · ${num(counts.none)} not run${counts.broken ? ` · ${num(counts.broken)} broken` : ""}`
           : undefined
       }
       inspector={
@@ -640,7 +640,7 @@ function TestFile(props: {
           <button type="button" className="cx-tests-fold" aria-expanded={open} onClick={onFold}>
             <span aria-hidden="true">{open ? "▾" : "▸"}</span> <span className="cx-mono">{file}</span>{" "}
             <span className="cx-faint">{num(tests.length)}</span>
-            {failed > 0 && <span className="cx-tests-failed">{` ${failed} failed`}</span>}
+            {failed > 0 && <span className="cx-tests-failed">{` ${num(failed)} failed`}</span>}
           </button>
         </th>
       </tr>

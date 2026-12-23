@@ -54,13 +54,14 @@ export function jediWords(done: Record<string, number>): string {
   const reads = n("reads");
   const readsDone = n("confirmed_reads");
   const disputed = n("disputed") ?? 0;
-  const parts = [`${confirmed} of ${calls} calls`];
-  if (reads !== undefined && readsDone !== undefined && reads > 0) parts.push(`${readsDone} of ${reads} reads`);
+  const parts = [`${num(confirmed)} of ${num(calls)} calls`];
+  if (reads !== undefined && readsDone !== undefined && reads > 0)
+    parts.push(`${num(readsDone)} of ${num(reads)} reads`);
   // Disputed calls are hidden only until the person turns on "Show disputed calls" in the Explorer.
   const skipped = n("skipped") ?? 0;
   const tail =
     (disputed > 0
-      ? `; ${disputed} disputed ${disputed === 1 ? "call is" : "calls are"} hidden unless Show disputed calls is on`
+      ? `; ${plural(disputed, "disputed call is", "disputed calls are")} hidden unless Show disputed calls is on`
       : "") + (skipped > 0 ? `; ${plural(skipped, "file was", "files were")} not checked` : "");
   return `Jedi confirmed ${parts.join(" and ")} in ${plural(files, "file")}${tail}.`;
 }
@@ -218,7 +219,7 @@ export function IndexStatusScreen() {
         onChange={setFilter}
       />
       {counts && total > 0 && counts.fresh === total && filter === "all" ? (
-        <p className="cx-empty">All {num(total)} files are fresh.</p>
+        <p className="cx-empty">{total === 1 ? "The one file is fresh." : `All ${num(total)} files are fresh.`}</p>
       ) : null}
       <Table
         aria-label="Files"

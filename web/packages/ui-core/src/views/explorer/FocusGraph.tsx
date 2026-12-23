@@ -349,7 +349,7 @@ export function FocusGraph({
                     >
                       <title>
                         {count > 1
-                          ? `${num(count)} ${e.kind} links between ${a.box ? "a folded box" : names.get(e.src)} and ${b.box ? "a folded box" : names.get(e.dst)} · weakest: ${e.confidence}${disputed ? ` · ${disputed} disputed` : ""}`
+                          ? `${num(count)} ${e.kind} links between ${a.box ? "a folded box" : names.get(e.src)} and ${b.box ? "a folded box" : names.get(e.dst)} · weakest: ${e.confidence}${disputed ? ` · ${num(disputed)} disputed` : ""}`
                           : `${names.get(e.src)} ${e.kind} ${names.get(e.dst)}${e.line ? ` at line ${e.line}` : ""} · ${RESOLVER_WORDS[e.resolver] ?? e.resolver} · ${e.confidence}${e.disputed ? " · disputed" : ""}`}
                       </title>
                     </path>

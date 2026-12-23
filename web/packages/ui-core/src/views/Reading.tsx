@@ -11,7 +11,7 @@ import { splitDocstring } from "./explorer/SymbolInspector.tsx";
 import { MarkedLines, MarksLegend, useLineMarks } from "./MarkedCode.tsx";
 import { Markdown } from "./notes/markdown.tsx";
 import { type Note, useNotes } from "./notes/NoteParts.tsx";
-import { num } from "./words.ts";
+import { num, plural } from "./words.ts";
 
 const SURE: Edge["confidence"][] = ["low", "medium", "high"];
 const NONE = { id: "", path: "" };
@@ -153,9 +153,9 @@ export function ReadingScreen() {
       </header>
       <p className="cx-faint cx-reading-meta">
         {KIND_TAG[s.kind] === "fn" ? (s.kind === "method" ? "Method" : "Function") : s.kind} ·{" "}
-        {callers === 1 ? "1 caller" : `${num(callers)} callers`}
+        {plural(callers, "caller")}
         {possible > 0 && ` · ${num(possible)} more not confirmed`}
-        {s.is_test ? " · a test" : testCount !== undefined && ` · ${testCount === 1 ? "1 test" : `${testCount} tests`}`}
+        {s.is_test ? " · a test" : testCount !== undefined && ` · ${plural(testCount, "test")}`}
       </p>
       <h1 className="cx-reading-name">{s.qualname}</h1>
       {summary && <p className="cx-reading-summary">{summary}</p>}

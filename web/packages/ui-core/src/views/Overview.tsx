@@ -510,7 +510,9 @@ export function OverviewScreen() {
       title="Overview"
       side={side}
       meta={
-        graph.data ? `${num(shown?.length ?? 0)} ${noun} · ${num(drawn?.links.length ?? 0)} dependencies` : undefined
+        graph.data
+          ? `${plural(shown?.length ?? 0, noun.slice(0, -1))} · ${plural(drawn?.links.length ?? 0, "dependency", "dependencies")}`
+          : undefined
       }
       // No inspector until there is something in it: what the overlay marks, an opened cluster, or the
       // folder's reading order.

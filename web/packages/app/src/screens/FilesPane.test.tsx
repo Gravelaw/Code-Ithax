@@ -263,6 +263,7 @@ describe("the Files pane on other screens", () => {
     setup("/overview");
     const tree = await screen.findByRole("treegrid", { name: "Files" });
     const box = await screen.findByRole("button", { name: "app/core 1 file · 3 symbols" });
+    expect(screen.getByText("3 folders · 1 dependency")).toBeTruthy();
     await user.click(box);
     expect(box.getAttribute("aria-pressed")).toBe("true");
     await waitFor(() => expect(selectedRow(tree)).toBe("▸core/"));
@@ -325,6 +326,7 @@ describe("the Files pane on other screens", () => {
     // The method's file and class open, and its row is picked.
     await waitFor(() => expect(row(tree, "area").getAttribute("aria-selected")).toBe("true"));
     expect(row(tree, "Shape").getAttribute("aria-expanded")).toBe("true");
+    expect(await screen.findByText(/^1 entry point\b/)).toBeTruthy();
     await user.click(within(tree).getByText("app/"));
     await waitFor(() =>
       expect(requests.some((u) => u.pathname.endsWith("/w1/flows") && u.searchParams.get("prefix") === "app")).toBe(
@@ -431,6 +433,7 @@ describe("the Files pane on other screens", () => {
     await user.click(within(tree).getByText("api/"));
     await waitFor(() => expect(within(list).queryByText("Shape.area")).toBeNull());
     expect(within(list).getByText("get")).toBeTruthy();
+    expect(await screen.findByText("1 bookmark")).toBeTruthy();
     expect(screen.getByText("In app/api")).toBeTruthy();
   });
 
@@ -444,6 +447,7 @@ describe("the Files pane on other screens", () => {
     await user.click(within(tree).getByText("core/"));
     await waitFor(() => expect(within(list).queryByText("Route needs auth")).toBeNull());
     expect(within(list).getByText("Area is wrong for squares")).toBeTruthy();
+    expect(await screen.findByText("1 note")).toBeTruthy();
     expect(screen.getByText("In app/core")).toBeTruthy();
     // The tab counts are of that folder too.
     expect(
