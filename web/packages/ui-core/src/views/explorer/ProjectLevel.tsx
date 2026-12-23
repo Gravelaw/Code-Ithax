@@ -59,7 +59,7 @@ export function ProjectLevel({ ws, path, onOpen }: { ws: string; path: string; o
         <DependencyTable links={drawn.links} name={name} onOpen={onOpen} />
       )}
       {drawn && !asTable && (
-        <ScrollCanvas label={`Files in ${prefix || "the project root"}`}>
+        <ScrollCanvas label={`Files in ${prefix || "the project root"}`} margin={PAD}>
           <svg width={drawn.width + PAD * 2} height={drawn.height + PAD * 2}>
             <title>{`${plural(drawn.placed.length, "file")} and ${plural(drawn.links.length, "dependency", "dependencies")}`}</title>
             <defs>

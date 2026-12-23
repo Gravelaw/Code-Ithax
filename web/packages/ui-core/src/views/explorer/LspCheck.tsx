@@ -62,7 +62,7 @@ export function LspCheck({ ws, id, path }: { ws: string; id: string; path: strin
   const done = check.job?.state === "done" ? (check.job.result as Record<string, unknown> | null) : undefined;
   return (
     <section className="cx-lsp-check" aria-label="Language server check">
-      <div className="cx-actions">
+      <div className="cx-actions-stack">
         <Button className="cx-button" onPress={check.run} isDisabled={check.running}>
           {check.running ? "Checking with the language server" : "Check calls with a language server"}
         </Button>

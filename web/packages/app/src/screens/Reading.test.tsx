@@ -290,6 +290,7 @@ describe("Reading mode", () => {
     setup(`/read?symbol=${encodeURIComponent(ID)}`, 200, false, false, "static", false);
     const page = await screen.findByRole("article", { name: "Reading compute_total" });
     expect(await within(page).findByText("No linked test has measured coverage yet.")).toBeTruthy();
+    expect(within(page).queryByText("failing test runs here")).toBeNull(); // no colours to explain
     const code = within(page).getByRole("list", { name: "billing/invoice.py, lines 10 to 14" });
     await within(code).findByRole("complementary", { name: "Notes on line 12" });
     expect(within(code).queryAllByRole("img")).toEqual([]);
@@ -309,6 +310,7 @@ describe("Reading mode", () => {
     const page = await screen.findByRole("article", { name: "Reading compute_total" });
     const code = await within(page).findByRole("list", { name: "billing/invoice.py, lines 10 to 14" });
     expect((await within(code).findAllByRole("img")).map((m) => m.getAttribute("aria-label"))).toEqual(["not covered"]);
+    expect(within(page).getByText("failing test runs here")).toBeTruthy();
     expect(within(page).queryByText("No linked test has measured coverage yet.")).toBeNull();
   });
 

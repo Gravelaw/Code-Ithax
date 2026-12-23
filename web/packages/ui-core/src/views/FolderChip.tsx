@@ -14,7 +14,7 @@ export function FolderChip({ value, onClear }: { value: string; onClear: () => v
   }, [value]);
   if (!value)
     return (
-      <span ref={hint} tabIndex={-1} className="cx-faint">
+      <span ref={hint} tabIndex={-1} className="cx-faint cx-folder-hint">
         Pick a folder or file in Files to list only what is in it.
       </span>
     );

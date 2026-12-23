@@ -6,6 +6,11 @@ describe("a drawing wider than its pane", () => {
     expect(hiddenSides({ scrollLeft: 0, clientWidth: 600, scrollWidth: 600 })).toEqual({ left: false, right: false });
     expect(hiddenSides({ scrollLeft: 0, clientWidth: 600, scrollWidth: 4096 })).toEqual({ left: false, right: true });
     expect(hiddenSides({ scrollLeft: 300, clientWidth: 600, scrollWidth: 4096 })).toEqual({ left: true, right: true });
+    // Only the drawing's own empty edge is out of sight.
+    for (const margin of [6, 16, 24, 48]) {
+      expect(hiddenSides({ scrollLeft: 0, clientWidth: 600, scrollWidth: 600 + margin }, margin).right).toBe(false);
+      expect(hiddenSides({ scrollLeft: 0, clientWidth: 600, scrollWidth: 601 + margin }, margin).right).toBe(true);
+    }
     // Scrolled to the end, give or take a rounded pixel.
     expect(hiddenSides({ scrollLeft: 3495.5, clientWidth: 600, scrollWidth: 4096 })).toEqual({
       left: true,
