@@ -444,6 +444,18 @@ describe("Tests screen", () => {
     expect(result.current[0]).toEqual({});
   });
 
+  it("goes Back from a test picked right after typing to the list as it was filtered", async () => {
+    const user = userEvent.setup();
+    const { history } = setup();
+    await screen.findByRole("rowgroup", { name: "tests/test_area.py" });
+    await user.type(screen.getByRole("searchbox", { name: "Filter tests by name" }), "area");
+    await user.click(screen.getAllByRole("button", { name: /test_total/ })[0] as HTMLElement);
+    await waitFor(() => expect(history.location.search).toContain("test="));
+    expect(history.location.search).toContain("name=area");
+    act(() => history.back());
+    await waitFor(() => expect(history.location.search).toBe("?name=area"));
+  });
+
   it("opens the file again when the same test is picked again, after another pick on the Map or after none", () => {
     const a = row("tests/a.py::one");
     const b = row("tests/b.py::two");

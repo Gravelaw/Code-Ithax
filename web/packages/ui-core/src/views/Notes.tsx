@@ -142,7 +142,8 @@ export function NotesScreen() {
   const [given, set] = useAddress(route.useSearch(), ws, ["in"]);
   const selected = given.note;
   const show = among(SHOWS, given.show, "open");
-  const [search, setSearch] = useTyped(given.find ?? "", ws, (text) => set({ find: text || undefined }));
+  const typed = useTyped(given.find ?? "", ws, (text) => set({ find: text || undefined }));
+  const search = typed.value;
   // A folder or file picked in Files: the notes on symbols in it (the tabs count those too).
   const prefix = given.in ?? "";
   const under = prefix ? { prefix } : {};
@@ -228,7 +229,7 @@ export function NotesScreen() {
             </ToggleButton>
           ))}
         </ToggleButtonGroup>
-        <SearchField aria-label="Search notes" className="cx-field cx-note-search" value={search} onChange={setSearch}>
+        <SearchField aria-label="Search notes" className="cx-field cx-note-search" {...typed}>
           <Input className="cx-input" placeholder="Search text, tags, authors, symbols and files" />
         </SearchField>
         {prefix && (

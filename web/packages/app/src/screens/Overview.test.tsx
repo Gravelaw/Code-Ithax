@@ -677,6 +677,17 @@ describe("overview", () => {
     expect(await screen.findByRole("region", { name: "Start here" })).toBeTruthy();
   });
 
+  it("offers no way back to a folder of the workspace that was open before", async () => {
+    const user = userEvent.setup();
+    const { workspaces, client, letGo } = setup({ at: "/overview?path=app&level=folder" });
+    await user.dblClick(await screen.findByRole("button", { name: "api 2 files · 9 symbols" }));
+    expect(await screen.findByRole("button", { name: /^← Back to/ })).toBeTruthy();
+    letGo();
+    workspaces.splice(0, 1, { id: "w2", name: "other", root: "/o", watch: "off" });
+    await client.invalidateQueries({ queryKey: ["workspaces"] });
+    await waitFor(() => expect(screen.queryByRole("button", { name: /^← Back to/ })).toBeNull());
+  });
+
   it("redraws only the lines a hover changes, not every box (NFR-04)", async () => {
     const user = userEvent.setup();
     setup({ busy: true });

@@ -481,7 +481,8 @@ export function TestsScreen() {
   const set = useSetSearch<typeof search>();
   const show = among(SHOWS, search.show, "all");
   const view = among(VIEWS, search.view, "list");
-  const [name, setName] = useTyped(search.name ?? "", ws ?? "", (text) => set({ name: text || undefined }));
+  const filter = useTyped(search.name ?? "", ws ?? "", (text) => set({ name: text || undefined }));
+  const name = filter.value;
   const navigate = useNavigate();
   const selected = search.test;
   const setSelected = (test: string) => set({ test }, true);
@@ -566,12 +567,7 @@ export function TestsScreen() {
       </ToggleButtonGroup>
       {listed && rows.length > 0 && (
         <div className="cx-tests-filters">
-          <SearchField
-            aria-label="Filter tests by name"
-            className="cx-field cx-tests-filter"
-            value={name}
-            onChange={setName}
-          >
+          <SearchField aria-label="Filter tests by name" className="cx-field cx-tests-filter" {...filter}>
             <Input className="cx-input" placeholder="Filter by test or file name" />
           </SearchField>
           <ToggleButtonGroup

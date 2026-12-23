@@ -116,7 +116,7 @@ function setup(
   stale = false,
   isTest = false,
   linkedBy = "coverage",
-  measured = true,
+  measured: boolean | "fails" = true,
 ) {
   held = undefined;
   const fetch = (async (req: Request) => {
@@ -169,6 +169,7 @@ function setup(
             },
           ];
         case "/api/v1/ws/w1/tests/coverage": {
+          if (measured === "fails") return [500, { status: 500, title: "Broken" }];
           const t = url.searchParams.get("test");
           const lines = t === "t-pass" ? [10, 11, 12, 14] : [10, 11];
           return [
@@ -309,6 +310,20 @@ describe("Reading mode", () => {
     const code = await within(page).findByRole("list", { name: "billing/invoice.py, lines 10 to 14" });
     expect((await within(code).findAllByRole("img")).map((m) => m.getAttribute("aria-label"))).toEqual(["not covered"]);
     expect(within(page).queryByText("No linked test has measured coverage yet.")).toBeNull();
+  });
+
+  it("does not say that no linked test was measured when their coverage could not be read", async () => {
+    for (const linkedBy of ["coverage", "static"]) {
+      setup(`/read?symbol=${encodeURIComponent(ID)}`, 200, false, false, linkedBy, "fails");
+      const page = await screen.findByRole("article", { name: "Reading compute_total" });
+      const code = await within(page).findByRole("list", { name: "billing/invoice.py, lines 10 to 14" });
+      await within(code).findByRole("complementary", { name: "Notes on line 12" });
+      // A test linked by its coverage was measured, so the line no test reaches is still known.
+      if (linkedBy === "coverage") expect(await within(code).findByRole("img", { name: "not covered" })).toBeTruthy();
+      else expect(within(code).queryAllByRole("img")).toEqual([]);
+      expect(within(page).queryByText("No linked test has measured coverage yet.")).toBeNull();
+      cleanup();
+    }
   });
 
   it("goes back to the Explorer on Esc, and R opens it from the Explorer", async () => {

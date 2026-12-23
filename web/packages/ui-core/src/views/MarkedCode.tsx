@@ -75,12 +75,14 @@ export function useLineMarks(ws: string, id: string, s: SymbolDetail | undefined
     }
   });
   const file = s ? unreached.data?.items.find((f) => f.path === s.path) : undefined;
-  // Linked tests that were never measured may well run these lines, so nothing is called not covered yet.
-  const measured = coverage.filter((c) => c.data?.measured).length;
-  const known = measured > 0 || tests.data?.length === 0;
+  // Linked tests that were never measured may well run these lines, so nothing is called not covered yet. A
+  // test whose coverage reaches the symbol was measured; of the others, all must have answered to say none was.
+  const answered = coverage.filter((c) => c.data?.measured).length;
+  const all = asked.length === tests.data?.length && coverage.every((c) => c.isSuccess);
+  const measured = reaching.length > 0 ? asked.length : answered > 0 || all ? answered : undefined;
+  const known = Boolean(measured) || tests.data?.length === 0;
   const missed = new Set(known ? (file?.missing ?? []).filter((l) => s && l >= s.start_line && l <= s.end_line) : []);
-  const read = tests.data && coverage.every((c) => !c.isPending);
-  return { tests, measured: read ? measured : undefined, marks: lineMarks(covered, failing, missed) };
+  return { tests, measured, marks: lineMarks(covered, failing, missed) };
 }
 
 const TAB = 4; // tab-size in reading.css

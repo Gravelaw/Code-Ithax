@@ -219,6 +219,12 @@ export function OverviewScreen() {
   // The views opened boxes came from, newest last: Back returns to the last. The browser's Back can return to
   // one of them too, and the ones after it no longer count.
   const [steps, setTrail] = useState<View[]>([]);
+  const [stepsOf, setStepsOf] = useState(ws);
+  if (stepsOf !== ws) {
+    setStepsOf(ws);
+    setTrail([]); // folders of the workspace that was open
+    setPick({ view: "" });
+  }
   const returned = steps.findIndex((v) => keyOf(v) === viewKey);
   const trail = returned < 0 ? steps : steps.slice(0, returned);
   const [zoom, setZoom] = useState(1);
