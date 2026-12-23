@@ -45,9 +45,7 @@ export function AskScreen() {
       inspector={
         word && ws ? (
           <ConceptPanel key={`${ws}:${word}`} ws={ws} term={word} onWord={openWord} onAsk={ask} />
-        ) : (
-          <p className="cx-faint">Select one of the project's words to see what it means and where its code is.</p>
-        )
+        ) : undefined
       }
     >
       <form

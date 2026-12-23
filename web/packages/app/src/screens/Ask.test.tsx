@@ -64,7 +64,7 @@ const word = (w: Partial<Word>) => ({
   ...w,
 });
 
-function setup(path: string, answer: object = ANSWER) {
+function setup(path: string, answer: object = ANSWER, open = true) {
   const words = new Map([
     ["parcel", word({})],
     ["turtle", word({ term: "turtle", status: "hidden", meaning: "", home: null } as Partial<Word>)],
@@ -79,7 +79,7 @@ function setup(path: string, answer: object = ANSWER) {
     let status = 200;
     let body: unknown = { items: [], total: 0 };
     if (url.pathname.endsWith("/ws"))
-      body = [{ id: "w1", name: "demo", root: "/p/demo", langs: ["py"], trusted: false }];
+      body = open ? [{ id: "w1", name: "demo", root: "/p/demo", langs: ["py"], trusted: false }] : [];
     else if (url.pathname.endsWith("/explore")) {
       asked.push(url.searchParams.get("q") ?? "");
       body = answer;
@@ -213,8 +213,8 @@ describe("Ask", () => {
     );
   });
 
-  it("keeps what is being typed when the code is indexed again, and asks for no word without a project", async () => {
-    const { user, paths, words, client, sent } = setup("/ask?word=parcel");
+  it("keeps what is being typed when the code is indexed again, but not for another word", async () => {
+    const { user, words, client, sent } = setup("/ask?word=parcel");
     const panel = await screen.findByRole("complementary", { name: "Inspector" });
     await user.click(await within(panel).findByRole("button", { name: "Edit" }));
     await user.type(within(panel).getByLabelText("Meaning"), " Always one.");
@@ -226,7 +226,25 @@ describe("Ask", () => {
     expect(await within(panel).findByText("A box. Always one.", { selector: "p" })).toBeTruthy();
     await waitFor(() => expect(within(panel).queryByLabelText("Meaning")).toBeNull());
     expect(sent.at(-1)?.[2]).toEqual({ status: "approved", meaning: "A box. Always one.", aliases: [] });
-    expect(paths.filter((p) => p.endsWith("/concept") && !p.includes("/ws/w1/"))).toEqual([]);
+    // The word turns out to be another one's: what was typed for it is not that one's meaning.
+    await user.click(within(panel).getByRole("button", { name: "Edit" }));
+    await user.type(within(panel).getByLabelText("Meaning"), " Typed.");
+    words.set("parcel", word({ term: "crate", status: "approved", meaning: "A wooden box." }));
+    await client.invalidateQueries({ queryKey: ["concept"] });
+    await within(panel).findByRole("heading", { name: "crate" });
+    expect(within(panel).queryByLabelText("Meaning")).toBeNull();
+  });
+
+  it("asks for no word without a project, and has no inspector until one is picked", async () => {
+    const { paths } = setup("/ask?word=parcel", ANSWER, false);
+    await screen.findByLabelText("Your question");
+    await waitFor(() => expect(paths.some((p) => p.endsWith("/ws"))).toBe(true));
+    await new Promise((r) => setTimeout(r, 50)); // time for a request that should not be made
+    expect(paths.filter((p) => p.endsWith("/concept"))).toEqual([]);
+    cleanup();
+    setup("/ask");
+    await screen.findByRole("list", { name: /words/i });
+    expect(screen.queryByRole("complementary", { name: "Inspector" })).toBeNull();
   });
 
   it("adds a word the code does not have, and shows the hidden ones", async () => {

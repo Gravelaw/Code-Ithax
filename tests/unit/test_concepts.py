@@ -242,6 +242,15 @@ def test_another_word_for_an_approved_one_is_that_one_also_when_the_code_has_it(
         assert (services.get_concept(shop, term)["term"], services.get_concept(shop, term)["status"]) == (
             "parcel", "approved",
         )  # fmt: skip
+    # So it is no draft of its own, in the list or beside the word it is.
+    assert "carrier" not in [c["term"] for c in services.list_concepts(shop)["items"]]
+    assert "carrier" not in [r["term"] for r in services.get_concept(shop, "parcel")["related"]]
+    services.put_concept(shop, "parcel", status="hidden")  # a hidden word stands for no draft
+    assert "carrier" in [c["term"] for c in services.list_concepts(shop)["items"]]
+    assert (services.get_concept(shop, "carrier")["term"], services.get_concept(shop, "carrier")["status"]) == (
+        "carrier", "draft",
+    )  # fmt: skip
+    assert services.get_concept(shop, "shipment")["term"] == "parcel"  # not in the code: the only one it can be
     services.put_concept(shop, "carrier", meaning="Who delivers.")  # decided on by itself
     assert services.get_concept(shop, "carrier")["meaning"] == "Who delivers."
 

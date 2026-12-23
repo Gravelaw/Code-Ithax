@@ -75,7 +75,8 @@ export function ConceptPanel(props: {
           This is not one of the project's words yet. Add it with a meaning, and with other words the code uses for it.
         </p>
       )}
-      <Decide ws={ws} term={c?.term ?? term} concept={c} />
+      {/* By the word shown: what is typed for one word is never saved for another. */}
+      <Decide key={c?.term ?? term} ws={ws} term={c?.term ?? term} concept={c} />
       {c && c.code.length > 0 && (
         <>
           <h3 className="cx-focus-title">Its code</h3>

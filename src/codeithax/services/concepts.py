@@ -176,12 +176,18 @@ def _entries(store: Store, asked: str = "") -> tuple[dict[str, dict[str, Any]], 
     return out, found
 
 
+def _folded(entries: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    """Without the drafts that are another word for an approved concept: that concept stands for them."""
+    other = {term_key(a) for c in entries.values() if c["status"] == "approved" for a in c["aliases"]}
+    return {k: c for k, c in entries.items() if c["status"] != "draft" or k not in other}
+
+
 def listing(ws: Workspace, query: str = "", status: str = "") -> dict[str, Any]:
     """The concepts: approved ones first, then drafts, each group with those that say most first. Hidden ones
     only when asked for."""
     if status and status not in (*STATUSES, "draft"):
         raise CodeIthaxError("bad_request", f"status must be one of {', '.join((*STATUSES, 'draft'))}")
-    items = list(_entries(ws.store)[0].values())
+    items = list(_folded(_entries(ws.store)[0]).values())
     counts = Counter(c["status"] for c in items)
     find = query.strip().lower()
     items = [
@@ -202,7 +208,8 @@ def get(ws: Workspace, term: str) -> dict[str, Any]:
 
 def _get(store: Store, key: str, term: str) -> dict[str, Any]:
     entries, found = _entries(store, key)  # a word of the code too rare to be listed is a draft too
-    if key not in entries or entries[key]["status"] == "draft":  # another word for one the user decided on is that one
+    entries = _folded(entries)
+    if key not in entries:  # another word for one the user decided on is that one
         same = [k for k, c in entries.items() if key and key in map(term_key, c["aliases"])]
         key = min(same, key=lambda k: entries[k]["status"] != "approved", default=key)
     if key not in entries:
