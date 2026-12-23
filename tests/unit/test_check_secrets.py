@@ -1,0 +1,102 @@
+"""scripts/check_secrets.py: what it refuses, and that this repository passes. Real-looking values are put together
+here at run time, so this file holds none."""
+
+from __future__ import annotations
+
+import importlib.util
+import subprocess
+from pathlib import Path
+from types import ModuleType
+
+import pytest
+
+SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "check_secrets.py"
+MIXED = "Zq7Rt2Lm9Xc4Vb8Nw3Kj6Hf5Gd1Ps0TyUe"  # 34 letters and digits in no order
+
+
+@pytest.fixture(scope="module")
+def check() -> ModuleType:
+    spec = importlib.util.spec_from_file_location("scripts_check_secrets", SCRIPT)
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def _git(root: Path, *args: str) -> None:
+    who = ("-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false")
+    subprocess.run(["git", "-C", str(root), *who, *args], check=True, capture_output=True)
+
+
+@pytest.mark.parametrize(
+    ("text", "kind"),
+    [
+        ("sk-ant-" + "api03-" + MIXED, "Anthropic or OpenAI key"),
+        ("key: sk-" + "proj-" + MIXED, "Anthropic or OpenAI key"),
+        ("https://x:" + "ghp_" + MIXED + "@github.com", "GitHub token"),
+        ("glpat-" + MIXED[:20], "GitLab token"),
+        ("AKIA" + "Q7RT2LM9XC4VB8NW", "AWS key"),
+        ("AIza" + MIXED + "a", "Google key"),
+        ("xoxb-" + "71904-82-" + MIXED, "Slack token"),
+        ("hf_" + MIXED, "Hugging Face token"),
+        ("pypi-" + MIXED + MIXED, "PyPI token"),
+        ("npm_" + MIXED + "a1", "npm token"),
+        (MIXED + MIXED + MIXED[:8] + "AZDO" + "a1B2", "Azure DevOps or Marketplace token"),
+        ("eyJ" + MIXED + ".eyJ" + MIXED + "." + MIXED, "JSON web token"),
+        ("-----BEGIN RSA PRIVATE" + " KEY-----\n" + MIXED + MIXED, "private key"),
+        ('SERVICE_TOKEN = "' + MIXED + '"', "random value under a secret's name"),
+        ('{"apiKey": "' + MIXED + '"}', "random value under a secret's name"),
+    ],
+)
+def test_each_kind_of_credential_is_found(check: ModuleType, text: str, kind: str) -> None:
+    assert check.secrets("one\n" + text + "\n") == [(2, kind)]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "sk-abcdefghijklmnopqrstuvwx",
+        'AWS_SECRET_ACCESS_KEY = "wJalrXUtnFEMIK7MDENGbPxRfiCYEXAMPLEKEY1"',
+        'token = "the-session-token-of-the-test"',
+        'token_type = "' + "a1" * 12 + '"',
+        "-----BEGIN RSA PRIVATE KEY-----",
+        "ask-the-user-allows-each-call",
+    ],
+)
+def test_examples_and_plain_words_are_not(check: ModuleType, text: str) -> None:
+    assert check.secrets(text) == []
+
+
+def test_files_and_commits_that_would_be_pushed_are_read(
+    check: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    key = "sk-ant-" + MIXED
+    _git(tmp_path, "init", "-q", "-b", "main")
+    (tmp_path / ".gitignore").write_text("ignored.txt\n")
+    _git(tmp_path, "add", "-A")
+    _git(tmp_path, "commit", "-qm", "one")
+    _git(tmp_path, "branch", "pushed")
+    (tmp_path / "ignored.txt").write_text(key)
+    assert check.check(tmp_path, "pushed") == []
+    (tmp_path / "new.py").write_text(f"x = 1\nKEY = '{key}'\n")
+    (tmp_path / "web").mkdir()
+    (tmp_path / "web" / ".env").write_text("")
+    (tmp_path / ".env.example").write_text("KEY=\n")
+    found = ["new.py:2: Anthropic or OpenAI key", "web/.env: a file that holds credentials"]
+    assert check.check(tmp_path, "pushed") == found
+    _git(tmp_path, "add", "-A")
+    _git(tmp_path, "commit", "-qm", "two")
+    _git(tmp_path, "rm", "-rq", "new.py", "web")
+    _git(tmp_path, "commit", "-qm", "three")  # gone from the files, still in what is pushed
+    left = [line.split(" ", 2)[2] for line in check.check(tmp_path, "pushed")]
+    assert left == ["new.py: Anthropic or OpenAI key", "web/.env: a file that holds credentials"]
+    assert check.check(tmp_path, "nothing") == []  # no such branch here, as in CI
+    monkeypatch.setattr(check, "ROOT", tmp_path)
+    (tmp_path / "new.py").write_text(key)
+    assert check.main() == 1
+    err = capsys.readouterr().err
+    assert "new.py:1" in err and key not in err
+
+
+def test_this_repository_holds_no_credential(check: ModuleType) -> None:
+    assert check.main() == 0
