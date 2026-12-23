@@ -12,6 +12,7 @@ import {
 } from "react-aria-components";
 import { must, useApi } from "../../api.tsx";
 import { SEARCH_KINDS } from "../../model.ts";
+import { langName } from "../words.ts";
 import { KindTag } from "./KindTag.tsx";
 
 function useDebounced<T>(value: T, ms: number): T {
@@ -24,6 +25,8 @@ function useDebounced<T>(value: T, ms: number): T {
 }
 
 function Facets(props: {
+  /** A value in words, when it is not one already. */
+  word?: (value: string) => string;
   label: string;
   values: readonly string[];
   selected: Set<string>;
@@ -42,7 +45,7 @@ function Facets(props: {
       </span>
       {props.values.map((v) => (
         <ToggleButton key={v} id={v} className="cx-chip">
-          {v}
+          {props.word?.(v) ?? v}
         </ToggleButton>
       ))}
     </ToggleButtonGroup>
@@ -88,7 +91,7 @@ export function SymbolSearch(props: {
           <legend className="cx-faint">Narrow the results</legend>
           <Facets label="Kind" values={SEARCH_KINDS} selected={kinds} onChange={setKinds} />
           {props.langs.length > 1 && (
-            <Facets label="Language" values={props.langs} selected={langs} onChange={setLangs} />
+            <Facets word={langName} label="Language" values={props.langs} selected={langs} onChange={setLangs} />
           )}
         </fieldset>
       )}

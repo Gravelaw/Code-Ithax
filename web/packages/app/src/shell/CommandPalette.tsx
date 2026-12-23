@@ -1,5 +1,6 @@
 import { must, useApi } from "@codeithax/ui-core/api.tsx";
 import { type ThemeChoice, useLayout, useTheme } from "@codeithax/ui-core/theme.ts";
+import { langName } from "@codeithax/ui-core/views/words.ts";
 import { useWorkspace } from "@codeithax/ui-core/workspace.ts";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate, useRouterState } from "@tanstack/react-router";
@@ -142,7 +143,7 @@ export function CommandPalette({ isOpen, onOpenChange }: { isOpen: boolean; onOp
   for (const h of hits) if (h.kind === "module" && !paths.has(h.id)) paths.set(h.id, { ...h, symbol_id: h.id });
   const files: Item[] = [...paths.values()]
     .slice(0, PALETTE_HITS)
-    .map((f) => ({ id: `file:${f.symbol_id}`, label: f.path, detail: f.lang, run: open(f.symbol_id) }));
+    .map((f) => ({ id: `file:${f.symbol_id}`, label: f.path, detail: langName(f.lang), run: open(f.symbol_id) }));
   const needle = asked.text.toLocaleLowerCase();
   const matching: Item[] = asked.commands ? commands.filter((c) => c.label.toLocaleLowerCase().includes(needle)) : [];
   // Several words that name no command are more often a question: Ask answers it from the same index.

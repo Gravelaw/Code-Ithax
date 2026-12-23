@@ -2,26 +2,26 @@ import { ApiError, type components } from "@codeithax/api-client";
 import { useQuery } from "@tanstack/react-query";
 import { getRouteApi, useNavigate } from "@tanstack/react-router";
 import { Fragment, useState } from "react";
-import { Button, Input, SearchField, ToggleButton, ToggleButtonGroup } from "react-aria-components";
+import { Button, Input, SearchField } from "react-aria-components";
 import { must, useApi } from "../api.tsx";
 import { jobWords, useLiveJob } from "../live.ts";
 import type { TestRow } from "../model.ts";
 import { useWorkspace } from "../workspace.ts";
+import { among, useAddress, useTyped } from "./address.ts";
 import { OpenInEditor } from "./explorer/OpenInEditor.tsx";
 import { FolderChip } from "./FolderChip.tsx";
 import { useFilesSide, useFollow } from "./files/FilesPane.tsx";
 import { JobRetry } from "./JobRetry.tsx";
 import { useJobRun } from "./jobs.ts";
 import { Panes } from "./Panes.tsx";
+import { Segmented } from "./Segmented.tsx";
 import { TestGaps } from "./TestGaps.tsx";
 import { TestMap } from "./TestMap.tsx";
 import { TestRuns, useFlakyTests } from "./TestRuns.tsx";
 import { TestUnreached } from "./TestUnreached.tsx";
 import { TrustNotice, trustCommandFor } from "./TrustNotice.tsx";
-import "./explorer/explorer.css";
+import { MAX_IDS, StatusDot, testName } from "./testRow.tsx";
 import { When } from "./time.tsx";
-import "./tests.css";
-import { among, useAddress, useTyped } from "./address.ts";
 
 const PAGE = 1000; // the server's largest page
 const route = getRouteApi("/tests");
@@ -29,36 +29,6 @@ const SHOWS = ["all", "failed", "flaky", "broken", "none"] as const;
 type Show = (typeof SHOWS)[number];
 const VIEWS = ["list", "map", "gaps", "unreached"] as const;
 type View = (typeof VIEWS)[number];
-type Tone = "pass" | "fail" | "warn" | "neutral";
-
-/** A test's last result as a word and a dot tone; a test that cannot be collected is broken. */
-export function testStatus(t: TestRow): { word: string; tone: Tone } {
-  if (t.state === "broken") return { word: "Broken", tone: "fail" };
-  switch (t.last_status) {
-    case "passed":
-      return { word: "Passed", tone: "pass" };
-    case "failed":
-      return { word: "Failed", tone: "fail" };
-    case "error":
-      return { word: "Error", tone: "fail" };
-    case "skipped":
-      return { word: "Skipped", tone: "warn" };
-    default:
-      return { word: "Not run", tone: "neutral" };
-  }
-}
-
-/** The file a test is in, and its name inside that file. Ids are `framework:file::Class::test[param]`;
- * a file that failed to collect is `framework:file`, with no test name. */
-export function testName(t: Pick<TestRow, "id" | "framework" | "file">): { file: string; name: string } {
-  const node = t.id.startsWith(`${t.framework}:`) ? t.id.slice(t.framework.length + 1) : t.id;
-  const cut = node.indexOf("::");
-  const file = t.file ?? (cut < 0 ? node : node.slice(0, cut));
-  return { file, name: cut < 0 ? "(collecting the file)" : node.slice(cut + 2) };
-}
-
-/** The server takes at most this many test ids in one run. */
-export const MAX_IDS = 1000;
 
 const failing = (t: TestRow) => t.last_status === "failed" || t.last_status === "error";
 
@@ -157,16 +127,6 @@ export function openAtFirst(groups: { file: string; tests: TestRow[] }[], select
     add(g);
   }
   return open;
-}
-
-export function StatusDot({ test }: { test: TestRow }) {
-  const s = testStatus(test);
-  return (
-    <span className="cx-status-text">
-      <span className={`cx-dot cx-dot-${s.tone}`} aria-hidden="true" />
-      {s.word}
-    </span>
-  );
 }
 
 function duration(ms: number | null): string {
@@ -543,30 +503,17 @@ export function TestsScreen() {
       }
     >
       {ws && <TestActions ws={ws} tests={rows} />}
-      <ToggleButtonGroup
-        aria-label="View"
-        className="cx-segmented"
-        selectionMode="single"
-        disallowEmptySelection
-        selectedKeys={[view]}
-        onSelectionChange={(keys) => {
-          const to = [...keys][0] as View;
-          void set({ view: to === "list" ? undefined : to });
-        }}
-      >
-        {(
-          [
-            ["list", "List"],
-            ["map", "Map"],
-            ["gaps", "Coverage gaps"],
-            ["unreached", "Unreached lines"],
-          ] as const
-        ).map(([id, label]) => (
-          <ToggleButton key={id} id={id} className="cx-seg-item">
-            {label}
-          </ToggleButton>
-        ))}
-      </ToggleButtonGroup>
+      <Segmented<View>
+        label="View"
+        value={view}
+        options={[
+          ["list", "List"],
+          ["map", "Map"],
+          ["gaps", "Coverage gaps"],
+          ["unreached", "Unreached lines"],
+        ]}
+        onChange={(to) => void set({ view: to === "list" ? undefined : to })}
+      />
       {/* The other views narrow to the folder even while no tests are found. */}
       {(rows.length > 0 || !listed) && <FolderChip value={prefix} onClear={() => void set({ in: undefined })} />}
       {listed && rows.length > 0 && (
@@ -574,32 +521,18 @@ export function TestsScreen() {
           <SearchField aria-label="Filter tests by name" className="cx-field cx-tests-filter" {...filter}>
             <Input className="cx-input" placeholder="Filter by test or file name" />
           </SearchField>
-          <ToggleButtonGroup
-            aria-label="Show"
-            className="cx-segmented"
-            selectionMode="single"
-            disallowEmptySelection
-            selectedKeys={[show]}
-            onSelectionChange={(keys) => {
-              const to = [...keys][0] as Show;
-              void set({ show: to === "all" ? undefined : to });
-            }}
-          >
-            {(
-              [
-                ["all", "All"],
-                ["failed", "Failed"],
-                ["flaky", "Flaky"],
-                ["broken", "Broken"],
-                ["none", "Not run"],
-              ] as const
-            ).map(([id, label]) => (
-              <ToggleButton key={id} id={id} className="cx-seg-item">
-                {label}
-                {(id !== "flaky" || flakyQuery.data) && <span className="cx-seg-count">{` ${counts[id]}`}</span>}
-              </ToggleButton>
-            ))}
-          </ToggleButtonGroup>
+          <Segmented<Show>
+            label="Show"
+            value={show}
+            options={[
+              ["all", "All", counts.all],
+              ["failed", "Failed", counts.failed],
+              ["flaky", "Flaky", flakyQuery.data ? counts.flaky : undefined],
+              ["broken", "Broken", counts.broken],
+              ["none", "Not run", counts.none],
+            ]}
+            onChange={(to) => void set({ show: to === "all" ? undefined : to })}
+          />
         </div>
       )}
       {ws && view === "gaps" && <TestGaps ws={ws} prefix={prefix} />}
@@ -624,7 +557,7 @@ export function TestsScreen() {
             : name.trim()
               ? `No test or file name here contains “${name.trim()}”.`
               : show === "flaky"
-                ? "No flaky tests: none has passed and failed on the same code."
+                ? `No flaky tests${prefix && ` in ${prefix}`}: none has passed and failed on the same code.`
                 : "No tests match. Show all to see every test."}
         </p>
       )}

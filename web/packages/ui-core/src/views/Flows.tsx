@@ -5,16 +5,14 @@ import { useState } from "react";
 import { Button } from "react-aria-components";
 import { must, useApi } from "../api.tsx";
 import { useWorkspace } from "../workspace.ts";
-import "./notes/notes.css";
 import { among, useAddress } from "./address.ts";
-import { DisputedNote, useHiddenCalls } from "./explorer/disputed.tsx";
-import { disputedParam, type Filters } from "./explorer/FocusFilters.tsx";
+import { ENTRY_WORD, entryKey } from "./entry.ts";
 import { FolderChip } from "./FolderChip.tsx";
 import { useFilesSide, useFollow } from "./files/FilesPane.tsx";
 import { Panes } from "./Panes.tsx";
 import { Segmented } from "./Segmented.tsx";
+import { plural } from "./words.ts";
 
-export type Entry = components["schemas"]["EntryOut"];
 export type Flow = components["schemas"]["FlowOut"];
 type Page = components["schemas"]["EntriesOut"];
 
@@ -28,27 +26,17 @@ const KINDS = [
   ["route", "HTTP routes"],
   ["test", "Tests"],
 ] as const;
-const KIND_WORD: Record<string, string> = { main: "main", cli: "command", route: "route", test: "test" };
 const PAGE = 100;
 
-const KIND_WORDS: [string, string, string][] = [
-  ["main", "main", "mains"],
-  ["cli", "command", "commands"],
-  ["route", "route", "routes"],
-  ["test", "test", "tests"],
-];
+const KIND_WORDS = ["main", "cli", "route", "test"];
 
 /** ": 9 mains, 87 routes, 891 tests", from the counts of each kind (test fixtures are listed last). */
 export function kindWords(byKind: Record<string, number> | undefined): string {
-  const parts = KIND_WORDS.filter(([k]) => (byKind?.[k] ?? 0) > 0).map(
-    ([k, one, many]) => `${byKind?.[k]} ${byKind?.[k] === 1 ? one : many}`,
+  const parts = KIND_WORDS.filter((k) => (byKind?.[k] ?? 0) > 0).map((k) =>
+    plural(byKind?.[k] ?? 0, ENTRY_WORD[k] ?? k),
   );
   return parts.length > 1 ? `: ${parts.join(", ")}` : "";
 }
-
-/** One symbol can be several entry points (two routes on one view), each declared at its own line. */
-export const entryKey = (e: Entry) =>
-  `${e.id}|${e.declared_at ? `${e.declared_at.path}:${e.declared_at.line}` : ""}|${e.detail ?? ""}`;
 
 /** The steps a flow reaches only because their function was handed on by name (`call(services.list_tests)`):
  * what receives it calls it later (ADR-87). */
@@ -103,7 +91,7 @@ export function FlowView({
       {flow && (
         <>
           <p>
-            <span className="cx-tag">{KIND_WORD[flow.entry.kind] ?? flow.entry.kind}</span>{" "}
+            <span className="cx-tag">{ENTRY_WORD[flow.entry.kind] ?? flow.entry.kind}</span>{" "}
             <span className="cx-mono">{flow.entry.name}</span>
             <span className="cx-faint">
               {" "}
@@ -152,70 +140,6 @@ export function FlowView({
           </ol>
         </>
       )}
-    </section>
-  );
-}
-
-/** The flows that reach one symbol (ADPT-02, ADR-51): one per entry point among its callers within a few
- * calls, each the shortest call path, mains first. Each flow opens on the Flows screen. Of the filters only
- * "disputed" counts here: a flow is made of calls of medium confidence or more, or of every call with it on. */
-export function SymbolFlows({ ws, id, filters }: { ws: string; id: string; filters: Filters }) {
-  const api = useApi();
-  const navigate = useNavigate();
-  const [depth, setDepth] = useState(3);
-  const disputed = "include_disputed" in disputedParam(filters);
-  const query = { id, depth, ...(disputed ? { include_disputed: true, min_confidence: "low" } : {}) };
-  const trace = useQuery({
-    queryKey: ["flow-trace", ws, { through: id }, depth, disputed],
-    queryFn: async () => must((await api.GET("/api/v1/ws/{ws}/flows/trace", { params: { path: { ws }, query } })).data),
-  });
-  const hidden = useHiddenCalls(ws, id, { ...filters, kinds: ["calls"] });
-  const flows = trace.data?.flows ?? [];
-  return (
-    <section aria-label="Flows through this symbol">
-      <label className="cx-field-label">
-        Calls deep
-        <select className="cx-input" value={depth} onChange={(e) => setDepth(Number(e.target.value))}>
-          {[1, 2, 3, 4, 5].map((d) => (
-            <option key={d} value={d}>
-              {d}
-            </option>
-          ))}
-        </select>
-      </label>
-      {trace.isError && <p className="cx-empty">Could not find the flows. {trace.error.message}</p>}
-      {trace.data && flows.length === 0 && (
-        <p className="cx-empty">
-          {`No ${hidden > 0 ? "confirmed flow from an entry point" : "entry point"} reaches this symbol within ${depth} ${depth === 1 ? "call" : "calls"}.`}
-        </p>
-      )}
-      {trace.data && <DisputedNote count={hidden} />}
-      {trace.data?.truncated && <p className="cx-faint">Not every flow is shown: lower the depth to see fewer.</p>}
-      <ul className="cx-rel-list" aria-label="Flows">
-        {flows.map((f) => {
-          const calls = f.steps.length - 1;
-          const [one, many] = f.edges.some((e) => e.passed) ? ["step", "steps"] : ["call", "calls"];
-          // One symbol can be several entry points (two routes on one view): the detail tells them apart.
-          return (
-            <li key={entryKey(f.entry)}>
-              <button
-                type="button"
-                className="cx-edge-row"
-                title={f.steps.map((s) => s.name).join(" → ")}
-                onClick={() => navigate({ to: "/flows", search: { entry: f.entry.id } })}
-              >
-                <span className="cx-tag">{KIND_WORD[f.entry.kind] ?? f.entry.kind}</span>{" "}
-                <span className="cx-mono">{f.entry.name}</span>{" "}
-                <span className="cx-faint">
-                  {f.entry.detail ? `${f.entry.detail} · ` : ""}
-                  {calls === 0 ? "is the entry point" : `${calls} ${calls === 1 ? one : many} away`}
-                  {f.confirmed ? " · run by a test" : ""}
-                </span>
-              </button>
-            </li>
-          );
-        })}
-      </ul>
     </section>
   );
 }
@@ -314,7 +238,7 @@ export function FlowsScreen() {
               aria-current={e.id === selected ? "true" : undefined}
               onClick={() => set({ entry: e.id }, true)}
             >
-              <span className="cx-tag">{KIND_WORD[e.kind] ?? e.kind}</span> <span className="cx-mono">{e.name}</span>{" "}
+              <span className="cx-tag">{ENTRY_WORD[e.kind] ?? e.kind}</span> <span className="cx-mono">{e.name}</span>{" "}
               <span className="cx-faint">
                 {e.detail ? `${e.detail} · ` : ""}
                 {(seenIds.get(e.id) ?? 0) > 1 && e.declared_at

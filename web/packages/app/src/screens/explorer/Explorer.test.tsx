@@ -733,11 +733,11 @@ describe("explorer", () => {
     await waitFor(() => expect(row("web/")).toBeTruthy());
     await user.click(row("web/"));
     const folder = await screen.findByRole("region", { name: "Folder web" });
-    expect(within(folder).getByText("2 files in all: 2 ts")).toBeTruthy();
+    expect(within(folder).getByText("2 files in all: 2 TypeScript")).toBeTruthy();
     // Its own files, each opening the same way.
     await user.click(within(folder).getByRole("button", { name: "area.ts" }));
     const file = await screen.findByRole("region", { name: "File web/area.ts" });
-    expect(within(file).getByText(/^ts · 3 symbols/)).toBeTruthy();
+    expect(within(file).getByText(/^TypeScript · 3 symbols/)).toBeTruthy();
     expect(within(tree).getByText("area.ts").closest('[role="row"]')?.getAttribute("aria-selected")).toBe("true");
     // Show in Overview opens the file's folder there.
     await user.click(within(file).getByRole("button", { name: "Show in Overview" }));
@@ -798,7 +798,7 @@ describe("explorer", () => {
     const requests = setup();
     await user.type(await screen.findByLabelText("Find a symbol"), "area");
     await user.click(screen.getByRole("button", { name: "method" }));
-    await user.click(screen.getByRole("button", { name: "py" }));
+    await user.click(screen.getByRole("button", { name: "Python" }));
     await screen.findByRole("listbox", { name: "Search results" });
     await waitFor(() => {
       const last = requests.filter((u) => u.pathname.endsWith("/symbols")).at(-1);
@@ -1250,7 +1250,7 @@ describe("explorer", () => {
       expect(within(row("app/")).getByRole("img").getAttribute("aria-label")).toBe("3 open notes, 1 needing review"),
     );
     await user.click(await filter(user, /^Language/));
-    await user.click(screen.getByRole("checkbox", { name: "ts · 2 files" }));
+    await user.click(screen.getByRole("checkbox", { name: "TypeScript · 2 files" }));
     await user.keyboard("{Escape}");
     await waitFor(() =>
       expect(within(row("app/")).getByRole("img").getAttribute("aria-label")).toBe("2 open notes, 1 needing review"),
@@ -1622,7 +1622,7 @@ describe("filter bar: symbols and language over the inspector lists", () => {
     expect(await within(inspector).findByText(/No calls match these filters/)).toBeTruthy();
     // Language: hiding py sends the languages left, and empties Relations.
     await user.click(await filter(user, /^Language/));
-    await user.click(screen.getByRole("checkbox", { name: "py · 1 file" }));
+    await user.click(screen.getByRole("checkbox", { name: "Python · 1 file" }));
     await user.keyboard("{Escape}");
     await openTab(user, inspector, "References");
     await waitFor(() => expect(lastRefs()?.searchParams.get("langs")).toBe("ts"));
@@ -1667,7 +1667,7 @@ describe("filter bar: symbols, language and the F key", () => {
     const row = await within(inspector).findByRole("button", { name: /test_total.*Failed.*high confidence link/ });
     await user.click(row);
     expect(await screen.findByRole("heading", { level: 1, name: "Tests" })).toBeTruthy();
-    const testInspector = screen.getByRole("complementary", { name: "Inspector" });
+    const testInspector = await screen.findByRole("complementary", { name: "Inspector" });
     expect(await within(testInspector).findByText("assert 1 == 2")).toBeTruthy();
   });
 
@@ -1729,8 +1729,8 @@ describe("filter bar: symbols, language and the F key", () => {
     expect(screen.getByText("1 linked symbol is hidden by the Symbols, Language or Tests filter.")).toBeTruthy();
     // Language lists only the languages present, with file counts; hiding py leaves only the focus.
     await user.click(await filter(user, /^Language/));
-    expect(screen.getByRole("checkbox", { name: "ts · 2 files" })).toBeTruthy();
-    await user.click(screen.getByRole("checkbox", { name: "py · 1 file" }));
+    expect(screen.getByRole("checkbox", { name: "TypeScript · 2 files" })).toBeTruthy();
+    await user.click(screen.getByRole("checkbox", { name: "Python · 1 file" }));
     await user.keyboard("{Escape}");
     expect(screen.getByRole("button", { name: /Language · 1 of 2/ })).toBeTruthy();
     // The toolbar's Filters button hides the bar and still says how many filters are on.

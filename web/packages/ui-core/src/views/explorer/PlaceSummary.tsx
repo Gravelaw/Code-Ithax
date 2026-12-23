@@ -3,13 +3,13 @@ import { useNavigate } from "@tanstack/react-router";
 import { Button } from "react-aria-components";
 import { must, useApi } from "../../api.tsx";
 import type { FileItem } from "../../model.ts";
+import { langName, plural } from "../words.ts";
 import { KindTag } from "./KindTag.tsx";
 import { OpenInEditor } from "./OpenInEditor.tsx";
 
 /** A folder or file picked in the tree: a path, and whether it is a folder. */
 export type Place = { path: string; folder: boolean };
 
-const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 const folderOf = (path: string) => (path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "");
 
 function ShowInOverview({ path }: { path: string }) {
@@ -42,7 +42,8 @@ function FolderSummary(props: { path: string; files: FileItem[]; onPick: (p: Pla
       <h2 className="cx-focus-title cx-mono">{props.path ? `${props.path}/` : "Project root"}</h2>
       <p className="cx-faint">
         {plural(under.length, "file")} in all
-        {langs.length > 0 && `: ${langs.map((l) => `${under.filter((f) => f.lang === l).length} ${l}`).join(", ")}`}
+        {langs.length > 0 &&
+          `: ${langs.map((l) => `${under.filter((f) => f.lang === l).length} ${langName(l)}`).join(", ")}`}
         {failed > 0 && ` · ${plural(failed, "file")} could not be read in full`}
       </p>
       <div className="cx-place-actions">
@@ -82,7 +83,7 @@ function FolderSummary(props: { path: string; files: FileItem[]; onPick: (p: Pla
                 >
                   {f.path.slice(strip)}
                 </button>{" "}
-                <span className="cx-faint">{f.lang}</span>
+                <span className="cx-faint">{langName(f.lang)}</span>
               </li>
             ))}
           </ul>
@@ -110,7 +111,7 @@ function FileSummary(props: { ws: string; file: FileItem | undefined; path: stri
     <section className="cx-place" aria-label={`File ${props.path}`}>
       <h2 className="cx-focus-title cx-mono">{props.path}</h2>
       <p className="cx-faint">
-        {props.file ? `${props.file.lang} · ` : ""}
+        {props.file ? `${langName(props.file.lang)} · ` : ""}
         {outline.data
           ? plural(count, "symbol")
           : outline.isError

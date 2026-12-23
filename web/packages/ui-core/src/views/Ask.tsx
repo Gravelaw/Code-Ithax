@@ -7,7 +7,6 @@ import { ConceptList, useConcepts } from "./ask/ConceptList.tsx";
 import { ConceptPanel } from "./ask/ConceptPanel.tsx";
 import { Found, ReadingPath } from "./ask/ReadingPath.tsx";
 import { Panes } from "./Panes.tsx";
-import "./ask/ask.css";
 
 const route = getRouteApi("/ask");
 

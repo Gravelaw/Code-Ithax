@@ -3,7 +3,6 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type CSSProperties, useEffect, useMemo, useState } from "react";
 import { Button } from "react-aria-components";
 import { must, useApi } from "../../api.tsx";
-import "./styles.css";
 
 export type NodeStyle = components["schemas"]["NodeStyleOut"];
 

@@ -2,15 +2,15 @@ import { ApiError } from "@codeithax/api-client";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
 
-import { Button, Input, SearchField, ToggleButton, ToggleButtonGroup } from "react-aria-components";
+import { Button, Input, SearchField } from "react-aria-components";
 import { must, useApi } from "../api.tsx";
 import { useWorkspace } from "../workspace.ts";
+import { among, useAddress, useTyped } from "./address.ts";
 import { FolderChip } from "./FolderChip.tsx";
 import { useFilesSide, useFollow } from "./files/FilesPane.tsx";
 import { ANCHOR, type Note, type NoteFilters, NoteView, plainLine, symbolName, useNotes } from "./notes/NoteParts.tsx";
-import "./notes/notes.css";
-import { among, useAddress, useTyped } from "./address.ts";
 import { Panes } from "./Panes.tsx";
+import { Segmented } from "./Segmented.tsx";
 import { When } from "./time.tsx";
 
 const route = getRouteApi("/notes");
@@ -211,24 +211,12 @@ export function NotesScreen() {
     >
       {ws && <Sharing ws={ws} />}
       <div className="cx-note-filters">
-        <ToggleButtonGroup
-          aria-label="Show"
-          className="cx-segmented"
-          selectionMode="single"
-          disallowEmptySelection
-          selectedKeys={[show]}
-          onSelectionChange={(keys) => {
-            const to = [...keys][0] as Show;
-            void set({ show: to === "open" ? undefined : to });
-          }}
-        >
-          {SHOW_WORDS.map(([id, label]) => (
-            <ToggleButton key={id} id={id} className="cx-seg-item">
-              {label}
-              {counts[id] !== undefined && <span className="cx-seg-count">{` ${counts[id]}`}</span>}
-            </ToggleButton>
-          ))}
-        </ToggleButtonGroup>
+        <Segmented<Show>
+          label="Show"
+          value={show}
+          options={SHOW_WORDS.map(([id, label]) => [id, label, counts[id]] as const)}
+          onChange={(to) => void set({ show: to === "open" ? undefined : to })}
+        />
         <SearchField aria-label="Search notes" className="cx-field cx-note-search" {...typed}>
           <Input className="cx-input" placeholder="Search text, tags, authors, symbols and files" />
         </SearchField>

@@ -2,16 +2,16 @@ import { ApiError, type components } from "@codeithax/api-client";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
 import { useCallback, useDeferredValue, useMemo, useState } from "react";
-import { Button, ToggleButton, ToggleButtonGroup } from "react-aria-components";
+import { Button } from "react-aria-components";
 import { must, useApi } from "../api.tsx";
 import { useWorkspace } from "../workspace.ts";
-import "./changes.css";
+import { among, useSetSearch } from "./address.ts";
 import { Panes } from "./Panes.tsx";
+import { Segmented } from "./Segmented.tsx";
 import { lineDiff, linesOf } from "./summaries/lineDiff.ts";
 import { setupCommand, useLlm, WriteSummary } from "./summaries/WriteSummary.tsx";
-import "./summaries/summaries.css";
-import { among, useSetSearch } from "./address.ts";
 import { When } from "./time.tsx";
+import { plural } from "./words.ts";
 
 const route = getRouteApi("/summaries");
 
@@ -73,23 +73,12 @@ export function SummariesScreen() {
       inspector={selected ? <SummaryReview key={selected} ws={ws} id={selected} /> : undefined}
     >
       {ws && <WriteSummary key={ws} ws={ws} onWritten={open} />}
-      <ToggleButtonGroup
-        aria-label="Show"
-        className="cx-segmented"
-        selectionMode="single"
-        disallowEmptySelection
-        selectedKeys={[show]}
-        onSelectionChange={(keys) => {
-          const to = [...keys][0] as Show;
-          void set({ show: to === "draft" ? undefined : to });
-        }}
-      >
-        {SHOW.map(([id, label]) => (
-          <ToggleButton key={id} id={id} className="cx-seg-item">
-            {label}
-          </ToggleButton>
-        ))}
-      </ToggleButtonGroup>
+      <Segmented<Show>
+        label="Show"
+        value={show}
+        options={SHOW}
+        onChange={(to) => void set({ show: to === "draft" ? undefined : to })}
+      />
       {list.isError && <p className="cx-empty">Could not load the summaries. {list.error.message}</p>}
       {list.data && items.length === 0 && (
         <p className="cx-empty">
@@ -281,7 +270,7 @@ function SummaryReview({ ws, id }: { ws: string; id: string }) {
         <figcaption className="cx-faint">
           {s.doc === null || s.doc === undefined
             ? `${s.doc_path} does not exist yet: every line is new.`
-            : `Against ${s.doc_path} as it is now: ${added} ${added === 1 ? "line" : "lines"} added, ${removed} removed.`}
+            : `Against ${s.doc_path} as it is now: ${plural(added, "line")} added, ${removed} removed.`}
           {!isDraft && " This summary is decided; the README may have changed since."}
         </figcaption>
         <pre className="cx-diff cx-mono">

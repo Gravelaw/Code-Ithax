@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { Button } from "react-aria-components";
 import { must, useApi } from "../../api.tsx";
+import { plural } from "../words.ts";
 
 type Cluster = components["schemas"]["ClusterOut"];
 
@@ -43,7 +44,7 @@ export function ClusterPanel({ ws, id, onRenamed }: { ws: string; id: string; on
     <section className="cx-cluster-panel" aria-label="This cluster">
       <h3>{cluster.name}</h3>
       <p className="cx-faint">
-        {cluster.files} {cluster.files === 1 ? "file" : "files"}
+        {plural(cluster.files, "file")}
         {cluster.folder ? `, all in ${cluster.folder}` : ""}.
         {cluster.renamed ? ` Computed name: ${cluster.auto_name}.` : ""}
       </p>

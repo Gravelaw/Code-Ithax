@@ -5,7 +5,6 @@ import { Button, ProgressBar } from "react-aria-components";
 import { must, useApi } from "../api.tsx";
 import { useWorkspaceLive } from "../live.ts";
 import { useWorkspace } from "../workspace.ts";
-import "./jobs.css";
 import { Panes } from "./Panes.tsx";
 import { When } from "./time.tsx";
 

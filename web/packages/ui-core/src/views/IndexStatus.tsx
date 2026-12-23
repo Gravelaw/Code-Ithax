@@ -1,17 +1,7 @@
 import type { components } from "@codeithax/api-client";
 import { keepPreviousData, useInfiniteQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import {
-  Button,
-  Cell,
-  Column,
-  Row,
-  Table,
-  TableBody,
-  TableHeader,
-  ToggleButton,
-  ToggleButtonGroup,
-} from "react-aria-components";
+import { Button, Cell, Column, Row, Table, TableBody, TableHeader } from "react-aria-components";
 import { must, useApi, useHello } from "../api.tsx";
 import { jobWords, useLiveJob, useWorkspaceLive, watchWords } from "../live.ts";
 import type { FileItem, FileStatus } from "../model.ts";
@@ -19,8 +9,9 @@ import { useWorkspace } from "../workspace.ts";
 import { OpenInEditor } from "./explorer/OpenInEditor.tsx";
 import { JobRetry } from "./JobRetry.tsx";
 import { useJobRun } from "./jobs.ts";
-import "./index-status.css";
 import { Panes } from "./Panes.tsx";
+import { Segmented } from "./Segmented.tsx";
+import { langName, plural } from "./words.ts";
 
 const PAGE = 100;
 const STATUSES: FileStatus[] = ["fresh", "stale", "failed", "skipped"];
@@ -49,7 +40,7 @@ function StatusText({ file }: { file: FileItem }) {
     <span className="cx-status-text">
       <span className={`cx-dot cx-dot-${tone}`} aria-hidden="true" />
       {WORD[file.status]}
-      {warn && ` · ${file.parse_errors} parse error${file.parse_errors === 1 ? "" : "s"}`}
+      {warn && ` · ${plural(file.parse_errors, "parse error")}`}
     </span>
   );
 }
@@ -70,8 +61,8 @@ export function jediWords(done: Record<string, number>): string {
   const tail =
     (disputed > 0
       ? `; ${disputed} disputed ${disputed === 1 ? "call is" : "calls are"} hidden unless Show disputed calls is on`
-      : "") + (skipped > 0 ? `; ${skipped} ${skipped === 1 ? "file was" : "files were"} not checked` : "");
-  return `Jedi confirmed ${parts.join(" and ")} in ${files} ${files === 1 ? "file" : "files"}${tail}.`;
+      : "") + (skipped > 0 ? `; ${plural(skipped, "file was", "files were")} not checked` : "");
+  return `Jedi confirmed ${parts.join(" and ")} in ${plural(files, "file")}${tail}.`;
 }
 
 function percent(p: number | undefined): string {
@@ -170,7 +161,7 @@ function FileDetails({ ws, file }: { ws: string; file: FileItem }) {
       )}
       <dl className="cx-kv">
         <dt>Language</dt>
-        <dd>{file.lang}</dd>
+        <dd>{langName(file.lang)}</dd>
         <dt>Parse errors</dt>
         <dd>{file.parse_errors}</dd>
         <dt>Indexed</dt>
@@ -220,23 +211,12 @@ export function IndexStatusScreen() {
       }
       inspector={ws ? <Inspector ws={ws} file={items.find((f) => f.path === selected)} /> : null}
     >
-      <ToggleButtonGroup
-        aria-label="Show files"
-        className="cx-segmented"
-        selectionMode="single"
-        disallowEmptySelection
-        selectedKeys={[filter]}
-        onSelectionChange={(keys) => setFilter([...keys][0] as FileStatus | "all")}
-      >
-        <ToggleButton id="all" className="cx-seg-item">
-          All <span className="cx-faint">{total}</span>
-        </ToggleButton>
-        {STATUSES.map((s) => (
-          <ToggleButton key={s} id={s} className="cx-seg-item">
-            {WORD[s]} <span className="cx-faint">{counts?.[s] ?? 0}</span>
-          </ToggleButton>
-        ))}
-      </ToggleButtonGroup>
+      <Segmented<FileStatus | "all">
+        label="Show files"
+        value={filter}
+        options={[["all", "All", total], ...STATUSES.map((s) => [s, WORD[s], counts?.[s] ?? 0] as const)]}
+        onChange={setFilter}
+      />
       {counts && total > 0 && counts.fresh === total && filter === "all" ? (
         <p className="cx-empty">All {total} files are fresh.</p>
       ) : null}
@@ -262,7 +242,7 @@ export function IndexStatusScreen() {
           {(f) => (
             <Row id={f.path} className="cx-row">
               <Cell className="cx-mono">{f.path}</Cell>
-              <Cell>{f.lang}</Cell>
+              <Cell>{langName(f.lang)}</Cell>
               <Cell>
                 <StatusText file={f} />
               </Cell>

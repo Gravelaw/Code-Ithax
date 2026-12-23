@@ -3,6 +3,7 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { must, useApi } from "../api.tsx";
 import { useWorkspace } from "../workspace.ts";
 import { TrustNotice, trustCommandFor } from "./TrustNotice.tsx";
+import { langName, num, pct, plural } from "./words.ts";
 
 type Counts = components["schemas"]["TestCountsOut"];
 /** What the tests can be grouped by, the usual one first. */
@@ -10,18 +11,11 @@ export const TEST_GROUPS = ["framework", "language", "folder"] as const;
 type GroupBy = (typeof TEST_GROUPS)[number];
 type Props = { ws: string; prefix?: string; groupBy?: GroupBy; onGroupBy?: (by: GroupBy) => void };
 
-const LANGUAGES: Record<string, string> = {
-  python: "Python",
-  cpp: "C++",
-  typescript: "TypeScript",
-  javascript: "JavaScript",
-};
-
 /** A group's name. The server keys a folder group by the folder one level below the prefix, so the test
  * files right under the prefix carry the prefix itself; under the project root their key is "", which
  * also holds tests with no file. */
 const groupName = (by: GroupBy, key: string, prefix: string) => {
-  if (by === "language") return LANGUAGES[key] ?? key;
+  if (by === "language") return langName(key);
   if (by !== "folder") return key || "(unknown)";
   if (prefix === "") return key || "(top level)";
   if (key === prefix) return "(right here)";
@@ -29,9 +23,6 @@ const groupName = (by: GroupBy, key: string, prefix: string) => {
   // A file at the project root has no folder: its key is "".
   return key === "" || prefix.startsWith(`${key}/`) ? "(this file)" : key;
 };
-
-const fmt = new Intl.NumberFormat("en");
-const pct = (share: number) => `${Math.round(share * 100)}%`;
 
 /** Last results in the words the Tests screen uses, in its order. Broken tests are also counted by their
  * last result (TestCountsOut), so they are said apart, not as one more group. */
@@ -89,9 +80,7 @@ function WorkspaceTestStats({ ws, prefix = "", groupBy = "framework", onGroupBy 
               <span className="cx-kpi-label">Functions with a test</span>
               <span className="cx-kpi-value">{s.function_share == null ? "none" : pct(s.function_share)}</span>
               <span className="cx-faint">
-                {s.functions === 0
-                  ? `no functions ${where}`
-                  : `${fmt.format(s.tested)} of ${fmt.format(s.functions)} ${where}`}
+                {s.functions === 0 ? `no functions ${where}` : `${num(s.tested)} of ${num(s.functions)} ${where}`}
               </span>
             </div>
             <div className="cx-kpi">
@@ -100,7 +89,7 @@ function WorkspaceTestStats({ ws, prefix = "", groupBy = "framework", onGroupBy 
               <span className="cx-faint">
                 {s.measured_files === 0
                   ? "Measure coverage from a test on the Tests screen"
-                  : `${fmt.format(s.reached)} of ${fmt.format(s.executable)} in ${fmt.format(s.measured_files)} measured file${s.measured_files === 1 ? "" : "s"}`}
+                  : `${num(s.reached)} of ${num(s.executable)} in ${plural(s.measured_files, "measured file")}`}
               </span>
             </div>
           </div>
@@ -119,22 +108,22 @@ function WorkspaceTestStats({ ws, prefix = "", groupBy = "framework", onGroupBy 
               <dl className="cx-kinds" aria-label="Tests by state">
                 <div>
                   <dt>Found</dt>
-                  <dd className="cx-num">{fmt.format(s.tests.discovered)}</dd>
+                  <dd className="cx-num">{num(s.tests.discovered)}</dd>
                 </div>
                 <div>
                   <dt>Runnable</dt>
-                  <dd className="cx-num">{fmt.format(s.tests.runnable)}</dd>
+                  <dd className="cx-num">{num(s.tests.runnable)}</dd>
                 </div>
                 <div>
                   <dt>Broken</dt>
-                  <dd className="cx-num">{fmt.format(s.tests.broken)}</dd>
+                  <dd className="cx-num">{num(s.tests.broken)}</dd>
                 </div>
               </dl>
               <dl className="cx-kinds" aria-label="Tests by last result">
                 {RESULTS.filter(([k]) => s.tests[k] > 0).map(([k, words]) => (
                   <div key={k}>
                     <dt>{words}</dt>
-                    <dd className="cx-num">{fmt.format(s.tests[k])}</dd>
+                    <dd className="cx-num">{num(s.tests[k])}</dd>
                   </div>
                 ))}
               </dl>
@@ -142,14 +131,13 @@ function WorkspaceTestStats({ ws, prefix = "", groupBy = "framework", onGroupBy 
           )}
           {s.tests.flaky > 0 && (
             <p className="cx-faint">
-              {fmt.format(s.tests.flaky)} of these {s.tests.flaky === 1 ? "is" : "are"} flaky (passed and failed on the
-              same code).
+              {num(s.tests.flaky)} of these {s.tests.flaky === 1 ? "is" : "are"} flaky (passed and failed on the same
+              code).
             </p>
           )}
           {s.tests.broken > 0 && (
             <p className="cx-faint">
-              {fmt.format(s.tests.broken)} of these {s.tests.broken === 1 ? "is" : "are"} broken (the file fails to
-              collect).
+              {num(s.tests.broken)} of these {s.tests.broken === 1 ? "is" : "are"} broken (the file fails to collect).
             </p>
           )}
           {tests > 0 && (
@@ -181,15 +169,15 @@ function WorkspaceTestStats({ ws, prefix = "", groupBy = "framework", onGroupBy 
                   {(s.groups ?? []).map((g) => (
                     <tr key={g.key}>
                       <td className="cx-mono">{groupName(s.by, g.key, s.path_prefix)}</td>
-                      <td className="cx-num">{fmt.format(g.tests.discovered)}</td>
-                      <td className="cx-num">{fmt.format(g.tests.runnable)}</td>
-                      <td className="cx-num">{fmt.format(g.tests.broken)}</td>
+                      <td className="cx-num">{num(g.tests.discovered)}</td>
+                      <td className="cx-num">{num(g.tests.runnable)}</td>
+                      <td className="cx-num">{num(g.tests.broken)}</td>
                       {RESULTS.map(([k]) => (
                         <td key={k} className="cx-num">
-                          {fmt.format(g.tests[k])}
+                          {num(g.tests[k])}
                         </td>
                       ))}
-                      <td className="cx-num">{fmt.format(g.tests.flaky)}</td>
+                      <td className="cx-num">{num(g.tests.flaky)}</td>
                     </tr>
                   ))}
                 </tbody>

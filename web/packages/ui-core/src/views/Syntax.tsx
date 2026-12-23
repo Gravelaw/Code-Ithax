@@ -1,5 +1,4 @@
 import type { ReactNode } from "react";
-import "./syntax.css";
 import type { Tok } from "./syntax.ts";
 
 const CLASS = { kw: "cx-syn-kw", str: "cx-syn-str", com: "cx-syn-com" } as const;

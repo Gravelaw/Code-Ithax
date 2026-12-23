@@ -5,6 +5,7 @@ import { useRef, useState } from "react";
 import { Button } from "react-aria-components";
 import { must, useApi } from "../api.tsx";
 import { parentLabel } from "./explorer/focus/layout.ts";
+import { plural } from "./words.ts";
 
 type Edge = components["schemas"]["GraphChangeOut"];
 
@@ -169,8 +170,8 @@ export function GraphChanges({ ws, prefix }: { ws: string; prefix: string }) {
         <>
           <p className="cx-faint">
             {g.total === 0
-              ? `No edge added or removed between ${between}${where} (${g.files} ${g.files === 1 ? "file" : "files"} compared).`
-              : `${g.added.length} added and ${g.removed.length} removed between ${between}${where}, in ${g.files} ${g.files === 1 ? "file" : "files"} compared.`}
+              ? `No edge added or removed between ${between}${where} (${plural(g.files, "file")} compared).`
+              : `${g.added.length} added and ${g.removed.length} removed between ${between}${where}, in ${plural(g.files, "file")} compared.`}
             {g.truncated && " Not all are shown: choose a folder to see the rest."}
           </p>
           {g.outside > 0 && (

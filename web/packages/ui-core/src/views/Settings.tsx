@@ -7,7 +7,7 @@ import { type NavPlace, type ThemeChoice, useLayout, useTheme } from "../theme.t
 import { useWorkspace } from "../workspace.ts";
 import { SET_HINT, showCommand } from "./explorer/OpenInEditor.tsx";
 import { Panes } from "./Panes.tsx";
-import "./workspaces.css";
+import { num } from "./words.ts";
 
 export type WorkspaceSettings = components["schemas"]["WorkspaceSettingsOut"];
 
@@ -141,7 +141,7 @@ function TimeoutSection({ initial, save }: { initial: number; save: Save }) {
         A test run that takes longer is stopped. Test commands are found from each framework's own setup.
       </p>
       <label className="cx-field-label">
-        Time limit for a test run, in seconds ({TIMEOUT.min} to {TIMEOUT.max.toLocaleString()})
+        Time limit for a test run, in seconds ({TIMEOUT.min} to {num(TIMEOUT.max)})
         <input
           className="cx-input"
           type="number"
@@ -153,7 +153,7 @@ function TimeoutSection({ initial, save }: { initial: number; save: Save }) {
       </label>
       {!valid && (
         <p className="cx-empty" role="alert">
-          Give a whole number of seconds from {TIMEOUT.min} to {TIMEOUT.max.toLocaleString()}.
+          Give a whole number of seconds from {TIMEOUT.min} to {num(TIMEOUT.max)}.
         </p>
       )}
       <SaveRow

@@ -456,12 +456,16 @@ Phase 6 accessibility item, not here.
 5. Done (#372): filters, tabs and the open folder are in the address, so Back and a reload keep them (D5)
    (NAV-04): Tests, Notes, Bookmarks, Flows, Changes, Impact, Summaries and the Overview. Project stats' choices
    came with its new layout (task 8).
-6. Shared frontend code: query-key module with a coverage test (C2), one copy of `Segmented`, `plural`,
-   language and kind names (C3, D19, D20), helpers out of screen files (C5).
+6. Done (this PR): shared frontend code. `ui-core/src/queries.ts` names every cached answer and what
+   puts it out of date, and a query it does not name does not compile; the end of an index pass and of a job
+   refresh only their own workspace, and an error's line, the editor's link and suggested callers are read
+   again after an index pass too (C2). One copy of `Segmented`, of the number, plural and language words (`views/words.ts`), of a test's name
+   and status (`views/testRow.tsx`), of an entry point's words and of the module drawings' lines (C3, D19, D20);
+   no screen imports another screen's helpers or a stylesheet (C5). Kind names came with #370.
 7. Done (#368): each screen's code is loaded when it is first opened (C1: the first script went from 998
    to 630 kB, React and the shared libraries); Not found and error pages inside the app's own frame, and a
    Forward button that is off when there is no step forward (D23) (NAV-04).
-8. Done (this PR): the Overview's toolbar on one row with its filters folded, so on a 900 px window the
+8. Done (#375): the Overview's toolbar on one row with its filters folded, so on a 900 px window the
    drawing starts at 250 px, not 464 (D7, D24); a folder is picked in Files on every screen that lists by
    folder, in place of ten path fields (D9); Project stats takes one folder for the whole page, gives wide
    tables the full width and lists its blocks (D8); the Project level has a table and clear counts (rest of
@@ -727,7 +731,7 @@ A plain `[ ]` is not started. A pull request that finishes or advances a task up
 
 - [ ] *In progress.* Accessibility audit (WCAG 2.1 AA) and the list-based graph alternative (table views beside the Overview and Focus graphs). Automated audit and keyboard pass done (#328, `docs/reviews/accessibility-2026-12.md`). 400% zoom and reflow done (`scripts/reflow_check.mjs`). Open: screen reader runs by a person
 
-- [ ] *In progress.* Design and frontend review of the application, and its fixes. Review done (`docs/reviews/design-frontend-2026-12.md`). Tasks 1 to 5, 7 and 9 done. Open: tasks 6 and 8 of the Design and frontend review lane
+- [ ] *In progress.* Design and frontend review of the application, and its fixes. Review done (`docs/reviews/design-frontend-2026-12.md`). Tasks 1 to 9 of the Design and frontend review lane done
 
 - [x] Security review of the sandbox, token flow, MCP approval paths and LLM data handling (redaction, what is sent). Done: #301, #303, #306, #308; report in `docs/security/review-2026-12.md`
 

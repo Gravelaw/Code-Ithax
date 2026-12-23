@@ -4,8 +4,10 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ToggleButton } from "react-aria-components";
 import { must, useApi } from "../api.tsx";
 import { useWorkspace } from "../workspace.ts";
+import { among, useAddress } from "./address.ts";
 import { type BookmarkCount, BookmarkCountMark, countBookmarks, useBookmarks } from "./bookmarks/BookmarkParts.tsx";
 import { filtersLabel } from "./explorer/ExplorerToolbar.tsx";
+import { useFilesSide, useFollow } from "./files/FilesPane.tsx";
 import { GraphExport } from "./GraphExport.tsx";
 import { type Mark, NoteMark, pathOf, useNoteMarks } from "./notes/marks.tsx";
 import { ClusterPanel } from "./overview/ClusterPanel.tsx";
@@ -14,17 +16,16 @@ import { isHidden, useHidden } from "./overview/hidden.ts";
 import { modulesKey } from "./overview/key.ts";
 import { fitLabel } from "./overview/label.ts";
 import { BOX, layout, type Placed } from "./overview/layout.ts";
+import { LinkHead, linkPath } from "./overview/links.tsx";
 import { markStep, markText, OVERLAYS, type OverlayKind, OverlayPanel, overlaySummary } from "./overview/Overlay.tsx";
 import { StartHere, useStartHere } from "./overview/StartHere.tsx";
 import { fitZoom, MAX_ZOOM, MIN_ZOOM, stepZoom } from "./overview/zoom.ts";
-import "./overview/overview.css";
-import { among, useAddress } from "./address.ts";
-import { useFilesSide, useFollow } from "./files/FilesPane.tsx";
 import { Panes } from "./Panes.tsx";
 import { SavedViews, useOpenedView } from "./SavedViews.tsx";
 import { ScrollCanvas } from "./ScrollCanvas.tsx";
 import { Segmented } from "./Segmented.tsx";
 import { useTestsFound } from "./testsFound.ts";
+import { plural } from "./words.ts";
 
 type Level = "folder" | "file" | "cluster";
 /** A module cluster opened from its box (ADPT-01): the view lists all its files, wherever they are, and
@@ -68,8 +69,6 @@ const WHEEL_STEP = 50;
 
 const route = getRouteApi("/overview");
 
-const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
-
 /** A node's name under the current folder, so two "adapters" folders stay tell-apart. */
 function relative(id: string, prefix: string) {
   return prefix && id.startsWith(`${prefix}/`) ? id.slice(prefix.length + 1) : id;
@@ -99,15 +98,9 @@ const EdgeLine = memo(function EdgeLine(props: {
 }) {
   const { l, a, b, hot, faint, cycle } = props;
   overviewDraws.lines++;
-  const x1 = a.x + BOX.w;
-  const y1 = a.y + BOX.h / 2;
-  const x2 = b.x;
-  const y2 = b.y + BOX.h / 2;
-  const bend = l.back ? BOX.h * 2 : 0; // backwards edges curve below the row
-  const d = `M${x1} ${y1} C${x1 + 60} ${y1 + bend}, ${x2 - 60} ${y2 + bend}, ${x2} ${y2}`;
   return (
     <path
-      d={d}
+      d={linkPath(a, b, l.back)}
       className={`cx-mod-edge${cycle ? " cx-mod-edge-cycle" : ""}${hot ? " cx-mod-edge-sel" : ""}${faint ? " cx-mod-edge-faint" : ""}`}
       strokeWidth={edgeWidth(l.count)}
       markerEnd="url(#cx-arrow)"
@@ -791,19 +784,7 @@ export function OverviewScreen() {
             <svg width={size.w * zoom} height={size.h * zoom} viewBox={`0 0 ${size.w} ${size.h}`}>
               <title>{`${drawn.placed.length} ${noun} and ${drawn.links.length} dependencies; the table view lists them`}</title>
               <defs>
-                {/* In user units, so a wide edge keeps a small head. */}
-                <marker
-                  id="cx-arrow"
-                  viewBox="0 0 8 8"
-                  refX="7"
-                  refY="4"
-                  markerUnits="userSpaceOnUse"
-                  markerWidth="8"
-                  markerHeight="8"
-                  orient="auto"
-                >
-                  <path d="M0 0 L8 4 L0 8 z" className="cx-mk" />
-                </marker>
+                <LinkHead id="cx-arrow" />
               </defs>
               <g transform={`translate(${PAD} ${PAD})`}>
                 {[...drawn.links]

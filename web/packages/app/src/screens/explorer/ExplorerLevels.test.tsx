@@ -153,7 +153,10 @@ function setup(
                 { id: "billing/deep/x.py", files: 1, symbols: 1, external_in: 0, external_out: 0 },
                 { id: "billing/__init__.py", files: 1, symbols: 1, external_in: 0, external_out: 0 },
               ],
-              edges: [{ src: "billing/invoice.py", dst: "billing/tax.py", kind: "calls", count: 5 }],
+              edges: [
+                { src: "billing/invoice.py", dst: "billing/tax.py", kind: "calls", count: 5 },
+                { src: "billing/tax.py", dst: "billing/__init__.py", kind: "imports", count: 2 },
+              ],
               truncated: false,
             },
           ];
@@ -411,6 +414,19 @@ describe("Explorer zoom levels", () => {
     await user.click(other);
     await waitFor(() => expect(history.location.href).not.toBe(at));
     expect(screen.queryByRole("region", { name: "Project level" })).toBeNull();
+  });
+
+  it("draws the Project level's counts after every line, so that no line runs over one (D14)", async () => {
+    setup(`/explorer?symbol=${encodeURIComponent(ID)}&zoom=project`);
+    const project = await screen.findByRole("region", { name: "Project level" });
+    await within(project).findByRole("button", { name: "tax.py 3 symbols" });
+    const drawn = [...project.querySelectorAll(".cx-mod-edge, .cx-level-count")];
+    expect(drawn.map((x) => x.textContent && x.classList[0])).toEqual([
+      "cx-mod-edge",
+      "cx-mod-edge",
+      "cx-level-count",
+      "cx-level-count",
+    ]);
   });
 
   it("opens another file's summary from the Project level, and deep links to a level", async () => {

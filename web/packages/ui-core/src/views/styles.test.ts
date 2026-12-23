@@ -14,6 +14,12 @@ it("lists every screen's stylesheet once, the shared frame first", () => {
   expect(listed[0]).toBe("./frame.css");
 });
 
+it("is the only file that brings in a stylesheet", () => {
+  const views = readdirSync(import.meta.dirname, { recursive: true, encoding: "utf-8" });
+  const others = views.filter((f) => /\.tsx?$/.test(f) && f !== "styles.ts" && !f.includes(".test."));
+  expect(others.filter((f) => imports(read(f)).some((i) => i?.endsWith(".css")))).toEqual([]);
+});
+
 it.each(["app/src/main.tsx", "vscode/src/webview/main.tsx", "jupyterlab/src/page/main.tsx"])(
   "is imported by %s before anything that brings a screen",
   (entry) => {

@@ -3,8 +3,9 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { must, useApi } from "../../api.tsx";
 import type { Edge } from "../../model.ts";
-import { testName } from "../Tests.tsx";
+import { testName } from "../testRow.tsx";
 import { noTestsText, useTestsFound } from "../testsFound.ts";
+import { num } from "../words.ts";
 import { DisputedNote, hiddenCalls } from "./disputed.tsx";
 import { ConfidenceLegend, Evidence } from "./Evidence.tsx";
 import { disputedParam, type Filters, passes, showsSymbol } from "./FocusFilters.tsx";
@@ -81,7 +82,7 @@ function Card({ edge: e, onSelect }: { edge: Edge; onSelect: (id: string) => voi
  * answer. */
 export function unfollowedNote(count: number, direction: "in" | "out", name: string): string | undefined {
   if (count <= 0) return undefined;
-  const calls = count === 1 ? "1 call" : `${count.toLocaleString("en")} calls`;
+  const calls = count === 1 ? "1 call" : `${num(count)} calls`;
   return direction === "in"
     ? `${calls} named ${name} could not be followed; some may call it.`
     : `${calls} it makes could not be followed to their target.`;

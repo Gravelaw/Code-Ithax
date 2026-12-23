@@ -2,7 +2,6 @@ import type { components } from "@codeithax/api-client";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { getRouteApi, Link } from "@tanstack/react-router";
 import { useState } from "react";
-import { ToggleButton, ToggleButtonGroup } from "react-aria-components";
 import { must, useApi } from "../api.tsx";
 import { useWorkspace } from "../workspace.ts";
 import { among, useAddress } from "./address.ts";
@@ -11,10 +10,10 @@ import { useFilesSide } from "./files/FilesPane.tsx";
 import { HealthStats } from "./HealthStats.tsx";
 import { HotspotStats, WINDOWS } from "./HotspotStats.tsx";
 import { Panes } from "./Panes.tsx";
+import { Segmented } from "./Segmented.tsx";
 import { StatsTrend } from "./StatsTrend.tsx";
 import { TEST_GROUPS, TestStats } from "./TestStats.tsx";
-import { langName } from "./Workspaces.tsx";
-import "./stats.css";
+import { langName, num, pct } from "./words.ts";
 
 type Stats = components["schemas"]["ProjectStatsOut"];
 type Language = components["schemas"]["LanguageShareOut"];
@@ -44,9 +43,6 @@ function jump(id: string) {
   title.scrollIntoView({ block: "start" });
 }
 
-const fmt = new Intl.NumberFormat("en");
-const pct = (share: number) => `${Math.round(share * 100)}%`;
-
 /** Up to four languages in the fixed chart colours; the rest fold into Other (design system: Charts). */
 export function shareSeries(langs: Language[], by: "code" | "files") {
   const key = by === "code" ? "code_share" : "file_share";
@@ -62,7 +58,7 @@ function Tile({ label, value, sub }: { label: string; value: number; sub?: strin
   return (
     <div className="cx-kpi">
       <span className="cx-kpi-label">{label}</span>
-      <span className="cx-kpi-value">{fmt.format(value)}</span>
+      <span className="cx-kpi-value">{num(value)}</span>
       {sub && <span className="cx-faint">{sub}</span>}
     </div>
   );
@@ -76,21 +72,15 @@ function LanguageShare({ langs }: { langs: Language[] }) {
       <h2 id="cx-lang-title" className="cx-block-title">
         Languages
       </h2>
-      <ToggleButtonGroup
-        aria-label="Share of"
-        className="cx-segmented"
-        selectionMode="single"
-        disallowEmptySelection
-        selectedKeys={[by]}
-        onSelectionChange={(k) => setBy([...k][0] as "code" | "files")}
-      >
-        <ToggleButton id="code" className="cx-seg-item">
-          Code lines
-        </ToggleButton>
-        <ToggleButton id="files" className="cx-seg-item">
-          Files
-        </ToggleButton>
-      </ToggleButtonGroup>
+      <Segmented<"code" | "files">
+        label="Share of"
+        value={by}
+        options={[
+          ["code", "Code lines"],
+          ["files", "Files"],
+        ]}
+        onChange={setBy}
+      />
       <div className="cx-share-bar" aria-hidden="true">
         {series.map((s) => (
           <span key={s.label} style={{ width: `${s.share * 100}%`, background: s.color }} />
@@ -118,8 +108,8 @@ function LanguageShare({ langs }: { langs: Language[] }) {
           {langs.map((l) => (
             <tr key={l.lang}>
               <td>{langName(l.lang)}</td>
-              <td className="cx-num">{fmt.format(l.files)}</td>
-              <td className="cx-num">{fmt.format(l.code)}</td>
+              <td className="cx-num">{num(l.files)}</td>
+              <td className="cx-num">{num(l.code)}</td>
               <td className="cx-num">{pct(l.code_share)}</td>
             </tr>
           ))}
@@ -171,7 +161,7 @@ export function StatsScreen() {
     <Panes
       side={side}
       title="Project stats"
-      meta={s && !stale ? `${fmt.format(s.app.files + s.tests.files)} files counted` : undefined}
+      meta={s && !stale ? `${num(s.app.files + s.tests.files)} files counted` : undefined}
     >
       <div className="cx-stats-options">
         <label className="cx-check">
@@ -202,9 +192,9 @@ export function StatsScreen() {
       {s && (
         <>
           <div className="cx-kpis">
-            <Tile label="App code lines" value={s.app.code} sub={`${fmt.format(s.app.files)} files`} />
+            <Tile label="App code lines" value={s.app.code} sub={`${num(s.app.files)} files`} />
             <Tile label="Comment lines" value={s.app.comment} />
-            <Tile label="Test code lines" value={s.tests.code} sub={`${fmt.format(s.tests.files)} files`} />
+            <Tile label="Test code lines" value={s.tests.code} sub={`${num(s.tests.files)} files`} />
             <Tile label="Symbols" value={symbols} sub={s.include_tests ? "in app and tests" : "in app code"} />
             {s.generated_files > 0 && (
               <Tile
@@ -235,7 +225,7 @@ export function StatsScreen() {
                     .map(([kind, n]) => (
                       <div key={kind}>
                         <dt>{kind}</dt>
-                        <dd className="cx-num">{fmt.format(n)}</dd>
+                        <dd className="cx-num">{num(n)}</dd>
                       </div>
                     ))}
                 </dl>
@@ -293,11 +283,11 @@ export function StatsScreen() {
                     <td className={groupBy === "language" ? undefined : "cx-mono"}>
                       {!g.key ? blankKey(groupBy) : groupBy === "language" ? langName(g.key) : g.key}
                     </td>
-                    <td className="cx-num">{fmt.format(g.files)}</td>
-                    <td className="cx-num">{fmt.format(g.code)}</td>
-                    <td className="cx-num">{fmt.format(g.comment)}</td>
-                    <td className="cx-num">{fmt.format(g.blank)}</td>
-                    <td className="cx-num">{fmt.format(g.symbols)}</td>
+                    <td className="cx-num">{num(g.files)}</td>
+                    <td className="cx-num">{num(g.code)}</td>
+                    <td className="cx-num">{num(g.comment)}</td>
+                    <td className="cx-num">{num(g.blank)}</td>
+                    <td className="cx-num">{num(g.symbols)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -316,7 +306,7 @@ export function StatsScreen() {
                       {f.qualname}
                     </Link>
                     <span className="cx-faint">
-                      {f.path}:{f.start_line} · {fmt.format(f.lines)} lines
+                      {f.path}:{f.start_line} · {num(f.lines)} lines
                     </span>
                   </li>
                 ))}
@@ -331,7 +321,7 @@ export function StatsScreen() {
                   <li key={f.path} className="cx-largest">
                     <span className="cx-mono">{f.path}</span>
                     <span className="cx-faint">
-                      {langName(f.lang)} · {fmt.format(f.code)} code lines
+                      {langName(f.lang)} · {num(f.code)} code lines
                     </span>
                   </li>
                 ))}

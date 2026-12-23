@@ -6,7 +6,7 @@ import { ToggleButton } from "react-aria-components";
 import { must, useApi } from "../api.tsx";
 import type { TestRow } from "../model.ts";
 import { CONFIDENCE_MARK } from "./explorer/Evidence.tsx";
-import { testName, testStatus } from "./Tests.tsx";
+import { testName, testStatus } from "./testRow.tsx";
 
 type MapOut = components["schemas"]["TestMapOut"];
 type Link = components["schemas"]["TestMapLinkOut"];

@@ -6,6 +6,7 @@ import { useMutation, useQueries, useQueryClient } from "@tanstack/react-query";
 import { useId, useState } from "react";
 import { Button } from "react-aria-components";
 import "@codeithax/ui-core/views/a11y.css";
+import { plural } from "@codeithax/ui-core/views/words.ts";
 
 type Approval = components["schemas"]["ApprovalOut"];
 
@@ -23,11 +24,7 @@ export function requestWords(a: Approval): string {
       : `${a.client} asks to add this note.`;
   const ids = Array.isArray(args.test_ids) ? args.test_ids : null;
   const what =
-    a.tool === "run_tests"
-      ? ids === null
-        ? "run every test"
-        : `run ${ids.length} ${ids.length === 1 ? "test" : "tests"}`
-      : `use ${a.tool}`;
+    a.tool === "run_tests" ? (ids === null ? "run every test" : `run ${plural(ids.length, "test")}`) : `use ${a.tool}`;
   return `${a.client} asks to ${what}${args.with_coverage ? " with coverage" : ""}.`;
 }
 
@@ -226,7 +223,7 @@ export function Approvals({ workspaces }: { workspaces: Workspace[] }) {
   // Mounted while the list is empty too: a live region that arrives with its text is seldom read out.
   const status = (
     <p className="cx-visually-hidden" role="status" data-testid="approvals-status">
-      {items.length === 0 ? "" : `${items.length} agent request${items.length === 1 ? "" : "s"} waiting`}
+      {items.length === 0 ? "" : `${plural(items.length, "agent request")} waiting`}
     </p>
   );
   if (items.length === 0 && !note) return <>{status}</>;

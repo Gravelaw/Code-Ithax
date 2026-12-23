@@ -1,14 +1,12 @@
 import type { components } from "@codeithax/api-client";
 import { useQuery } from "@tanstack/react-query";
 import { must, useApi } from "../api.tsx";
+import { num, pct } from "./words.ts";
 
 type Snapshot = components["schemas"]["StatsSnapshotOut"];
 
 /** How many snapshots the block asks for: the latest commits the server kept a snapshot for. */
 export const TREND_LIMIT = 50;
-
-const fmt = new Intl.NumberFormat("en");
-const pct = (share: number) => `${Math.round(share * 100)}%`;
 
 type Series = {
   label: string;
@@ -19,10 +17,10 @@ type Series = {
 /** The lines, each read from a snapshot; null where a snapshot has no value (a share with nothing to
  * divide), which leaves a gap rather than a zero. */
 const SERIES: Series[] = [
-  { label: "Code lines", value: (s) => s.app.code, show: fmt.format },
-  { label: "Symbols", value: (s) => s.symbols, show: fmt.format },
-  { label: "Tests found", value: (s) => s.test_counts.discovered, show: fmt.format },
-  { label: "Failing tests", value: (s) => s.test_counts.failed + s.test_counts.error, show: fmt.format },
+  { label: "Code lines", value: (s) => s.app.code, show: num },
+  { label: "Symbols", value: (s) => s.symbols, show: num },
+  { label: "Tests found", value: (s) => s.test_counts.discovered, show: num },
+  { label: "Failing tests", value: (s) => s.test_counts.failed + s.test_counts.error, show: num },
   { label: "Functions with a test", value: (s) => s.function_share, show: pct },
   { label: "Lines reached", value: (s) => s.line_share, show: pct },
 ];

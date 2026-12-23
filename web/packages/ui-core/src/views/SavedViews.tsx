@@ -4,7 +4,6 @@ import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Button, ToggleButton } from "react-aria-components";
 import { must, useApi } from "../api.tsx";
-import "./overview/overview.css";
 
 export type SavedView = components["schemas"]["ViewOut"];
 export type ExplorerState = components["schemas"]["ExplorerView"];

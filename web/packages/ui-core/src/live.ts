@@ -9,6 +9,7 @@ import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import { create } from "zustand";
 import type { TestRow } from "./model.ts";
+import { all, outdated } from "./queries.ts";
 
 export type WatchState = "off" | "watching" | "polling" | "stopped";
 export type Job = {
@@ -147,48 +148,8 @@ export function applyEvent(
       void client.invalidateQueries({ queryKey: ["outline", ws] });
       void client.invalidateQueries({ queryKey: ["source", ws] });
     }
-    // Every view of edges, whether or not a precise check follows this pass.
-    for (const key of EDGE_KEYS) void client.invalidateQueries({ queryKey: ws ? [key, ws] : [key] });
-    // A whole pass may also take the commit's stats snapshot (ADR-42), so the stats read again too.
-    for (const key of [
-      "files",
-      "symbol",
-      "search",
-      "workspaces",
-      // The Workspaces inspector's counts, size and index time.
-      "workspace",
-      "stats",
-      "stats-trend",
-      "stats-health",
-      "test-summary",
-      "notes",
-      "clusters",
-      "bookmarks",
-      // A pull can bring saved views with the code; one that brings only views is read on the window's next focus.
-      "views",
-      // A summary turns stale when the code it describes changes (DOC-05).
-      "summaries",
-      "summary",
-      "symbol-blocks",
-      // Answers and the project's words are worked out from the index (NAV-05, NAV-06).
-      "explore",
-      "start-here", // from entry points and imports when the README gives no order (ADR-89)
-      "concepts",
-      "concept",
-      "flows",
-      "flow-trace",
-      "impact",
-      // Uncommitted changes and diffs are read from the files again (ADR-54).
-      "uncommitted",
-      "symbol-diff",
-      // Edges against the working folder are read from the files again (ADR-56).
-      "graph-changes",
-      // A hotspot's score counts its lines now (ADR-55).
-      "hotspots",
-      "error-suspects",
-      "error-graph",
-    ])
-      void client.invalidateQueries({ queryKey: [key] });
+    // Every view of edges too, whether or not a precise check follows this pass.
+    for (const name of outdated("edges", "index")) void client.invalidateQueries(all(name, ws));
   } else if (ev.type === "bookmark.anchor_changed") {
     // A bookmark followed its code or lost it (ADPT-08).
     if (ws) void client.invalidateQueries({ queryKey: ["bookmarks", ws] });
@@ -276,47 +237,14 @@ export function applyEvent(
       return { jobs };
     });
     if (unknown) unknownJob?.(ws, id);
-    if (ENDED.has(ev.type))
-      for (const key of [
-        "files",
-        "tests",
-        // The rail's count of tests found (the shell).
-        "tests-count",
-        "test-status",
-        "tests-for",
-        "test-links",
-        "test-coverage",
-        "test-gaps",
-        "test-unreached",
-        // The Test map's symbols, tests and links follow discovery, coverage and indexing.
-        "test-map",
-        "history",
-        // A history walk adds commits to the window (ADR-55).
-        "hotspots",
-        "test-summary",
-        "tests-flaky",
-        "test-history",
-        "stats-trend",
-        "stats-health",
-        // A flow's steps say whether a test's coverage ran them (ADR-51).
-        "flow-trace",
-        // Tests to run follow coverage and test links (ADPT-03).
-        "impact",
-        // Suspects are ranked by the tests' last results and coverage (TRACE-05).
-        "error-suspects",
-        // The path's neighbours are ranked by test links and coverage (TRACE-04).
-        "error-graph",
-        // The Jobs screen lists the job that ended (and reads again while others run).
-        "jobs",
-      ])
-        void client.invalidateQueries({ queryKey: [key] });
+    if (ENDED.has(ev.type)) for (const name of outdated("job")) void client.invalidateQueries(all(name, ws));
     // The Overview's "No test" marks follow discovery and coverage; its other graphs do not (VIEW-07).
     if (ENDED.has(ev.type) && type.startsWith("tests."))
       void client.invalidateQueries({ queryKey: ["modules", ws], predicate: (q) => q.queryKey.at(-1) === "untested" });
     // A precise check confirms, disputes or rebinds edges: every view of edges reads again, wherever
     // the check was started and whether or not the view that started it is still open (IDX-07).
     if (ENDED.has(ev.type) && EDGE_JOBS.has(type))
-      for (const key of EDGE_KEYS) void client.invalidateQueries({ queryKey: [key, ws] });
+      for (const name of outdated("edges")) void client.invalidateQueries(all(name, ws));
     // A summary job saved a draft to review (DOC-01).
     if (ENDED.has(ev.type) && type === "summary") void client.invalidateQueries({ queryKey: ["summaries", ws] });
     if (ENDED.has(ev.type) && type === "suggest_calls")
@@ -326,10 +254,8 @@ export function applyEvent(
   }
 }
 
+/** The checks that confirm, dispute or rebind edges. */
 const EDGE_JOBS = new Set(["precise", "scip", "lsp"]);
-/** The queries that read edges: the inspector, References, Call tree, Focus graph and Overview/Project. */
-export const EDGE_KEYS = ["symbol", "references", "calls", "focus", "modules"];
-
 /** Keeps the event stream open while the app is signed in. On connect and on resync the job list
  * is reloaded and old watcher states dropped, since events may have been missed (ADR-19). */
 export function useLiveEvents(

@@ -4,6 +4,7 @@ import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { must, useApi } from "../../api.tsx";
 import { KindTag } from "../explorer/KindTag.tsx";
+import { plural } from "../words.ts";
 
 type Concept = components["schemas"]["ConceptDetailOut"];
 type Decision = { status: "approved" | "hidden"; meaning: string; aliases: string[] };
@@ -62,8 +63,7 @@ export function ConceptPanel(props: {
                 </Link>
               </>
             )}
-            {c.symbols > 0 &&
-              ` · in ${c.symbols} ${c.symbols === 1 ? "name" : "names"}, ${c.files} ${c.files === 1 ? "file" : "files"}`}
+            {c.symbols > 0 && ` · in ${plural(c.symbols, "name")}, ${plural(c.files, "file")}`}
           </p>
           <p>
             <button type="button" className="cx-link" onClick={() => props.onAsk(`How does ${c.term} work?`)}>
@@ -136,7 +136,7 @@ function Decide({ ws, term, concept }: { ws: string; term: string; concept: Conc
       else await api.DELETE("/api/v1/ws/{ws}/concept", path);
     },
     onSuccess: async () => {
-      for (const key of ["concepts", "explore"]) void client.invalidateQueries({ queryKey: [key, ws] });
+      for (const key of ["concepts", "explore"] as const) void client.invalidateQueries({ queryKey: [key, ws] });
       await client.invalidateQueries({ queryKey: ["concept", ws] });
       setDraft(null); // once the word shown is the one saved
     },

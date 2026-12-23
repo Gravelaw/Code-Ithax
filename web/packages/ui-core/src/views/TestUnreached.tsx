@@ -3,6 +3,7 @@ import { useInfiniteQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { Button } from "react-aria-components";
 import { must, useApi } from "../api.tsx";
+import { plural } from "./words.ts";
 
 const PAGE = 100;
 type Page = components["schemas"]["UntestedLinesOut"];
@@ -59,7 +60,7 @@ export function TestUnreached({ ws, prefix }: { ws: string; prefix: string }) {
         <p className="cx-faint" role="status">
           {first.files === 0
             ? `No measured files ${where}.`
-            : `${first.reached} of ${first.executable} lines reached in ${first.files} measured file${first.files === 1 ? "" : "s"} ${where} · ${first.total} with lines left`}
+            : `${first.reached} of ${first.executable} lines reached in ${plural(first.files, "measured file")} ${where} · ${first.total} with lines left`}
         </p>
       )}
       {first && first.files === 0 && (
