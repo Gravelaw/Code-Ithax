@@ -178,8 +178,11 @@ def _changed(ws: Workspace, files: dict[str, set[int]]) -> tuple[dict[str, list[
                 for sid, _, _ in syms:
                     out.setdefault(sid, [])
                 continue
-            around = sorted((b - a, not sid.endswith(":<module>"), sid) for sid, a, b in syms if a <= line <= b)
-            inner = [x for x in around if x[1]] or around
+            # Of two as long, the one inside: a notebook cell that is one function changes that function.
+            around = sorted(
+                (b - a, -len(sid), sid, not sid.endswith(":<module>")) for sid, a, b in syms if a <= line <= b
+            )
+            inner = [x for x in around if x[3]] or around
             if inner:
                 out.setdefault(inner[0][2], []).append(line)
     return out, sorted(p for p, lines in files.items() if p not in spans and _UNREAD not in lines)

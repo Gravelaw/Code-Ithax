@@ -38,7 +38,7 @@ schema is `web/packages/api-client/openapi.json` in the repository.
 | GET | `/api/v1/ws/{ws}/definition` | What the name at a 1-based line and column refers to. |
 | GET | `/api/v1/ws/{ws}/editor` | Where a symbol (id) or an indexed file (path, first line) is on disk, and links that open it in VS Code or a JetBrains IDE. Give one of id and path. |
 | POST | `/api/v1/ws/{ws}/editor/open` | Run the user's editor command on a symbol (id) or an indexed file (path); 409 when none is set. |
-| GET | `/api/v1/ws/{ws}/errors` | Traced errors, last seen first, with a count per repeated path (TRACE-10); with ``test_id`` those last seen in that test (TRACE-01). |
+| GET | `/api/v1/ws/{ws}/errors` | Traced errors, last seen first, with a count per repeated path (TRACE-10); with ``test_id`` those its latest run raised (TRACE-01). |
 | POST | `/api/v1/ws/{ws}/errors` | Parse a pasted stack trace, map each frame to a symbol (or mark it library or unmapped), redact secrets and store it; the same exception through the same project frames counts as a repeat (TRACE-02, -03, -10, -11; ADR-50). 400 when the text holds no traceback. |
 | DELETE | `/api/v1/ws/{ws}/errors/{error_id}` | Delete Error |
 | GET | `/api/v1/ws/{ws}/errors/{error_id}` | One traced error with its trace and frames; each frame says whether the index has a call edge from the frame before it. |

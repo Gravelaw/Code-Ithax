@@ -148,10 +148,16 @@ export function ExplorerScreen() {
   useEffect(() => {
     if (!symbol && place) reveal(place, "/explorer");
   }, [symbol, place]);
+  const bare = !symbol && !within;
   // biome-ignore lint/correctness/useExhaustiveDependencies: only as the screen opens, not after Back clears it
   useEffect(() => {
-    if (!symbol && !within && last) void setAddress({ in: last.path });
+    if (bare && last) void setAddress({ in: last.path });
   }, []);
+  // On the bare screen no row is picked, whatever was before Back: it can be picked again, and another screen
+  // does not lead back to it.
+  useEffect(() => {
+    if (bare) reveal({ path: "", folder: true }, "/explorer");
+  }, [bare]);
   const ws = workspace?.id;
   // With Sync on, Files opens down to the open symbol.
   useFollow(ws, symbol ? { symbol } : undefined);
@@ -205,6 +211,7 @@ export function ExplorerScreen() {
   const side = useFilesSide(ws, {
     filters: applied,
     selected: symbol,
+    within: symbol ? undefined : (within ?? ""),
     onSymbol: select,
     onPath: pick,
     keepPlace: true,

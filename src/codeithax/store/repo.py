@@ -3462,13 +3462,18 @@ class Store:
 
     def errors(self, limit: int, offset: int, test_id: str = "") -> tuple[int, list[dict[str, Any]]]:
         """Traced errors, last seen first, and how many there are, without traces or frames; ``test_id`` keeps
-        to those last seen in that test."""
+        to the ones its latest run raised, not an earlier failure's."""
+        # An error is kept once per path with the test that raised it last, so of the cases of one parametrized
+        # test that fail alike, only the last has it.
+        where = """?='' OR (test_id=? AND run_id=(
+                   SELECT run_id FROM test_runs WHERE test_id=? ORDER BY rowid DESC LIMIT 1))"""
+        of = (test_id, test_id, test_id)
         with self.snapshot():
-            total = int(self._read("SELECT COUNT(*) FROM errors WHERE ?='' OR test_id=?", (test_id, test_id))[0][0])
+            total = int(self._read(f"SELECT COUNT(*) FROM errors WHERE {where}", of)[0][0])
             rows = self._read(
-                f"SELECT {self._ERROR_COLS} FROM errors WHERE ?='' OR test_id=? "
+                f"SELECT {self._ERROR_COLS} FROM errors WHERE {where} "
                 "ORDER BY last_seen DESC, rowid DESC LIMIT ? OFFSET ?",
-                (test_id, test_id, limit, offset),
+                (*of, limit, offset),
             )
         return total, [self._error(r) for r in rows]
 

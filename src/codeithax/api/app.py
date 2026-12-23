@@ -686,7 +686,7 @@ def create_app(services: Services, token: str, port: int, webui: Path = WEBUI) -
     @app.get("/api/v1/ws/{ws}/errors", response_model=m.ErrorsOut)
     async def list_errors(ws: str, limit: int = 100, offset: int = 0, test_id: str = "") -> dict[str, Any]:
         """Traced errors, last seen first, with a count per repeated path (TRACE-10); with ``test_id`` those
-        last seen in that test (TRACE-01)."""
+        its latest run raised (TRACE-01)."""
         return await call(services.list_errors, ws, limit, offset, test_id)
 
     @app.get("/api/v1/ws/{ws}/errors/{error_id}", response_model=m.ErrorOut)

@@ -246,6 +246,9 @@ def test_failing_tests_errors_are_captured_with_their_calls(project: Path, servi
     # one test's errors; once the test passes again, its error says so and the other test's does not
     only = services.list_errors(wid, test_id=boom["test_id"])
     assert (only["total"], [e["id"] for e in only["items"]]) == (1, [boom["id"]])
+    # A later failure no trace is kept for: its earlier error is not this one's.
+    ws.store.record_test_result("later", boom["test_id"], "failed", 1, "no trace", None, "2026-12-23T12:00:00Z")
+    assert services.list_errors(wid, test_id=boom["test_id"])["items"] == []
     (project / "test_err.py").write_text("def test_boom():\n    assert True\n")
     services.jobs.wait(services.start_test_run(wid, [boom["test_id"]])["job_id"], timeout=60)
     status = {e["test_id"]: e["test_status"] for e in services.list_errors(wid)["items"]}

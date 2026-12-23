@@ -77,6 +77,7 @@ def test_impact_of_the_uncommitted_changes(tmp_path: Path, services: Services, v
             "eol.py": SUB,
             "gone.py": SUB,
             "shrunk.py": large,
+            "nul.py": ADD,
         },
     )
     body = "MAX = 3\n\n" + ADD.replace("a + b", "b + a") + "\n\n" + SUB  # add edited, sub's last line removed
@@ -85,6 +86,7 @@ def test_impact_of_the_uncommitted_changes(tmp_path: Path, services: Services, v
     (tmp_path / "new.py").write_text("def fresh():\n    return 2\n")
     (tmp_path / "gone.py").unlink()
     (tmp_path / "shrunk.py").write_text(ADD)
+    (tmp_path / "nul.py").write_text(ADD.replace("a + b", "a + b  # \0"))  # text all the same
     (tmp_path / "never.py").write_text(ADD)
     wid = _index(services, tmp_path)
     (tmp_path / "never.py").unlink()  # indexed, never committed, gone again: no change
@@ -93,7 +95,7 @@ def test_impact_of_the_uncommitted_changes(tmp_path: Path, services: Services, v
     at = body.split("\n").index("    total = b + a") + 1
     assert lines["py:calc.py:add"] == [at] and "py:calc.py:sub" in lines
     assert {k for k in lines if k.endswith(("fresh", "sub", "total", "add"))} == {
-        "py:calc.py:add", "py:calc.py:sub", "py:new.py:fresh",
+        "py:calc.py:add", "py:calc.py:sub", "py:new.py:fresh", "py:nul.py:add",
     }  # fmt: skip
     assert "py:calc.py:<module>" not in lines and "never.py" not in str(got)
     assert [(a["id"], a["via"]) for a in got["affected"]] == [("py:use.py:total", "py:calc.py:add")]
@@ -101,6 +103,27 @@ def test_impact_of_the_uncommitted_changes(tmp_path: Path, services: Services, v
     for wrong in ({"uncommitted": True, "diff": "x"}, {"uncommitted": True, "symbol_id": "py:calc.py:add"}, {}):
         with pytest.raises(CodeIthaxError, match="exactly one"):
             services.impact(wid, **wrong)
+
+
+def test_impact_of_an_uncommitted_notebook_reads_its_cells(tmp_path: Path, services: Services, via: str) -> None:
+    """A notebook's symbols are placed by the lines of its code cells, not of its JSON (ADR-61)."""
+
+    def book(first: int, out: str) -> str:
+        cells = [
+            {"cell_type": "code", "id": f"c{i}", "metadata": {}, "execution_count": None, "source": src,
+             "outputs": [{"output_type": "stream", "name": "stdout", "text": [out]}]}
+            for i, src in enumerate([f"def first():\n    return {first}\n", "def second():\n    return 2\n"])
+        ]  # fmt: skip
+        meta = {"kernelspec": {"name": "python3", "display_name": "p", "language": "python"}}
+        return json.dumps({"nbformat": 4, "nbformat_minor": 5, "metadata": meta, "cells": cells}, indent=1)
+
+    Repo(tmp_path).commit("first", {"n.ipynb": book(1, "a")})
+    (tmp_path / "n.ipynb").write_text(book(1, "b"))  # run again: only its outputs changed
+    wid = _index(services, tmp_path)
+    assert services.impact(wid, uncommitted=True)["changed"] == []
+    (tmp_path / "n.ipynb").write_text(book(5, "b"))
+    services.jobs.wait(services.start_index(wid)["job_id"], timeout=60)
+    assert [c["name"] for c in services.impact(wid, uncommitted=True)["changed"]] == ["first"]
 
 
 def test_impact_of_uncommitted_changes_without_git_says_so(tmp_path: Path, services: Services) -> None:

@@ -135,6 +135,12 @@ export function BookmarkButton({ ws, id }: { ws: string; id: string }) {
   const { add } = useBookmarkWrites(ws);
   // `id` narrows to bookmarks on this symbol or a block inside it: only its own counts here.
   const mine = (Array.isArray(marks.data?.items) ? marks.data.items : []).find((b) => b.anchor_symbol === id);
+  // Added and listed: the next press after that bookmark is deleted, here or elsewhere, adds one again.
+  const listed = Boolean(mine) && add.isSuccess;
+  const reset = add.reset;
+  useEffect(() => {
+    if (listed) reset();
+  }, [listed, reset]);
   // Until the bookmarks are read, or when they cannot be, there is no button.
   if (!marks.data || marks.isError) return null;
   return (

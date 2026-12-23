@@ -9510,7 +9510,7 @@
     },
     "/api/v1/ws/{ws}/errors": {
       "get": {
-        "description": "Traced errors, last seen first, with a count per repeated path (TRACE-10); with ``test_id`` those\nlast seen in that test (TRACE-01).",
+        "description": "Traced errors, last seen first, with a count per repeated path (TRACE-10); with ``test_id`` those\nits latest run raised (TRACE-01).",
         "operationId": "list_errors_api_v1_ws__ws__errors_get",
         "parameters": [
           {

@@ -477,8 +477,8 @@ def get(ws: Workspace, error_id: str) -> dict[str, Any]:
 
 
 def listing(ws: Workspace, limit: int = 100, offset: int = 0, test_id: str = "") -> dict[str, Any]:
-    """Traced errors, last seen first, one entry per repeated path (TRACE-10); ``test_id`` keeps to those last
-    seen in that test."""
+    """Traced errors, last seen first, one entry per repeated path (TRACE-10); ``test_id`` keeps to those
+    that test's latest run raised."""
     if not 1 <= limit <= 1000 or offset < 0:
         raise CodeIthaxError("bad_request", "limit is 1 to 1000 and offset 0 or more")
     total, items = ws.store.errors(limit, offset, test_id)

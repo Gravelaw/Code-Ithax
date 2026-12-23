@@ -27,6 +27,7 @@ from codeithax.history.walker import Commit, compare, first_parents, folder_pref
 from codeithax.index.ignore import IgnoreRules
 from codeithax.index.indexer import adapter_for, default_adapters
 from codeithax.index.resolver import MODULE_NAMERS, MODULE_SPACES, ModuleIndex
+from codeithax.lang.notebook import source_text
 from codeithax.runner.jobs import JobContext, JobFailed
 from codeithax.services import trend
 from codeithax.services.workspaces import Workspace
@@ -219,7 +220,8 @@ def _new_side(then: bytes, now_: bytes) -> set[int]:
     out: set[int] = set()
     a, b = (x.replace(b"\r\n", b"\n") for x in (then, now_))
     last = len(b.splitlines())
-    for hunk in pygit2.Patch.create_from(a, b, context_lines=0).hunks:
+    # As text whatever is in it: a NUL byte must not make the change disappear.
+    for hunk in pygit2.Patch.create_from(a, b, flag=pygit2.enums.DiffOption.FORCE_TEXT, context_lines=0).hunks:
         at = hunk.new_start
         out |= set(range(at, at + hunk.new_lines)) if hunk.new_lines else {n for n in (at, at + 1) if 1 <= n <= last}
     return out
@@ -239,10 +241,11 @@ def uncommitted_lines(ws: Workspace) -> tuple[dict[str, set[int]], list[str]]:
         for f in _edited(ws, source, "", None):
             if f.then is None and f.now is None:
                 unread.append(f.rel)
-            elif not f.then or not f.now:
-                lines[f.rel] = {0}
-            else:
-                lines[f.rel] = _new_side(f.then, f.now)
+                continue
+            # As the index reads them: a notebook's lines are those of its code cells (ADR-61).
+            then, now_ = (source_text(f.rel, x) if x is not None else None for x in (f.then, f.now))
+            if then != now_:  # the same: only a notebook's outputs or prose changed
+                lines[f.rel] = _new_side(then, now_) if then and now_ else {0}
     except HistoryError as e:
         raise CodeIthaxError("bad_request", str(e)) from e
     finally:
