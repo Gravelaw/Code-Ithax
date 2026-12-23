@@ -237,3 +237,20 @@ def test_the_command_fails_a_build_that_breaks_a_rule(tmp_path: Path, capsys: py
     capsys.readouterr()
     assert main(["rules", str(root)]) == 2
     assert "app/core/big.py: not checked" in capsys.readouterr().err
+    (root / "app/core/big.py").write_text("from app.store.db import (((\ndef h(:\n")  # what it uses is lost
+    (root / "app/store/data.py").write_text("def h(:\n")
+    assert main(["rules", str(root)]) == 0
+    err = capsys.readouterr().err
+    assert "app/core/big.py: has syntax errors" in err and "app/store/data.py" not in err
+
+
+def test_the_line_of_a_break_is_not_one_of_a_guess(proj: tuple[Services, str, Path]) -> None:
+    s, wid, root = proj
+    (root / "app/store/db.py").write_text("def run_it(): ...\n")
+    (root / "app/core/late.py").write_text(
+        "def f(q):\n    q.run_it()\n    x = 1\n    from app.store import db\n    db.run_it()\n"
+    )
+    s.jobs.wait(s.start_index(wid)["job_id"], timeout=60)
+    s.add_rule(wid, "app/core", "may_not_use", ["app/store"])
+    breaks = s.project_health(wid)["rules"]["items"][0]["breaks"]
+    assert [(b["to"], b["line"]) for b in breaks if b["to"] == "app/store/db.py"] == [("app/store/db.py", 4)]

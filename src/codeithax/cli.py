@@ -200,7 +200,9 @@ def cmd_rules(args: argparse.Namespace) -> int:
         index_workspace(ws.root, ws.store)
         with ws.store.snapshot():
             got = rules.check(ws, "", sys.maxsize)
-            unread = [p for p in ws.store.unindexed_paths() if any(rules.under(p, r["folder"]) for r in got["items"])]
+            about = [r["folder"] for r in got["items"]]
+            unread = [p for p in ws.store.unindexed_paths() if any(rules.under(p, f) for f in about)]
+            broken = [p for p, state, _ in ws.store.unreadable_files("") if state == "indexed"]
     except CodeIthaxError as e:
         print(f"codeithax rules: {e}", file=sys.stderr)
         return 2
@@ -218,6 +220,9 @@ def cmd_rules(args: argparse.Namespace) -> int:
             print(f"{b['path']}:{b['line'] or 1}: uses {b['to']}, but {says}{why}")
     for path in unread:
         print(f"{path}: not checked, it could not be read or is too large", file=sys.stderr)
+    for path in broken:
+        if any(rules.under(path, f) for f in about):  # most lose nothing, so this alone fails no CI job
+            print(f"{path}: has syntax errors, so a use in it may be missed", file=sys.stderr)
     if got["skipped"]:
         print(f"codeithax rules: {got['skipped']} entries of {rules.FILE} are not rules", file=sys.stderr)
     print(f"{len(got['items'])} rules, {got['count']} breaks")

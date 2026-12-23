@@ -2484,10 +2484,10 @@ class Store:
         marks = ",".join("?" * len(kinds))
         rows = self._read(
             f"""SELECT si.s, MIN(ev.line) FROM idx.files sf JOIN idx.symbols s ON s.file_id=sf.id
-                JOIN idx.edges e ON e.src=s.sid AND e.state=0 AND e.kind IN ({marks}) AND {_IN_CODE}
+                JOIN idx.edges e ON e.src=s.sid AND e.state=0 AND e.kind IN ({marks})
                 JOIN idx.symbols d ON d.sid=e.dst JOIN idx.files df ON df.id=d.file_id
                 JOIN idx.edge_evidence ev ON ev.edge_id=e.id AND ev.file_id=sf.id
-                  AND ev.resolver NOT IN {_NOT_CODE}
+                  AND ev.confidence>=? AND ev.resolver NOT IN {_NOT_CODE}
                 JOIN idx.strs si ON si.id=s.sid
                 WHERE sf.path_sid=(SELECT id FROM idx.strs WHERE s=?)
                   AND df.path_sid=(SELECT id FROM idx.strs WHERE s=?)""",
