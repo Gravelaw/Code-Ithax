@@ -31,12 +31,13 @@ def _segments(path: str) -> list[str]:
 
 def _route(detail: str) -> tuple[frozenset[str], list[str]] | None:
     """An entry point's detail, `GET|POST /users/{id}` or Django's `users/<int:id>/`, as its methods (none:
-    any) and segments, ``{}`` for a parameter and ``{*}`` for one that takes the rest."""
+    any) and segments, ``{}`` for a parameter and ``{*}`` for one that takes the rest. A prefix that was not read
+    is a segment, ``UNREAD``, that no request has."""
     head, space, rest = detail.partition(" ")
     methods, path = (frozenset(head.split("|")), rest) if space else (frozenset[str](), detail)
     path = _PARAM.sub("{}", _REST.sub("{*}", path))
-    if "WS" in methods or path.startswith(UNREAD) or _REGEX & set(path.replace("{*}", "")):
-        return None  # a WebSocket is no request, a prefix may be unknown, and a pattern is not read
+    if "WS" in methods or _REGEX & set(path.replace("{*}", "")):
+        return None  # a WebSocket is no request, and a pattern is not read
     segments = _segments(path)
     if segments[-1] == "{*}" and not any(map(_spelled, segments)):
         return None  # takes every path
@@ -73,11 +74,9 @@ def _fits_segment(route: str, asked: str) -> bool:
 
 def _fits_end(routes: list[tuple[int, list[str]]], paths: list[list[str]]) -> bool:
     """Whether a route that spells out a segment fits the end of a request: its own prefix may be missing."""
+    ends = [route[1:] if route[0] == UNREAD else route for _, route in routes]
     return any(
-        _fits(route, p[-len(route) :])
-        for _, route in routes
-        for p in paths
-        if _written(route)[0] and len(route) < len(p)
+        _fits(end, p[-len(end) :]) for end in ends for p in paths if end and _written(end)[0] and len(end) < len(p)
     )
 
 

@@ -201,12 +201,15 @@ def test_cpp_members_are_named_with_colons(services: Services, tmp_path: Path) -
     (tmp_path / "src").mkdir()
     (tmp_path / "src/store.cpp").write_text(
         "namespace ns {\nclass Store {\n public:\n  void put(int a) {}\n  void put(char* a) {}\n"
-        "  void drop() {}\n};\n}\n"
+        "  void drop() {}\n};\n}\nclass GridStore {\n public:\n  GridStore() {}\n};\n"
+        "void load_all(char* a) {}\nvoid load_all(int a) {}\n"
     )
     (tmp_path / "a.md").write_text(
         "# One\n\n`Store::drop`\n\n# Two\n\n`ns::Store::drop()`\n\n# Three\n\n`Store.drop`\n\n"
-        "# Four\n\n`src/store.cpp:Store::drop`\n\n# Five\n\n`Other::drop`\n\n# Six\n\n`Store::put`\n"
+        "# Four\n\n`src/store.cpp:Store::drop`\n\n# Five\n\n`Other::drop`\n\n# Six\n\n`Store::put`\n\n"
+        "# Seven\n\n`GridStore`\n\n# Eight\n\n`load_all`\n"
     )
+    (tmp_path / "src/store.h").write_text("void load_all(int a);\n")
     wid = str(services.open_workspace(tmp_path)["id"])
     services.jobs.wait(services.start_index(wid)["job_id"], timeout=60)
     ids = {
@@ -214,6 +217,9 @@ def test_cpp_members_are_named_with_colons(services: Services, tmp_path: Path) -
     }
     found = {i: [d["heading"] for d in services.symbol_docs(wid, i)["items"]] for i in ids}
     assert sorted(found.values()) == [["One", "Two", "Three", "Four"], ["Six"], ["Six"]]
+    for name, headings in (("GridStore", [[], ["Seven"]]), ("load_all", [["Eight"]] * 3)):
+        ids = {i["id"] for i in services.search_symbols(wid, name)["items"] if i["name"] == name}
+        assert sorted([d["heading"] for d in services.symbol_docs(wid, i)["items"]] for i in ids) == headings
 
 
 def test_a_package_is_called_by_its_folders_name(services: Services, tmp_path: Path) -> None:
@@ -235,3 +241,40 @@ def test_a_package_is_called_by_its_folders_name(services: Services, tmp_path: P
         "lib/pkg.py:util",
     )
     assert [services.symbol_docs(wid, f"py:{i}")["total"] for i in ids] == [0, 1, 0, 1]
+
+
+@pytest.mark.parametrize("long", ["> " * 400_000 + "x", " " * 900_000 + "x", "x" + " " * 900_000 + "x"])
+def test_a_long_line_beside_many_names_is_looked_at_once(long: str) -> None:
+    start = time.monotonic()
+    assert len(read_names("a.md", f"{long}\n{'`a_b` ' * 5000}\n{long}\n")) == 5000
+    assert len(read_names("a.md", f"{' ' * 100_000}{'`a_b` ' * 5000}\n")) == 5000
+    assert time.monotonic() - start < 10  # minutes when each name reads the line again
+
+
+def test_an_underlined_heading_is_a_heading() -> None:
+    text = (
+        "=====\nTitle\n=====\n\nUsing ``load_all``\n==================\n\nReads the ``row_a``\nof a table.\n\n"
+        "Next\n----\nAt once ``row_b``.\n\nOnly ``row_c``\n==============\n"
+    )
+    assert [(m.name, m.heading, m.text) for m in read_names("a.rst", text)] == [
+        ("load_all", "Using load_all", "Reads the ``row_a`` of a table."),
+        ("row_a", "Using load_all", "Reads the ``row_a`` of a table."),
+        ("row_b", "Next", "At once ``row_b``."),
+        ("row_c", "Only row_c", "Only ``row_c``"),
+    ]
+
+
+def test_a_call_means_the_function_and_not_its_module(services: Services, tmp_path: Path) -> None:
+    (tmp_path / "deploy.py").write_text("def deploy(): ...\n")
+    (tmp_path / "index.py").write_text("def run(): ...\n")
+    text = "# A\n\nCall `deploy()`, `index()` and `run()`.\n\n# Pruning\n\n`run()`\n\n# To run\n\n`run()`\n"
+    (tmp_path / "a.md").write_text(text)
+    wid = str(services.open_workspace(tmp_path)["id"])
+    services.jobs.wait(services.start_index(wid)["job_id"], timeout=60)
+
+    def headings(symbol: str) -> list[str]:
+        return [d["heading"] for d in services.symbol_docs(wid, f"py:{symbol}")["items"]]
+
+    assert headings("deploy.py:deploy") == ["A"]
+    assert headings("deploy.py:<module>") == headings("index.py:<module>") == []
+    assert headings("index.py:run") == ["To run", "A", "Pruning"]  # a whole word: not in "Pruning"

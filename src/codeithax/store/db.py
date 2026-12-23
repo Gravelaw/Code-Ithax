@@ -114,6 +114,8 @@ INDEX_SCHEMA_VERSION = 52
 #     again.
 # 51: requests. JavaScript and TypeScript calls that make an HTTP request are kept with its path (ADR-90), and a
 #     route of a router with a prefix has it in its path, so those files and Python files are read again.
+# 52: no table change. A router's prefix is read inside functions too, one that the code works out is kept as `…`,
+#     and the last `method` of `fetch`'s options wins (ADR-90); unchanged files must be extracted again.
 STATE_SCHEMA_VERSION = 20  # 2: index on test_runs(test_id), for each test's last result
 # 3: index on coverage_links(symbol_id), for the tests that cover one symbol (/tests/for)
 # 4: observed_calls, the calls seen during test runs (ADR-35)

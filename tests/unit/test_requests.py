@@ -271,8 +271,11 @@ def test_a_fallback_below_a_prefix_does_not_stand_in_for_a_route_of_another_file
         "@app.get('/api/{rest:path}')\ndef not_found(rest): ...\n"
     )
     users = "from fastapi import APIRouter\nrouter = APIRouter()\n@router.get('/users/{id}')\ndef user(id): ...\n"
-    client = "export function f(id) {\n  fetch(`/api/users/${id}`);\n  fetch('/api/a/b');\n}\n"
-    wid = _index(services, tmp_path, {"main.py": main, "users.py": users, "web/a.js": client})
+    admin = "from fastapi import APIRouter\nr = APIRouter(prefix=f'{V}/admin')\n@r.get('/roles')\ndef roles(): ...\n"
+    client = "export function f(id) {\n  fetch(`/api/users/${id}`);\n  fetch('/api/a/b');\n"
+    client += "  fetch('/api/v1/admin/roles');\n}\n"
+    files = {"main.py": main, "users.py": users, "admin.py": admin, "web/a.js": client}
+    wid = _index(services, tmp_path, files)
     assert _links(services, wid, "js:web/a.js:f") == {(3, "not_found")}
 
 

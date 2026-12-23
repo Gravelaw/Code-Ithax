@@ -128,29 +128,58 @@ def _last(name: str) -> str:
 def read_names(rel: str, text: str) -> list[Mention]:
     """Every name a document sets as code, and every file of the project it links to, in order."""
     lines = [line.rstrip() for line in text.splitlines()]
+    kinds = _kinds(lines)
     out: list[Mention] = []
-    heading, fence = "", ""
+    heading = ""
+    for i, line in enumerate(lines):
+        if kinds[i] in (_END, _CODE_LINE):
+            continue
+        if kinds[i] == _TITLE:
+            heading = _title(line)
+        found = [(m.start(), n) for m in _CODE.finditer(line) if (n := _name(m[2]))]
+        found += [(m.start(), n) for m in _LINK.finditer(line) if (n := _target(rel, m[1]))]
+        out += [Mention(rel, i + 1, heading, _passage(lines, kinds, i, column), *n) for column, n in found]
+        if len(out) >= MAX_NAMES:
+            break
+    return out
+
+
+# What a line is. Told once for each line: a passage looks at the lines around it once for each name.
+_TEXT, _BEGIN, _TABLE, _TITLE, _END, _CODE_LINE = range(6)  # _BEGIN: a list item; _END: blank, or a heading's underline
+
+
+def _kinds(lines: list[str]) -> list[int]:
+    out: list[int] = []
+    fence = ""
     for i, line in enumerate(lines):
         mark = _fence(line)
         if fence:
             if mark.startswith(fence) and line.endswith(mark):  # `line` has no space at its end
                 fence = ""
-            continue
-        if mark:
+            out.append(_CODE_LINE)
+        elif mark:
             fence = mark
-            continue
-        if m := _HEADING.match(line):
-            title = line[m.end() : m.end() + MAX_HEADING].strip()
-            bare = title.rstrip("#")  # `## Title ##`, but `# C#`
-            heading = _plain(bare if bare != bare.rstrip() else title)
-        elif line.strip() and i + 1 < len(lines) and _UNDERLINE.match(lines[i + 1]) and not _ITEM.match(line):
-            heading = _plain(line[:MAX_HEADING])
-        found = [(m.start(), n) for m in _CODE.finditer(line) if (n := _name(m[2]))]
-        found += [(m.start(), n) for m in _LINK.finditer(line) if (n := _target(rel, m[1]))]
-        out += [Mention(rel, i + 1, heading, _passage(lines, i, column), *n) for column, n in found]
-        if len(out) >= MAX_NAMES:
-            break
+            out.append(_CODE_LINE)
+        elif not line or _UNDERLINE.match(line):
+            out.append(_END)
+        elif _HEADING.match(line):
+            out.append(_TITLE)
+        elif _ROW.match(line):
+            out.append(_TABLE)
+        elif _ITEM.match(line):
+            out.append(_BEGIN)
+        else:
+            out.append(_TITLE if i + 1 < len(lines) and _UNDERLINE.match(lines[i + 1]) else _TEXT)
     return out
+
+
+def _title(line: str) -> str:
+    m = _HEADING.match(line)
+    if m is None:  # underlined
+        return _plain(line[:MAX_HEADING])
+    title = line[m.end() : m.end() + MAX_HEADING].strip()
+    bare = title.rstrip("#")  # `## Title ##`, but `# C#`
+    return _plain(bare if bare != bare.rstrip() else title)
 
 
 def _fence(line: str) -> str:
@@ -182,25 +211,21 @@ def _target(rel: str, link: str) -> tuple[str, str, bool, bool] | None:
     return None if path.startswith("..") or path.lower().endswith(SUFFIXES) else (path, "", False, True)
 
 
-def _passage(lines: list[str], at: int, column: int) -> str:
+def _passage(lines: list[str], kinds: list[int], at: int, column: int) -> str:
     """The paragraph, list item or table row around a name, on one line, cut to ``EXCERPT`` around the name."""
-
-    def ends(i: int) -> bool:
-        return not lines[i] or bool(_fence(lines[i]) or _HEADING.match(lines[i]))
-
-    if _HEADING.match(lines[at]):  # what the section says first, not its title again
-        after = next((i for i in range(at + 1, min(at + 5, len(lines))) if lines[i]), at)
-        if not ends(after):
+    if kinds[at] == _TITLE:  # what the section says first, not its title again
+        after = next((i for i in range(at + 1, min(at + 5, len(lines))) if kinds[i] != _END), at)
+        if kinds[after] not in (_TITLE, _CODE_LINE):
             at, column = after, 0
     first = last = at
-    if not _ROW.match(lines[at]) and not _HEADING.match(lines[at]):
+    if kinds[at] in (_TEXT, _BEGIN):
         # No further than the excerpt can show: a generated paragraph may hold thousands of names.
         size = 0
-        while size < 2 * EXCERPT and first > 0 and not _ITEM.match(lines[first]) and not ends(first - 1):
+        while size < 2 * EXCERPT and first > 0 and kinds[first] == _TEXT and kinds[first - 1] in (_TEXT, _BEGIN):
             first -= 1
             size += len(lines[first]) + 1
         size = 0
-        while size < 2 * EXCERPT and last + 1 < len(lines) and not _ITEM.match(lines[last + 1]) and not ends(last + 1):
+        while size < 2 * EXCERPT and last + 1 < len(lines) and kinds[last + 1] == _TEXT:
             last += 1
             size += len(lines[last]) + 1
     near = lines[at][max(0, column - 2 * EXCERPT) : column] + "\0" + lines[at][column : column + 2 * EXCERPT]
@@ -230,6 +255,8 @@ def _ends(whole: str, tail: str, sep: str) -> bool:
 
 def _fits(m: Mention, s: SymbolRow) -> bool:
     """Whether a name in a document can mean this symbol."""
+    if m.called and s.kind == "module":  # `deploy()` is the function of deploy.py
+        return False
     file = m.name == s.path if m.linked else _ends(s.path, m.name, "/")
     if m.inside:  # `store/repo.py:Store.replace`
         return file and s.kind != "module" and _ends(_qualname(s), m.inside, ".")
@@ -239,6 +266,12 @@ def _fits(m: Mention, s: SymbolRow) -> bool:
         return False
     # A bare name must look like code: `go()`, `go_on`, `goOn`.
     return "." in m.name or m.called or "_" in m.name.strip("_") or bool(re.search(r"[a-z][A-Z]", m.name))
+
+
+def _same_cpp(symbol: SymbolRow, other: SymbolRow) -> bool:
+    """Whether a C++ name means both: overloads, a declaration and its definition, a class and its constructor."""
+    same = (symbol.qualname, f"{symbol.qualname}::{symbol.name}")
+    return symbol.lang == other.lang == "cpp" and other.qualname in same
 
 
 def docs_for(ws: Workspace, index: DocIndex, symbol: SymbolRow, limit: int) -> dict[str, Any]:
@@ -257,14 +290,15 @@ def docs_for(ws: Workspace, index: DocIndex, symbol: SymbolRow, limit: int) -> d
             s
             for name in {symbol.name, own, "__init__"}  # a package is called by its folder's name
             for s in ws.store.symbols_called(name)
-            if s.id != symbol.id and not ("::" in s.qualname and s.qualname == symbol.qualname)  # C++: an overload
+            if s.id != symbol.id and not _same_cpp(symbol, s)
         ]
         rivals = named if symbol.path in aside else [s for s in named if s.path not in aside]
         hits = [m for m in hits if not any(_fits(m, s) for s in rivals)]
     sections: dict[tuple[str, str], Mention] = {}
     for m in sorted(hits, key=lambda m: (m.path, m.line)):
         sections.setdefault((m.path, m.heading), m)
-    ranked = sorted(sections.values(), key=lambda m: (own not in m.heading and file not in m.heading, m.path, m.line))
+    name = re.compile(rf"(?<!\w)(?:{re.escape(own)}|{re.escape(file)})(?!\w)")
+    ranked = sorted(sections.values(), key=lambda m: (not name.search(m.heading), m.path, m.line))
     return {
         "items": [{"path": m.path, "line": m.line, "heading": m.heading, "text": m.text} for m in ranked[:limit]],
         "total": len(ranked),
