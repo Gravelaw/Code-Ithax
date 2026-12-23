@@ -1,10 +1,11 @@
-import { getRouteApi, useNavigate } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { getRouteApi } from "@tanstack/react-router";
+import { useEffect } from "react";
 import { Button, ToggleButton } from "react-aria-components";
 import { useWorkspace } from "../workspace.ts";
 import { BookmarkView, useBookmarks } from "./bookmarks/BookmarkParts.tsx";
 import { useClearPlace, useFilesSide, useFollow } from "./files/FilesPane.tsx";
 import "./notes/notes.css";
+import { useAddress, useDraft } from "./address.ts";
 import { useFolderHint } from "./folderHint.ts";
 import { symbolName } from "./notes/NoteParts.tsx";
 import { Panes } from "./Panes.tsx";
@@ -17,12 +18,9 @@ export function BookmarksScreen() {
   const { workspace } = useWorkspace();
   const ws = workspace?.id ?? "";
   const hint = useFolderHint(ws);
-  const navigate = useNavigate();
-  const selected = route.useSearch().mark;
-  const [category, setCategory] = useState("");
-  const [review, setReview] = useState(false);
-  const [draft, setDraft] = useState("");
-  const [prefix, setPrefix] = useState("");
+  const [given, set] = useAddress(route.useSearch(), ws, ["category", "in"]);
+  const { mark: selected, category = "", review = false, in: prefix = "" } = given;
+  const [draft, setDraft] = useDraft(prefix, ws);
   const marks = useBookmarks(ws, {
     ...(category ? { category } : {}),
     ...(review ? { state: "needs_review" } : {}),
@@ -34,8 +32,8 @@ export function BookmarksScreen() {
   // A category no bookmark has any more (its last one changed or went) stops filtering the list.
   const gone = Boolean(category && all.data && !categories.includes(category));
   useEffect(() => {
-    if (gone) setCategory("");
-  }, [gone]);
+    if (gone) void set({ category: undefined });
+  }, [gone, set]);
   const items = marks.data?.items ?? [];
   // The selected bookmark stays in the inspector while the filters leave it out.
   const chosen = items.find((b) => b.id === selected) ?? all.data?.items.find((b) => b.id === selected);
@@ -46,10 +44,7 @@ export function BookmarksScreen() {
   const clearPlace = useClearPlace();
   const side = useFilesSide(ws, {
     selected: anchor,
-    onPath: (p) => {
-      setDraft(p.path);
-      setPrefix(p.path);
-    },
+    onPath: (p) => void set({ in: p.path }),
   });
   return (
     <Panes
@@ -65,7 +60,7 @@ export function BookmarksScreen() {
               ws={ws}
               mark={chosen}
               categories={categories}
-              onDeleted={() => navigate({ to: "/bookmarks", resetScroll: false, search: {} })}
+              onDeleted={() => set({ mark: undefined }, true)}
             />
           ) : undefined
         ) : undefined
@@ -74,7 +69,11 @@ export function BookmarksScreen() {
       <div className="cx-note-filters">
         <label className="cx-field-label">
           Category
-          <select className="cx-input" value={category} onChange={(e) => setCategory(e.target.value)}>
+          <select
+            className="cx-input"
+            value={category}
+            onChange={(e) => void set({ category: e.target.value || undefined })}
+          >
             <option value="">Any category</option>
             {categories.map((c) => (
               <option key={c} value={c}>
@@ -83,7 +82,11 @@ export function BookmarksScreen() {
             ))}
           </select>
         </label>
-        <ToggleButton isSelected={review} onChange={setReview} className="cx-button">
+        <ToggleButton
+          isSelected={review}
+          onChange={(is) => void set({ review: is || undefined })}
+          className="cx-button"
+        >
           Needs review only
         </ToggleButton>
         <form
@@ -91,7 +94,7 @@ export function BookmarksScreen() {
           onSubmit={(e) => {
             e.preventDefault();
             if (draft.trim() !== prefix) clearPlace(); // typed over: the row picked in Files no longer filters
-            setPrefix(draft.trim());
+            void set({ in: draft.trim() || undefined });
           }}
         >
           <label className="cx-field-label">
@@ -114,7 +117,7 @@ export function BookmarksScreen() {
               type="button"
               className="cx-edge-row"
               aria-current={b.id === selected ? "true" : undefined}
-              onClick={() => navigate({ to: "/bookmarks", resetScroll: false, search: { mark: b.id } })}
+              onClick={() => set({ mark: b.id }, true)}
             >
               <span className="cx-mono">{symbolName(b.anchor_symbol)}</span>{" "}
               <span className="cx-faint">

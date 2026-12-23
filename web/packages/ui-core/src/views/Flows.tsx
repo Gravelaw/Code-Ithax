@@ -6,6 +6,7 @@ import { Button } from "react-aria-components";
 import { must, useApi } from "../api.tsx";
 import { useWorkspace } from "../workspace.ts";
 import "./notes/notes.css";
+import { among, useAddress, useDraft } from "./address.ts";
 import { DisputedNote, useHiddenCalls } from "./explorer/disputed.tsx";
 import { disputedParam, type Filters } from "./explorer/FocusFilters.tsx";
 import { useClearPlace, useFilesSide, useFollow } from "./files/FilesPane.tsx";
@@ -227,18 +228,14 @@ export function FlowsScreen() {
   const { workspace } = useWorkspace();
   const ws = workspace?.id ?? "";
   const hint = useFolderHint(ws);
-  const navigate = useNavigate();
-  const selected = route.useSearch().entry;
-  const [kind, setKind] = useState<(typeof KINDS)[number][0]>("");
-  const [draft, setDraft] = useState("");
-  const [prefix, setPrefix] = useState("");
-  const [filtersOf, setFiltersOf] = useState(ws);
-  if (filtersOf !== ws) {
-    setFiltersOf(ws);
-    setKind("");
-    setDraft("");
-    setPrefix("");
-  }
+  const [given, set] = useAddress(route.useSearch(), ws, ["kind", "in"]);
+  const { entry: selected, in: prefix = "" } = given;
+  const kind = among(
+    KINDS.map(([k]) => k),
+    given.kind,
+    "",
+  );
+  const [draft, setDraft] = useDraft(prefix, ws);
   // Pages by offset, since the server lists at most 1000 at a time.
   const entries = useInfiniteQuery({
     queryKey: ["flows", ws, kind, prefix],
@@ -273,10 +270,7 @@ export function FlowsScreen() {
   const clearPlace = useClearPlace();
   const side = useFilesSide(ws, {
     selected: picked ?? selected,
-    onPath: (p) => {
-      setDraft(p.path);
-      setPrefix(p.path);
-    },
+    onPath: (p) => void set({ in: p.path }),
   });
   return (
     <Panes
@@ -299,13 +293,18 @@ export function FlowsScreen() {
     >
       <p className="cx-intro">Where the code starts running. Select an entry point to follow the calls it makes.</p>
       <div className="cx-note-filters">
-        <Segmented<(typeof KINDS)[number][0]> label="Kind" value={kind} options={KINDS} onChange={setKind} />
+        <Segmented<(typeof KINDS)[number][0]>
+          label="Kind"
+          value={kind}
+          options={KINDS}
+          onChange={(k) => void set({ kind: k || undefined })}
+        />
         <form
           className="cx-note-fields"
           onSubmit={(e) => {
             e.preventDefault();
             if (draft.trim() !== prefix) clearPlace(); // typed over: the row picked in Files no longer filters
-            setPrefix(draft.trim());
+            void set({ in: draft.trim() || undefined });
           }}
         >
           <label className="cx-field-label">
@@ -330,7 +329,7 @@ export function FlowsScreen() {
               type="button"
               className="cx-edge-row"
               aria-current={e.id === selected ? "true" : undefined}
-              onClick={() => navigate({ to: "/flows", resetScroll: false, search: { entry: e.id } })}
+              onClick={() => set({ entry: e.id }, true)}
             >
               <span className="cx-tag">{KIND_WORD[e.kind] ?? e.kind}</span> <span className="cx-mono">{e.name}</span>{" "}
               <span className="cx-faint">

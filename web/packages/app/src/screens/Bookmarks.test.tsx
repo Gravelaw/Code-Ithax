@@ -106,6 +106,15 @@ function app(start: Bookmark[], path = "/bookmarks") {
 afterEach(cleanup);
 
 describe("bookmarks", () => {
+  it("lists what the address says (NAV-04)", async () => {
+    const { seen } = app([mark("b1", { category: "Docs" })], "/bookmarks?category=Docs&review=true&in=lib");
+    expect(await screen.findByText(/^No bookmarks match/)).toBeTruthy();
+    expect((screen.getByRole("textbox", { name: "Folder or file" }) as HTMLInputElement).value).toBe("lib");
+    expect(screen.getByRole("button", { name: "Needs review only" }).getAttribute("aria-pressed")).toBe("true");
+    const asked = seen.filter((s) => s.url.pathname.endsWith("/bookmarks")).map((s) => s.url.search);
+    expect(asked).toContain("?category=Docs&state=needs_review&prefix=lib");
+  });
+
   it("lists bookmarks, filters them by category, needs review and folder, and edits and deletes one (ADPT-08)", async () => {
     const user = userEvent.setup();
     const { seen, history } = app([

@@ -38,9 +38,11 @@ export function useLineMarks(ws: string, id: string, s: SymbolDetail | undefined
     queryFn: async () =>
       must((await api.GET("/api/v1/ws/{ws}/tests/for", { params: { path: { ws }, query: { id } } })).data).items,
   });
-  const measured = (tests.data ?? []).filter((t) => t.link_types.includes("coverage")).slice(0, COVERAGE_TESTS);
+  // The tests whose coverage reaches the symbol. With none, the others say whether they were measured at all.
+  const reaching = (tests.data ?? []).filter((t) => t.link_types.includes("coverage"));
+  const asked = (reaching.length > 0 ? reaching : (tests.data ?? [])).slice(0, COVERAGE_TESTS);
   const coverage = useQueries({
-    queries: measured.map((t) => ({
+    queries: asked.map((t) => ({
       queryKey: ["test-coverage", ws, t.id],
       queryFn: async () =>
         must(
@@ -63,7 +65,7 @@ export function useLineMarks(ws: string, id: string, s: SymbolDetail | undefined
   const covered = new Set<number>();
   const failing = new Set<number>();
   coverage.forEach((c, i) => {
-    const t = measured[i];
+    const t = asked[i];
     for (const item of c.data?.items ?? []) {
       if (item.symbol_id !== id || item.stale) continue;
       for (const l of item.lines) {
@@ -73,11 +75,13 @@ export function useLineMarks(ws: string, id: string, s: SymbolDetail | undefined
     }
   });
   const file = s ? unreached.data?.items.find((f) => f.path === s.path) : undefined;
-  // Linked tests that were never measured may well run these lines, so nothing is called not covered yet.
-  const unmeasured = measured.length === 0 && (tests.data === undefined || tests.data.length > 0);
-  const missed = new Set(
-    unmeasured ? [] : (file?.missing ?? []).filter((l) => s && l >= s.start_line && l <= s.end_line),
-  );
+  // Linked tests that were never measured may well run these lines, so nothing is called not covered yet. A
+  // test whose coverage reaches the symbol was measured; of the others, all must have answered to say none was.
+  const answered = coverage.filter((c) => c.data?.measured).length;
+  const all = asked.length === tests.data?.length && coverage.every((c) => c.isSuccess);
+  const measured = reaching.length > 0 ? asked.length : answered > 0 || all ? answered : undefined;
+  const known = Boolean(measured) || tests.data?.length === 0;
+  const missed = new Set(known ? (file?.missing ?? []).filter((l) => s && l >= s.start_line && l <= s.end_line) : []);
   return { tests, measured, marks: lineMarks(covered, failing, missed) };
 }
 
@@ -166,7 +170,8 @@ export function MarksLegend({
   children,
 }: {
   tests: unknown[] | undefined;
-  measured: number;
+  /** How many linked tests were measured, once known. */
+  measured: number | undefined;
   children?: ReactNode;
 }) {
   return (

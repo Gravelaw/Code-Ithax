@@ -2,7 +2,7 @@ import { createApiClient } from "@codeithax/api-client";
 import type { Entry, Flow } from "@codeithax/ui-core/views/Flows.tsx";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory } from "@tanstack/react-router";
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
 import { App } from "../App.tsx";
@@ -134,7 +134,8 @@ describe("flows", () => {
     // Nothing selected yet: no empty inspector beside the list.
     expect(screen.queryByRole("complementary", { name: "Inspector" })).toBeNull();
     await user.click(within(list).getByRole("button", { name: /list_shapes/ }));
-    expect(history.location.search).toBe("?entry=py%3Aapp%2Fweb.py%3Alist_shapes");
+    // The filter stays in the address beside the pick, so Back and a reload keep it (NAV-04).
+    expect(history.location.search).toBe("?in=app&entry=py%3Aapp%2Fweb.py%3Alist_shapes");
     const inspector = screen.getByRole("complementary", { name: "Inspector" });
     const steps = await within(inspector).findByRole("list", { name: "Steps" });
     expect(
@@ -249,5 +250,22 @@ describe("flows", () => {
         .getAttribute("aria-checked"),
     ).toBe("true");
     expect((screen.getByRole("textbox", { name: "Folder or file" }) as HTMLInputElement).value).toBe("");
+  });
+
+  it("does not ask another workspace for the folder an earlier step was in, when Back returns to it", async () => {
+    const { seen, client, workspaces, history } = app([entry("py:app/web.py:list_shapes")]);
+    await screen.findByRole("radiogroup", { name: "Kind" });
+    act(() => history.push("/flows?in=app"));
+    await waitFor(() => expect(seen.at(-1)?.url.searchParams.get("prefix")).toBe("app"));
+    // As the location's workspace menu does: the same screen, a step on, with nothing picked.
+    act(() => history.push("/flows"));
+    await waitFor(() => expect(seen.at(-1)?.url.searchParams.get("prefix")).toBe(""));
+    workspaces.splice(0, 1, { id: "w2", name: "other", root: "/o", watch: "off" });
+    await client.invalidateQueries({ queryKey: ["workspaces"] });
+    const w2 = () => seen.filter((x) => x.url.pathname === "/api/v1/ws/w2/flows");
+    await waitFor(() => expect(w2()).toHaveLength(1));
+    act(() => history.back());
+    await waitFor(() => expect(history.location.search).toBe(""));
+    expect(w2().map((x) => x.url.searchParams.get("prefix"))).toEqual(w2().map(() => ""));
   });
 });
