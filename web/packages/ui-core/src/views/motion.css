@@ -1,0 +1,105 @@
+/* What moves, in one place (design/system/README.md, "Motion"). Only opacity, colour and transform change, so
+   nothing is laid out again; every duration is a token, which reduced motion and key presses set to 0. */
+@keyframes cx-fade {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes cx-rise {
+  from {
+    opacity: 0;
+    transform: translateY(var(--space-1));
+  }
+}
+/* A screen comes in softly; the rail and Files, which stay, do not. */
+.cx-main,
+.cx-inspector {
+  animation: cx-fade var(--duration-fast) var(--ease-enter);
+}
+/* While they slide, panes pass over each other: each has a ground of its own, and the inspector is on top. */
+.cx-side,
+.cx-main,
+.cx-inspector {
+  background: var(--ground);
+}
+.cx-inspector {
+  z-index: 1;
+}
+/* A pane sliding in from the side must not make the page scroll sideways. */
+.cx-shell,
+.cx-panel-body {
+  overflow-x: clip;
+}
+/* Hover and press. */
+.cx-button,
+.cx-icon-button,
+.cx-nav-item,
+.cx-menubar-item,
+.cx-seg-item,
+.cx-tab,
+.cx-chip,
+.cx-hidden-chip,
+.cx-search,
+.cx-callcard,
+.cx-fnode,
+.cx-fold,
+.cx-mod,
+.cx-mod-hide {
+  transition-duration: var(--duration-fast);
+  transition-property: color, background-color, border-color, opacity;
+  transition-timing-function: var(--ease-enter);
+}
+/* The mark of the picked tab or choice slides to the next one. */
+.cx-seg-thumb,
+.cx-tab-line {
+  transition-duration: var(--duration-base);
+  transition-property: translate, width, height;
+  transition-timing-function: var(--ease-move);
+}
+/* Menus and popovers open from the button they belong to, and leave faster than they came. */
+.cx-popover,
+.cx-palette {
+  transition:
+    opacity var(--duration-base) var(--ease-enter),
+    transform var(--duration-base) var(--ease-enter);
+}
+.cx-scrim {
+  transition: opacity var(--duration-base) var(--ease-enter);
+}
+.cx-popover[data-entering],
+.cx-palette[data-entering],
+.cx-scrim[data-entering],
+.cx-popover[data-exiting],
+.cx-palette[data-exiting],
+.cx-scrim[data-exiting] {
+  opacity: 0;
+}
+.cx-popover[data-entering],
+.cx-palette[data-entering] {
+  transform: translateY(calc(-1 * var(--space-1)));
+}
+.cx-popover[data-entering][data-placement="top"] {
+  transform: translateY(var(--space-1));
+}
+.cx-popover[data-exiting],
+.cx-palette[data-exiting],
+.cx-scrim[data-exiting] {
+  transition-duration: var(--duration-fast);
+  transition-timing-function: var(--ease-exit);
+}
+/* What a button or heading opens under itself. */
+details[open] > :not(summary),
+.cx-filterbar,
+.cx-edge-legend,
+.cx-overview-controls[role="toolbar"] {
+  animation: cx-fade var(--duration-base) var(--ease-enter);
+}
+/* An agent's request waits on the person, in a corner they may not be looking at. */
+.cx-approvals {
+  animation: cx-rise var(--duration-move) var(--ease-enter);
+}
+/* Words that say something is loading wait first, so a quick load shows no flash of them. A screen reader
+   gets them at once. */
+.cx-wait {
+  animation: cx-fade var(--duration-fast) var(--ease-enter) var(--delay-wait) backwards;
+}

@@ -1,5 +1,7 @@
 // jsdom has no scrolling; the router restores scroll positions on navigation.
 window.scrollTo = () => {};
+// Nor animations, which react-aria's sliding selection mark asks for: none ever run here.
+Element.prototype.getAnimations ??= () => [];
 
 // The Files pane keeps its open rows for the life of the page; each test starts with a new page.
 import { resetFilesPane } from "@codeithax/ui-core/views/files/FilesPane.tsx";

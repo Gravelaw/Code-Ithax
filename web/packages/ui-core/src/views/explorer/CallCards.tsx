@@ -165,7 +165,7 @@ export function CallCards({
   const found = useTestsFound(ws);
   if (detail.isError) return <p className="cx-empty">Could not load this symbol. {detail.error.message}</p>;
   const s = detail.data;
-  if (!s) return <p className="cx-faint">Loading.</p>;
+  if (!s) return <p className="cx-faint cx-wait">Loading.</p>;
   const { calls_in: inN, calls_out: outN } = s.unfollowed ?? { calls_in: 0, calls_out: 0 }; // an older server has none
   const hiddenIn = hiddenCalls(s, filters, "in");
   const hiddenOut = hiddenCalls(s, filters, "out");

@@ -225,7 +225,7 @@ export function ErrorView(props: {
       <p className="cx-empty">Could not load the error. {err.error.message}</p>
     );
   const e = err.data;
-  if (!e) return <p className="cx-empty">Loading.</p>;
+  if (!e) return <p className="cx-empty cx-wait">Loading.</p>;
   const mapped = e.frames.filter((f) => f.state === "mapped").length;
   return (
     <section aria-label="Error">

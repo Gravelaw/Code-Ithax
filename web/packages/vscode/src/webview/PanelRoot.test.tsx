@@ -11,6 +11,8 @@ import { useState } from "react";
 import { afterEach, describe, expect, it } from "vitest";
 
 afterEach(cleanup);
+// jsdom runs no animations, which react-aria's sliding selection mark asks for.
+Element.prototype.getAnimations ??= () => [];
 
 // What the root's Follow cursor switch was last rendered with.
 const seen: boolean[] = [];

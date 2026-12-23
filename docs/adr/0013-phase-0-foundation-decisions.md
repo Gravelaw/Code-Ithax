@@ -3739,3 +3739,29 @@ helper in `benchmarks/` with any other name. Ruled out: reading `asv.conf.json` 
   apply, because the server runs nothing.
 - Rules out: a dependency on the Copilot extension; asking a model without a command of the user; the same buttons in
   the browser app, which has no such API.
+
+## ADR-98 Motion shows where things went, from tokens, and never after a key press
+
+- Status: accepted (2026-12-23, the owner asked for fluid transitions that add no cognitive load). Replaces the
+  150 ms limit of the design system's Motion section and of the spec's Motion row.
+- Problem: almost nothing moved. Folding a pane, opening a folder or focusing another symbol swapped the picture in
+  one frame, and the reader had to find their place again. "Loading." flashed on loads of a few hundredths of a
+  second.
+- Evidence: people follow boxes to new places with fewer errors when they move than when they jump (Heer and
+  Robertson 2007), and an animated change of view leaves a better memory of the layout at no cost in time (Bederson
+  and Boltman 1999). Slow start and end is followed best (Dragicevic and others 2011); one item after another brings
+  nothing (Chevalier and others 2014). Those moves took 0.3 to 2 seconds. For menus and panels there are only
+  guidelines, IBM Carbon's productive motion and Nielsen Norman Group's among them: 70 to 300 ms. No study found
+  looked at beginner developers; that keys should be instant is practice, not an experiment.
+- Decision:
+  1. Motion is for a change of state or place, with four durations (100, 150, 240 and, for graphs, 350 ms), three
+     easings and one delay, all tokens. A test refuses a raw one in a stylesheet.
+  2. After a key press every duration but the graph's is 0, until the pointer is used again.
+  3. The system's reduced motion, VS Code's, and a new "Reduce motion" in Settings set all of them to 0 in one
+     stylesheet.
+  4. A pane that folds takes its new size at once and then slides (a transform), so a large drawing is laid out once.
+  5. Words that say something is loading wait 300 ms.
+- Consequences: the page carries whether the last input was a key (`data-input` on `<html>`). Views read the
+  durations from the page, so a view without the stylesheets, such as a test, never animates.
+- Rules out: an animation library; the browser's document-wide view transitions, which take no clicks while they run;
+  animating width or height; loops, bounce and spinners.

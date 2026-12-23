@@ -72,7 +72,7 @@ export function History({ ws, id }: { ws: string; id: string }) {
     </Button>
   );
   if (history.isError) return <p className="cx-empty">Could not load the history. {history.error.message}</p>;
-  if (!history.data) return <p className="cx-empty">Loading the history.</p>;
+  if (!history.data) return <p className="cx-empty cx-wait">Loading the history.</p>;
   // One more than shown is asked for, so a longer timeline can say that older changes are left out.
   const { walked } = history.data;
   const more = history.data.items.length > HISTORY_LIMIT;

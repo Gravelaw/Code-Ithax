@@ -14,10 +14,27 @@ body {
   outline: var(--focus-ring-width) solid var(--focus-ring);
   outline-offset: var(--focus-ring-offset);
 }
+/* Every duration in the app is a token, so motion is turned off here, in one place (README, Motion).
+   After a key press only a graph's boxes move: keys are used often and fast, and a move would lag behind. */
+:root[data-input="keys"] {
+  --duration-fast: 0ms;
+  --duration-base: 0ms;
+  --duration-move: 0ms;
+}
+/* Settings' Reduce motion, and VS Code's own, which marks a webview's body. */
+:root[data-motion="off"],
+:root:has(> body.vscode-reduce-motion) {
+  --duration-fast: 0ms;
+  --duration-base: 0ms;
+  --duration-move: 0ms;
+  --duration-graph: 0ms;
+}
 @media (prefers-reduced-motion: reduce) {
-  * {
-    transition: none !important;
-    animation: none !important;
+  :root {
+    --duration-fast: 0ms;
+    --duration-base: 0ms;
+    --duration-move: 0ms;
+    --duration-graph: 0ms;
   }
 }
 /* Popovers (filter menus, Open in editor). */

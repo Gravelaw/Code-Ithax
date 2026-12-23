@@ -20,3 +20,4 @@ import "./jobs.css";
 import "./workspaces.css";
 import "./stats.css";
 import "./summaries/summaries.css";
+import "./motion.css";

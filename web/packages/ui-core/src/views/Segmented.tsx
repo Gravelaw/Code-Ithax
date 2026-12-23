@@ -1,4 +1,4 @@
-import { ToggleButton, ToggleButtonGroup } from "react-aria-components";
+import { SelectionIndicator, ToggleButton, ToggleButtonGroup } from "react-aria-components";
 import { num } from "./words.ts";
 
 /** A `SegmentedControl`: one of a few choices, all in view, one picked at a time (Overview's level, Tests'
@@ -21,6 +21,7 @@ export function Segmented<T extends string>(props: {
     >
       {props.options.map(([v, text, count]) => (
         <ToggleButton key={v} id={v} className="cx-seg-item">
+          <SelectionIndicator className="cx-seg-thumb" />
           {text}
           {count !== undefined && (
             <>

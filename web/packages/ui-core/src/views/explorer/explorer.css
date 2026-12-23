@@ -229,6 +229,7 @@ textarea.cx-input {
   background: var(--hover);
 }
 .cx-tab {
+  position: relative;
   padding: var(--space-2) 0;
   color: var(--text-muted);
   cursor: pointer;
@@ -237,7 +238,13 @@ textarea.cx-input {
 .cx-tab[data-selected] {
   color: var(--text);
   font-weight: var(--type-label-weight);
-  box-shadow: inset 0 calc(-1 * var(--selection-bar)) 0 var(--accent);
+}
+/* The accent line under the picked tab, which slides from the last tab to the next. */
+.cx-tab-line {
+  position: absolute;
+  inset: auto 0 0;
+  height: var(--selection-bar);
+  background: var(--accent);
 }
 .cx-tab[data-focus-visible] {
   outline: var(--focus-ring-width) solid var(--focus-ring);
@@ -366,7 +373,7 @@ textarea.cx-input {
   background: none;
   color: var(--text-faint);
   font-size: var(--type-floor);
-  transition: transform var(--duration-fast);
+  transition: transform var(--duration-fast) var(--ease-move);
 }
 .cx-tree [role="row"][data-expanded] .cx-tree-caret {
   transform: rotate(90deg);

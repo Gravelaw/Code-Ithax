@@ -30,6 +30,11 @@ function rawValues(text: string, path = "x.css"): string[] {
     [/\bfont-size:\s*[\d.]+(?:px|rem)\b/, () => true],
     // 1px and 2px are hairlines (a tiny swatch's corners, row gaps); anything larger is a token.
     [/\bborder-radius:\s*([^;]*)/, (m) => /(?<![\w.])(?:[3-9]|\d{2,})px/.test(m[1] ?? "")],
+    // Motion: durations and easings are tokens, and what moves is named (never `all`).
+    [
+      /\b(?:transition|animation)[\w-]*:\s*([^;]*)/,
+      (m) => /(?<![\w-])(?:[\d.]+m?s|ease|linear|all)\b|cubic-/.test(m[1] ?? ""),
+    ],
     [
       /\b(?:margin|padding|gap|row-gap|column-gap)(?:-[a-z]+)?:\s*([^;]*)/,
       (m) => /(?<![\w.])-?(?:[3-9]|\d{2,})px/.test(m[1] ?? ""),
@@ -62,12 +67,19 @@ describe("token usage", () => {
       ".g { font-size: 0.92em; }",
       ".h { border-radius: 3px; }",
       "  --tree-indent: 14px;",
+      ".i { transition: opacity 200ms; }",
+      ".j { transition: all var(--duration-fast); }",
+      ".k { transition: opacity var(--duration-fast) ease-in; }",
+      ".l { animation: cx-fade var(--duration-fast) var(--ease-enter); }",
     ].join("\n");
     expect(rawValues(css)).toEqual([
       "x.css:1  .a { color: #fff; }",
       "x.css:2  .b { font-weight: 600; }",
       "x.css:3  .c { padding: 0 10px; }",
       "x.css:8  .h { border-radius: 3px; }",
+      "x.css:10  .i { transition: opacity 200ms; }",
+      "x.css:11  .j { transition: all var(--duration-fast); }",
+      "x.css:12  .k { transition: opacity var(--duration-fast) ease-in; }",
     ]);
   });
 

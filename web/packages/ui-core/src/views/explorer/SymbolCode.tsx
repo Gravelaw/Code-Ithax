@@ -24,7 +24,7 @@ export function SymbolCode({ ws, id, filters }: { ws: string; id: string; filter
   });
   const { tests, measured, marks } = useLineMarks(ws, id, s);
   if (detail.isError) return <p className="cx-empty">Could not load this symbol. {detail.error.message}</p>;
-  if (!s) return <p className="cx-faint">Loading.</p>;
+  if (!s) return <p className="cx-faint cx-wait">Loading.</p>;
   return (
     <section className="cx-symbol-code" aria-label="Its code">
       <p className="cx-faint">

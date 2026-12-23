@@ -80,7 +80,7 @@ function SnippetView({ ws, snippet, onSelect }: { ws: string; snippet: Snippet; 
         {source.isError ? (
           <p className="cx-empty">Could not load these lines. {source.error.message}</p>
         ) : !source.data ? (
-          <p className="cx-faint">Loading the lines.</p>
+          <p className="cx-faint cx-wait">Loading the lines.</p>
         ) : (
           <>
             {source.data.stale && (
@@ -139,7 +139,7 @@ export function CodeSnippets({
   const body = (() => {
     if (noLanguage) return <p className="cx-empty">No uses match these filters. Clear filters to see them all.</p>;
     if (pages.isError) return <p className="cx-empty">Could not load the uses. {pages.error.message}</p>;
-    if (!pages.data) return <p className="cx-faint">Loading the uses.</p>;
+    if (!pages.data) return <p className="cx-faint cx-wait">Loading the uses.</p>;
     const sites = pages.data.pages.flatMap((p) => p.items);
     const total = pages.data.pages[0]?.total ?? 0;
     if (total === 0)

@@ -523,6 +523,13 @@ graph lane (concepts, guided exploring), keep their own lists.
    the uncommitted changes, the Explorer's folder or file in the address, a bookmark that keeps the reader
    there, a failing test's error), J6 to J15 with J25 (empty screens and wording), and J16 to J28 (the layout).
 
+**Motion lane** (owner, 2026-12-23: fluid transitions in the app and the graphs, without more cognitive load):
+
+1. Done (this PR): motion tokens, the design system's Motion rules (ADR-98), screens, panes, menus, tabs and loading
+   words, and Reduce motion in Settings (NFR-15, NFR-16).
+2. Next: the graphs (VIEW-01, VIEW-02): opening a folder and going back, focusing another symbol, folding boxes, and
+   zoom that keeps the point under the pointer in place.
+
 ## Repository layout
 
 One monorepo holds the Python engine, the frontend, the adapters and the test fixtures. Each adapter is its own package folder so it can be tested alone.

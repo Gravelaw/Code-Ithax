@@ -144,7 +144,7 @@ export function CallTree({
       ) : tree.isError ? (
         <p className="cx-empty">Could not load the call tree. {tree.error.message}</p>
       ) : !tree.data ? (
-        <p className="cx-empty">Loading the call tree.</p>
+        <p className="cx-empty cx-wait">Loading the call tree.</p>
       ) : branches.length === 0 ? (
         <>
           <p className="cx-empty">

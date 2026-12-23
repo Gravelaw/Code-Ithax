@@ -40,7 +40,7 @@ function StepCode({ ws, step }: { ws: string; step: Step }) {
       ),
   });
   if (source.isError) return <p className="cx-empty">Could not load the code. {source.error.message}</p>;
-  if (!source.data) return <p className="cx-faint">Loading the code.</p>;
+  if (!source.data) return <p className="cx-faint cx-wait">Loading the code.</p>;
   const marked = linesThatAnswer(step);
   const later = [...marked].filter((n) => n > end).length;
   return (

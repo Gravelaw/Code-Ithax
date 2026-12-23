@@ -48,7 +48,7 @@ export function StyleLabel({ style }: { style?: NodeStyle }) {
 export function StylePanel({ ws, id }: { ws: string; id: string }) {
   const styles = useStylesQuery(ws);
   if (styles.isError) return <p className="cx-empty">Could not load the styles. {styles.error.message}</p>;
-  if (!styles.data) return <p className="cx-empty">Loading.</p>;
+  if (!styles.data) return <p className="cx-empty cx-wait">Loading.</p>;
   return <StyleEditor key={id} ws={ws} id={id} />;
 }
 
