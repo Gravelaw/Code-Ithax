@@ -532,6 +532,11 @@ async def test_an_agent_explains_an_error_under_the_folder_policy(tmp_path: Path
         aid = asked["approval_id"]
         refused("bad_request", given[:1], aid)  # an approval is for the causes the user saw
         services.decide_approval(wid, aid, "allow")
+        numbers = [{"title": "n", "symbol_id": sid, "case": {"args": [n]}} for n in (1, True, 1.0)]
+        one = services.agent_save_explanation(wid, err, numbers[:1])["approval_id"]
+        services.decide_approval(wid, one, "allow")
+        for other in numbers[1:]:
+            refused("bad_request", [other], one)  # equal in Python, but not what the user saw
         seq = services.bus.seq
         saved = await tool("save_explanation", hypotheses=given, approval_id=aid)
         assert (saved["state"], saved["hypotheses"]) == ("saved", 2)
@@ -566,3 +571,41 @@ def test_an_approval_is_given_back_when_an_agents_explanation_was_not_saved(
         with pytest.raises(OSError):
             services.agent_save_explanation(wid, err, given, aid)
     assert services.agent_save_explanation(wid, err, given, aid)["state"] == "saved"
+
+
+def test_the_editors_model_gets_the_prompt_of_a_trusted_folder_and_its_answer_is_kept(
+    tmp_path: Path, services: Services
+) -> None:
+    wid = _open(services, tmp_path)
+    root = tmp_path / "py_small"
+    err = services.trace_error(wid, TRACE)["id"]
+    sid = "py:pkg/app.py:total_area"
+    with TestClient(create_app(services, TOKEN, PORT), base_url=BASE) as c:
+        c.headers["Authorization"] = f"Bearer {TOKEN}"
+        url = f"/api/v1/ws/{wid}/errors/{err}"
+        asked = c.get(f"{url}/prompt").json()  # no model set up with codeithax llm
+        assert asked["system"] == explain.SYSTEM and sid in asked["user"] and "hunter22" not in asked["user"]
+        answer = json.dumps({"hypotheses": [{"title": "Text", "why": "w", "symbol_id": sid}]})
+        got = c.post(f"{url}/answer", json={"answer": f"```json\n{answer}\n```", "model": " GPT\n5 "})
+        assert got.status_code == 200 and got.json()["hypotheses"] == 1
+        item = c.get(f"{url}/hypotheses").json()["items"][0]
+        assert (item["title"], item["symbol_id"], item["author"], item["route"], item["status"]) == (
+            "Text", sid, "vscode:GPT 5", "subscription", "pending")  # fmt: skip
+        for bad in ({"answer": " ", "model": "m"}, {"answer": answer, "model": " "}):
+            assert c.post(f"{url}/answer", json=bad).status_code == 400
+        assert c.get(f"/api/v1/ws/{wid}/errors/missing/prompt").status_code == 404
+
+        base = f"/api/v1/ws/{wid}/summaries"
+        told = c.get(f"{base}/prompt", params={"path": "pkg"}).json()
+        assert told["path"] == "pkg" and "total_area" in told["user"]
+        (root / "pkg" / "README.md").write_text("# Mine\n")  # changed while the model wrote
+        body = {k: told[k] for k in ("path", "source_hash", "doc_hash")} | {"answer": "# pkg\n", "model": "GPT"}
+        draft = c.post(f"{base}/answer", json=body).json()
+        assert (draft["status"], draft["author"], draft["route"]) == ("draft", "vscode:GPT", "subscription")
+        assert c.get(f"{base}/{draft['id']}").json()["doc_changed"] is True
+        assert (root / "pkg" / "README.md").read_text() == "# Mine\n"
+
+        set_trusted(root, False)
+        for path in (f"{url}/prompt", f"{base}/prompt"):
+            r = c.get(path)
+            assert (r.status_code, r.json()["code"]) == (403, "untrusted_workspace")

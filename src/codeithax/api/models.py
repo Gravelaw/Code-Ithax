@@ -1015,6 +1015,24 @@ class HypothesisOut(BaseModel):
     checked_at: str | None = None  # when that check was asked for; an inconclusive run changes none of these
 
 
+class PromptOut(BaseModel):
+    """What to send to the editor's own model, word for word (ADR-97)."""
+
+    system: str
+    user: str
+
+
+class SummaryPromptOut(PromptOut):
+    path: str
+    source_hash: str  # of what the prompt was made from: the answer brings both back
+    doc_hash: str | None
+
+
+class ExplanationOut(BaseModel):
+    batch: str
+    hypotheses: int
+
+
 class ErrorContextOut(BaseModel):
     """What an explanation is written from, as the model set by `codeithax llm` gets it (ADR-76)."""
 

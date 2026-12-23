@@ -57,8 +57,10 @@ export function Hypotheses(props: {
       <h3>Possible causes</h3>
       {llm.data && setup && (
         <p className="cx-faint">
+          A language model can suggest what went wrong here.{" "}
           {llm.data.route ? "No API key is stored for the model." : "No model is set up to explain errors."} Run{" "}
-          <code className="cx-mono">{setup}</code> in a terminal on this computer, then reload.
+          <code className="cx-mono">{setup}</code> in a terminal on this computer, then reload. Or use the agent you
+          already pay for, below.
         </p>
       )}
       {llm.data && !setup && (

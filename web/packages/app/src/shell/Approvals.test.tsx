@@ -48,6 +48,9 @@ function setup(state: { pending: unknown[]; answer: number; other?: unknown[] })
           ],
         ];
       if (url.pathname === "/api/v1/ws/w2/approvals") return [200, { items: state.other ?? [] }];
+      if (url.pathname === "/api/v1/ws/w1/errors/e1")
+        return [200, { id: "e1", error_type: "TypeError", message: "bad r" }];
+      if (url.pathname === "/api/v1/ws/w1/errors/gone") return [404, { status: 404, code: "not_found", detail: "" }];
       if (url.pathname === "/api/v1/ws/w1/jobs") return [200, []];
       if (url.pathname === "/api/v1/ws/w1/approvals") return [200, { items: state.pending }];
       if (url.pathname === "/api/v1/ws/w1/approvals/a1")
@@ -213,6 +216,16 @@ describe("agent requests", () => {
     expect(within(panel).getByText(/A whole number here is too large to show exactly/)).toBeTruthy();
   });
 
+  it("says when a number in a cause's case is too large to show exactly", async () => {
+    const args = JSON.parse(
+      '{"error_id": "gone", "hypotheses": [{"title": "Big", "case": {"args": [9007199254740993]}}]}',
+    );
+    setup({ pending: [{ ...REQUEST, tool: "save_explanation", arguments: args }], answer: 200 });
+    const panel = await screen.findByRole("region", { name: "Agent requests" });
+    expect(within(panel).getByText(/too large to show exactly: the number the agent sent is saved/)).toBeTruthy();
+    expect(within(panel).getByText("For error gone")).toBeTruthy();
+  });
+
   it("shows every part of the causes and drafts an agent would save", async () => {
     const causes = {
       ...REQUEST,
@@ -234,6 +247,7 @@ describe("agent requests", () => {
     setup({ pending: [causes, draft], answer: 200 });
     const panel = await screen.findByRole("region", { name: "Agent requests" });
     expect(within(panel).getByText("claude-code asks to save these possible causes of an error.")).toBeTruthy();
+    expect(await within(panel).findByText("For TypeError: bad r")).toBeTruthy();
     expect(within(panel).getByText("A bad radius")).toBeTruthy();
     expect(panel.textContent).toContain('It is text.\nsymbol_id: py:m:f\ncase: {"args":["1"]}');
     expect(within(panel).getByText("Or the caller.")).toBeTruthy();
@@ -241,6 +255,7 @@ describe("agent requests", () => {
       within(panel).getByText("claude-code asks to save this draft README of pkg for you to review."),
     ).toBeTruthy();
     expect(panel.textContent).toContain("# pkg\nShapes.");
+    expect(within(panel).queryByText(/too large to show exactly/)).toBeNull();
     expect(writtenOf({ ...causes, arguments: { hypotheses: "x" } })).toEqual([]);
     expect(writtenOf(REQUEST)).toBeUndefined();
   });

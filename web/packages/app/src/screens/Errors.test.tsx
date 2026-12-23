@@ -387,7 +387,9 @@ describe("errors", () => {
     app("/errors?error=e1");
     const causes = await screen.findByRole("region", { name: "Possible causes" });
     await waitFor(() =>
-      expect(causes.textContent).toContain("No model is set up to explain errors. Run codeithax llm setup"),
+      expect(causes.textContent).toMatch(
+        /No model is set up to explain errors\. Run codeithax llm setup .* Or use the agent you/,
+      ),
     );
     expect(within(causes).queryByRole("button", { name: /^Explain/ })).toBeNull();
     // Without a model here, the person's own agent can explain it on their plan (ADR-96).
