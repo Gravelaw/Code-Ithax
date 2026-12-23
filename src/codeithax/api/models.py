@@ -640,10 +640,22 @@ class OverviewView(BaseModel):
     overlay: Literal["none", "cycles", "unused", "untested"] = "none"  # what the boxes mark (VIEW-07)
 
 
+class ExplorerViewIn(ExplorerView):
+    """As sent: a mistyped field is refused. A stored file is read leniently (``ExplorerView``)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+
+class OverviewViewIn(OverviewView):
+    model_config = ConfigDict(extra="forbid")
+
+
 class ViewIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     name: str  # 1 to 80 characters
     screen: Literal["explorer", "overview"]
-    state: ExplorerView | OverviewView
+    state: ExplorerViewIn | OverviewViewIn
     replace: bool = False  # save over a view of this name
 
 

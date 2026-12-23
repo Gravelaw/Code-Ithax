@@ -31,13 +31,16 @@ const SCREENS = [
 /** The screens with a list and an inspector, and a row to pick in each. */
 const PICKS = {
   flows: '[aria-label="Entry points"] button',
-  tests: ".cx-tests-table button",
+  tests: ".cx-tests-table td button",
   notes: ".cx-note-card",
   bookmarks: '[aria-label="Bookmarks"] .cx-edge-row',
   jobs: '[aria-label="Ended jobs"] button',
   workspaces: '[aria-label="Workspaces"] button',
   "index-status": ".cx-row",
+  errors: '[aria-label="Errors list"] button',
 };
+/** Where each shows what was picked: the inspector, but for an error its headline in the main pane. */
+const SHOWN_IN = { errors: ".cx-errors-head" };
 const scratch = mkdtempSync(join(tmpdir(), "cx-reflow-"));
 const root = join(scratch, "tinyshop");
 const env = { ...process.env, CODEITHAX_HOME: join(scratch, "home") };
@@ -151,8 +154,9 @@ try {
     await page.locator(row).first().click({ timeout: 10_000 });
     await sleep(500);
     const found = await page.evaluate(measure, WIDTH);
-    const top = await page.evaluate(() => document.querySelector(".cx-inspector")?.getBoundingClientRect().top ?? Infinity);
-    if (top >= HEIGHT) found.problems.push(`the inspector starts at ${Math.round(top)} px, out of sight`);
+    const part = SHOWN_IN[path] ?? ".cx-inspector";
+    const top = await page.evaluate((p) => document.querySelector(p)?.getBoundingClientRect().top ?? Infinity, part);
+    if (top >= HEIGHT) found.problems.push(`${part} starts at ${Math.round(top)} px, out of sight`);
     report(`${path}, a row picked`, found);
   }
   // The saved views' list, with one saved from each screen that has it.

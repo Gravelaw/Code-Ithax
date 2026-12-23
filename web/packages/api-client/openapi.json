@@ -33,6 +33,7 @@
         "type": "object"
       },
       "AgentAddNote": {
+        "additionalProperties": false,
         "properties": {
           "approval_id": {
             "anyOf": [
@@ -116,6 +117,7 @@
         "type": "object"
       },
       "AgentRunBlock": {
+        "additionalProperties": false,
         "properties": {
           "approval_id": {
             "anyOf": [
@@ -223,6 +225,7 @@
         "type": "object"
       },
       "AgentRunTests": {
+        "additionalProperties": false,
         "properties": {
           "approval_id": {
             "anyOf": [
@@ -265,6 +268,7 @@
         "type": "object"
       },
       "AgentSaveSummary": {
+        "additionalProperties": false,
         "properties": {
           "approval_id": {
             "anyOf": [
@@ -409,6 +413,7 @@
         "type": "object"
       },
       "BlockCaseIn": {
+        "additionalProperties": false,
         "properties": {
           "inputs": {
             "additionalProperties": true,
@@ -471,6 +476,7 @@
         "type": "object"
       },
       "BlockExport": {
+        "additionalProperties": false,
         "properties": {
           "job_id": {
             "anyOf": [
@@ -529,6 +535,7 @@
         "type": "object"
       },
       "BlockRun": {
+        "additionalProperties": false,
         "properties": {
           "case_id": {
             "anyOf": [
@@ -581,6 +588,7 @@
         "type": "object"
       },
       "BookmarkIn": {
+        "additionalProperties": false,
         "properties": {
           "category": {
             "default": "",
@@ -649,6 +657,7 @@
         "type": "object"
       },
       "BookmarkPatch": {
+        "additionalProperties": false,
         "properties": {
           "category": {
             "anyOf": [
@@ -1009,6 +1018,7 @@
         "type": "object"
       },
       "ClusterPatch": {
+        "additionalProperties": false,
         "properties": {
           "name": {
             "anyOf": [
@@ -1178,6 +1188,7 @@
         "type": "object"
       },
       "ConceptIn": {
+        "additionalProperties": false,
         "properties": {
           "aliases": {
             "anyOf": [
@@ -2007,6 +2018,7 @@
         "type": "object"
       },
       "ErrorIn": {
+        "additionalProperties": false,
         "properties": {
           "source": {
             "default": "paste",
@@ -2505,6 +2517,78 @@
       },
       "ExplorerView": {
         "description": "What the Explorer shows: the open symbol, its zoom and layout, and the filter bar.",
+        "properties": {
+          "disputed": {
+            "type": "boolean"
+          },
+          "hide_langs": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "kinds": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "min_confidence": {
+            "enum": [
+              "high",
+              "medium",
+              "low"
+            ],
+            "type": "string"
+          },
+          "mode": {
+            "enum": [
+              "graph",
+              "code",
+              "split"
+            ],
+            "type": "string"
+          },
+          "symbol": {
+            "type": "string"
+          },
+          "symbols": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "tests": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "zoom": {
+            "enum": [
+              "project",
+              "file",
+              "function"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "symbol",
+          "zoom",
+          "mode",
+          "kinds",
+          "min_confidence",
+          "symbols",
+          "hide_langs",
+          "disputed",
+          "tests"
+        ],
+        "type": "object"
+      },
+      "ExplorerViewIn": {
+        "additionalProperties": false,
+        "description": "As sent: a mistyped field is refused. A stored file is read leniently (``ExplorerView``).",
         "properties": {
           "disputed": {
             "type": "boolean"
@@ -3436,6 +3520,7 @@
         "type": "object"
       },
       "ImpactIn": {
+        "additionalProperties": false,
         "properties": {
           "depth": {
             "default": 3,
@@ -4211,6 +4296,7 @@
         "type": "object"
       },
       "NodeStyleIn": {
+        "additionalProperties": false,
         "properties": {
           "color": {
             "anyOf": [
@@ -4308,6 +4394,7 @@
         "type": "object"
       },
       "NoteIn": {
+        "additionalProperties": false,
         "properties": {
           "author": {
             "default": "",
@@ -4425,6 +4512,7 @@
         "type": "object"
       },
       "NotePatch": {
+        "additionalProperties": false,
         "properties": {
           "body": {
             "anyOf": [
@@ -4552,6 +4640,7 @@
         "type": "object"
       },
       "OpenWorkspace": {
+        "additionalProperties": false,
         "properties": {
           "root": {
             "type": "string"
@@ -4810,6 +4899,61 @@
         ],
         "type": "object"
       },
+      "OverviewViewIn": {
+        "additionalProperties": false,
+        "properties": {
+          "direct": {
+            "type": "boolean"
+          },
+          "hidden": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "level": {
+            "enum": [
+              "folder",
+              "file",
+              "cluster"
+            ],
+            "type": "string"
+          },
+          "min_confidence": {
+            "enum": [
+              "high",
+              "medium",
+              "low"
+            ],
+            "type": "string"
+          },
+          "overlay": {
+            "default": "none",
+            "enum": [
+              "none",
+              "cycles",
+              "unused",
+              "untested"
+            ],
+            "type": "string"
+          },
+          "prefix": {
+            "type": "string"
+          },
+          "table": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "prefix",
+          "level",
+          "direct",
+          "min_confidence",
+          "table",
+          "hidden"
+        ],
+        "type": "object"
+      },
       "PreciseOut": {
         "properties": {
           "jedi": {
@@ -4940,6 +5084,7 @@
         "type": "object"
       },
       "QueryIn": {
+        "additionalProperties": false,
         "properties": {
           "limit": {
             "default": 100,
@@ -5011,6 +5156,7 @@
         "type": "object"
       },
       "RunTests": {
+        "additionalProperties": false,
         "properties": {
           "test_ids": {
             "anyOf": [
@@ -5029,6 +5175,7 @@
         "type": "object"
       },
       "SharingIn": {
+        "additionalProperties": false,
         "properties": {
           "enabled": {
             "type": "boolean"
@@ -7437,6 +7584,7 @@
         "type": "object"
       },
       "ViewIn": {
+        "additionalProperties": false,
         "properties": {
           "name": {
             "type": "string"
@@ -7455,10 +7603,10 @@
           "state": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/ExplorerView"
+                "$ref": "#/components/schemas/ExplorerViewIn"
               },
               {
-                "$ref": "#/components/schemas/OverviewView"
+                "$ref": "#/components/schemas/OverviewViewIn"
               }
             ]
           }

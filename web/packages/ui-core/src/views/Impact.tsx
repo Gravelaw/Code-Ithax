@@ -11,6 +11,7 @@ import { useJobRun } from "./jobs.ts";
 import "./notes/notes.css";
 import { entryKey } from "./Flows.tsx";
 import { useFilesSide, useFollow } from "./files/FilesPane.tsx";
+import { symbolName } from "./notes/NoteParts.tsx";
 import { Panes } from "./Panes.tsx";
 import { MAX_IDS, testName } from "./Tests.tsx";
 import { distanceText, noTestsText, useTestsFound } from "./testsFound.ts";
@@ -132,7 +133,11 @@ export function ImpactScreen() {
       {symbol ? (
         <div className="cx-note-filters">
           <p className="cx-impact-of">
-            Impact of <span className="cx-mono">{symbol}</span>
+            Impact of{" "}
+            <span className="cx-mono" title={symbol}>
+              {symbolName(symbol)}
+            </span>{" "}
+            <span className="cx-faint">{symbol.split(":")[1]}</span>
           </p>
           {depthField}
           <Button className="cx-button" onPress={() => navigate({ to: "/impact", search: {} })}>

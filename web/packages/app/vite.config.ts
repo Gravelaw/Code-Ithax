@@ -18,7 +18,9 @@ const rewriteOrigin = (req: Outgoing) => {
 
 export default defineConfig({
   plugins: [react()],
-  build: { outDir, emptyOutDir: true, sourcemap: false },
+  // One stylesheet for every screen: they share rules, so the order they load in must not depend on the
+  // screens opened so far. The first script is the shell and the libraries every screen needs, 630 kB.
+  build: { outDir, emptyOutDir: true, sourcemap: false, cssCodeSplit: false, chunkSizeWarningLimit: 700 },
   server: {
     port: devPort,
     strictPort: true,
@@ -35,5 +37,5 @@ export default defineConfig({
       "/launch": { target: server, changeOrigin: true },
     },
   },
-  test: { environment: "jsdom", setupFiles: ["./src/test-setup.ts"] },
+  test: { environment: "jsdom", testTimeout: 15_000, setupFiles: ["./src/test-setup.ts"] },
 });

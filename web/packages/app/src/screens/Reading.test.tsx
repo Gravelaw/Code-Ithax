@@ -65,7 +65,7 @@ const note = (id: string, body: string, anchor: string, block_lines: number[] | 
   block_lines,
 });
 
-function setup(path: string, symbolStatus = 200, stale = false, isTest = false) {
+function setup(path: string, symbolStatus = 200, stale = false, isTest = false, linkedBy = "coverage") {
   const fetch = (async (req: Request) => {
     const url = new URL(req.url);
     const [status, body] = ((): [number, unknown] => {
@@ -92,13 +92,21 @@ function setup(path: string, symbolStatus = 200, stale = false, isTest = false) 
                 "    sub = sum(invoice)",
                 "    if invoice.eu:",
                 "        sub += 1",
-                "    return sub",
+                "\treturn sub",
               ],
               stale,
             },
           ];
         case "/api/v1/ws/w1/tests/for":
-          return [200, { items: [test("t-pass", "passed"), test("t-fail", "failed")] }];
+          return [
+            200,
+            {
+              items: [test("t-pass", "passed"), test("t-fail", "failed")].map((t) => ({
+                ...t,
+                link_types: [linkedBy],
+              })),
+            },
+          ];
         case "/api/v1/ws/w1/tests/coverage": {
           const t = url.searchParams.get("test");
           const lines = t === "t-pass" ? [10, 11, 12, 14] : [10, 11];
@@ -208,6 +216,24 @@ describe("Reading mode", () => {
     const line12 = within(code).getAllByRole("listitem")[2];
     expect(line12?.querySelector("[role=img]")?.getAttribute("aria-label")).toBe("covered");
     expect(within(page).getByText("The file changed since it was indexed: lines may be off.")).toBeTruthy();
+  });
+
+  it("calls no line not covered while its linked tests were never measured", async () => {
+    setup(`/read?symbol=${encodeURIComponent(ID)}`, 200, false, false, "static");
+    const page = await screen.findByRole("article", { name: "Reading compute_total" });
+    expect(await within(page).findByText("No linked test has measured coverage yet.")).toBeTruthy();
+    const code = within(page).getByRole("list", { name: "billing/invoice.py, lines 10 to 14" });
+    await within(code).findByRole("complementary", { name: "Notes on line 12" });
+    expect(within(code).queryAllByRole("img")).toEqual([]);
+    // A wrapped line goes on past its own indentation.
+    const text = within(code).getAllByRole("listitem")[3]?.querySelector("code") as HTMLElement;
+    expect([text.style.paddingLeft, text.style.textIndent]).toEqual(["10ch", "-10ch"]);
+    // After a tab, to a whole tab stop, where the browser draws the tab at its full width.
+    const tabbed = within(code)
+      .getAllByRole("listitem")
+      .map((l) => l.querySelector("code"))
+      .find((c) => c?.textContent === "\treturn sub") as HTMLElement;
+    expect([tabbed.style.paddingLeft, tabbed.style.textIndent]).toEqual(["8ch", "-8ch"]);
   });
 
   it("goes back to the Explorer on Esc, and R opens it from the Explorer", async () => {

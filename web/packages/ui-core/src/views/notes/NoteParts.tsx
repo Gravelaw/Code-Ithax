@@ -39,9 +39,26 @@ export function parseTags(text: string): string[] {
   ];
 }
 
-/** The name a symbol id ends with (`py:app/a.py:Shape.area` gives `Shape.area`). */
+/** The name a symbol id ends with (`py:app/a.py:Shape.area` gives `Shape.area`); a file's own code
+ * (`py:app/a.py:<module>`) goes by the file's name. */
 export function symbolName(id: string): string {
-  return id.split(":").slice(2).join(":") || id;
+  const [, path = "", ...name] = id.split(":");
+  const own = name.join(":");
+  return own === "<module>" ? (path.split("/").at(-1) ?? path) : own || id;
+}
+
+/** A note's first line in a list, without the Markdown marks around its words (`__` is left: in notes on code
+ * it is `__init__` more often than bold). Code between backticks stays as written, and so do `x**2` and
+ * `calls[name](event)`. */
+export function plainLine(body: string): string {
+  const code: string[] = [];
+  return (body.trim().split("\n")[0] ?? "")
+    .replace(/`([^`]+)`/g, (_, text: string) => `\uE000${code.push(text) - 1}\uE001`) // set aside, put back last
+    .replace(/^\s*(#{1,6}|[-*+>]|\d+[.)])\s+/, "")
+    .replace(/(?<![\w\])\uE001])!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/(?<!\w)(\*\*|~~)(?=\S)(.+?)(?<=\S)\1(?!\w)/g, "$2")
+    .replace(/(?<![\w*])\*(?=\S)([^*]+?)(?<=\S)\*(?![\w*])/g, "$1")
+    .replace(/\uE000(\d+)\uE001/g, (_, at: string) => code[Number(at)] ?? "");
 }
 
 /** Notes, newest first, narrowed by symbol, status, anchor state, author, tag and folder (`GET /notes`). */

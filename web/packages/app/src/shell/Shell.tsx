@@ -14,6 +14,7 @@ import {
   Link,
   type LinkProps,
   Outlet,
+  type RouterHistory,
   useLocation,
   useNavigate,
   useRouter,
@@ -197,9 +198,33 @@ function Location({ ws, workspaces, trail }: { ws: Workspace; workspaces: Worksp
   );
 }
 
+const FURTHEST = "codeithax.furthest";
+
+/** Whether there is a step to go forward to. A browser does not say, so the furthest step reached is kept for
+ * the tab: a new page drops the steps after it, Back and Forward keep them. It is kept with the step the
+ * person was on: a reload comes back to that step, and an address typed in the same tab starts afresh. */
+function useCanGoForward(history: RouterHistory): boolean {
+  const [furthest, setFurthest] = useState(() => {
+    const { __TSR_index: at, __TSR_key: step } = history.location.state;
+    const [kept, on] = (sessionStorage.getItem(FURTHEST) ?? "").split(" ");
+    return on && on === step ? Math.max(at, Number(kept)) : at;
+  });
+  useEffect(() => {
+    const keep = (state: RouterHistory["location"]["state"]) =>
+      sessionStorage.setItem(FURTHEST, `${furthest} ${state.__TSR_key}`);
+    keep(history.location.state);
+    return history.subscribe(({ location, action }) => {
+      if (action.type === "PUSH") setFurthest(location.state.__TSR_index);
+      keep(location.state);
+    });
+  }, [history, furthest]);
+  return history.location.state.__TSR_index < furthest;
+}
+
 /** The page's title, which names a browser tab and a history entry: the open symbol, then the screen. */
 export function pageTitle(pathname: string, symbol: unknown): string {
-  const screen = pathname === "/read" ? "Reading" : NAV.find((n) => pathname.startsWith(n.to))?.label;
+  const known = pathname === "/read" ? "Reading" : NAV.find((n) => pathname.startsWith(n.to))?.label;
+  const screen = known ?? (pathname === "/" ? undefined : "Page not found");
   const open = typeof symbol === "string" && symbol ? symbolName(symbol) : undefined;
   return [open, screen, "Code-Ithax"].filter(Boolean).join(" · ");
 }
@@ -387,6 +412,7 @@ export function Shell() {
   // Read on every navigation (the location key changes), so Back turns on once there is a step to undo.
   useRouterState({ select: (s) => s.location.state.key });
   const canGoBack = router.history.canGoBack();
+  const canGoForward = useCanGoForward(router.history);
   const trail = useTrail((t) => (ws ? t.trails[ws.id] : undefined)) ?? [];
   const counts: Record<Counted, number | undefined> = {
     errors: useCount(ws?.id, "errors"),
@@ -460,6 +486,7 @@ export function Shell() {
             className="cx-icon-button"
             aria-label="Forward"
             title="Forward"
+            disabled={!canGoForward}
             onClick={() => router.history.forward()}
           >
             →

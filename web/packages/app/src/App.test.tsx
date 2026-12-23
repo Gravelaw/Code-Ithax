@@ -1,11 +1,21 @@
 import { createApiClient } from "@codeithax/api-client";
+import { FALLBACKS, onDemand } from "@codeithax/ui-core/routes.tsx";
 import { applyTheme, useLayout, useTheme } from "@codeithax/ui-core/theme.ts";
 import { recentOf, TRAIL_KEPT, tailOf, useTrail } from "@codeithax/ui-core/trail.ts";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { createMemoryHistory } from "@tanstack/react-router";
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  Link,
+  Outlet,
+  type RouterHistory,
+  RouterProvider,
+} from "@tanstack/react-router";
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "./App.tsx";
 import { pageTitle } from "./shell/Shell.tsx";
 
@@ -15,7 +25,7 @@ type Routes = Record<string, [number, unknown]>;
 const asked: URL[] = [];
 
 /** `held`: paths whose answer waits for its promise. */
-function renderApp(routes: Routes, path = "/", held: Record<string, Promise<void>> = {}) {
+function renderApp(routes: Routes, at: string | RouterHistory = "/", held: Record<string, Promise<void>> = {}) {
   asked.length = 0;
   const fetch = (async (req: Request) => {
     asked.push(new URL(req.url));
@@ -24,11 +34,14 @@ function renderApp(routes: Routes, path = "/", held: Record<string, Promise<void
     return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
   }) as unknown as typeof globalThis.fetch;
   const api = createApiClient({ baseUrl: "http://127.0.0.1:1", fetch });
-  render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <App api={api} history={createMemoryHistory({ initialEntries: [path] })} />
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const history = typeof at === "string" ? createMemoryHistory({ initialEntries: [at] }) : at;
+  const { unmount } = render(
+    <QueryClientProvider client={client}>
+      <App api={api} history={history} />
     </QueryClientProvider>,
   );
+  return { client, history, unmount };
 }
 
 const SERVER: Routes = {
@@ -42,6 +55,7 @@ afterEach(() => {
   useLayout.getState().setNav("side");
   useTrail.setState({ trails: {}, shown: {} });
   localStorage.clear();
+  sessionStorage.clear();
 });
 
 describe("shell", () => {
@@ -474,7 +488,9 @@ describe("shell chrome", () => {
         .map((l) => l.textContent),
     ).toEqual(["compute_total", "checkout_view"]);
     // A deep link has nothing of the app's to go back to.
+    const forward = screen.getByRole("button", { name: "Forward" }) as HTMLButtonElement;
     expect((screen.getByRole("button", { name: "Back" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(forward.disabled).toBe(true);
     const status = screen.getByRole("contentinfo");
     expect(within(status).getByText("Filters")).toBeTruthy();
     await user.click(screen.getByRole("link", { name: /^Tests/ }));
@@ -482,10 +498,94 @@ describe("shell chrome", () => {
     // F moves to the filter bar on the Explorer only, so the hint goes elsewhere.
     expect(within(status).queryByText("Filters")).toBeNull();
     expect((screen.getByRole("button", { name: "Back" }) as HTMLButtonElement).disabled).toBe(false);
+    expect(forward.disabled).toBe(true);
     await user.click(screen.getByRole("button", { name: "Back" }));
     await waitFor(() => expect(location.textContent).toBe("billing/billing/invoice.py/compute_total"));
-    await user.click(screen.getByRole("button", { name: "Forward" }));
+    expect(forward.disabled).toBe(false);
+    await user.click(forward);
     await waitFor(() => expect(location.textContent).toBe("billing/Tests"));
+    expect(forward.disabled).toBe(true);
+    // A new page from the middle drops the steps after it.
+    await user.click(screen.getByRole("button", { name: "Back" }));
+    await waitFor(() => expect(forward.disabled).toBe(false));
+    await user.click(screen.getByRole("link", { name: "Impact" }));
+    await waitFor(() => expect(location.textContent).toBe("billing/Impact"));
+    expect(forward.disabled).toBe(true);
+  });
+
+  it("keeps Forward over a reload, and starts afresh at an address typed in the same tab", async () => {
+    const user = userEvent.setup();
+    const forward = async () => (await screen.findByRole("button", { name: "Forward" })) as HTMLButtonElement;
+    const { history, unmount } = renderApp(CHROME, "/tests");
+    await user.click(await screen.findByRole("link", { name: "Impact" }));
+    await user.click(screen.getByRole("button", { name: "Back" }));
+    const now = await forward();
+    await waitFor(() => expect(now.disabled).toBe(false));
+    unmount();
+    const reloaded = renderApp(CHROME, history);
+    expect((await forward()).disabled).toBe(false);
+    reloaded.unmount();
+    renderApp(CHROME, "/tests");
+    expect((await forward()).disabled).toBe(true);
+  });
+
+  it("says an address has no screen, with the way back in", async () => {
+    const user = userEvent.setup();
+    renderApp(CHROME, "/nowhere");
+    expect(await screen.findByRole("heading", { level: 1, name: "Page not found" })).toBeTruthy();
+    expect(screen.getByRole("main").textContent).toContain("There is no screen at /nowhere.");
+    expect(document.title).toBe("Page not found · Code-Ithax");
+    await user.click(screen.getByRole("link", { name: "Go to the Explorer" }));
+    expect(await screen.findByRole("heading", { level: 1, name: "Explorer" })).toBeTruthy();
+  });
+
+  it("keeps the app around a screen that failed, says why, and draws it on another try", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(console, "error").mockImplementation(() => {}); // React reports what the error page caught
+    // A workspace with no counts: the Workspaces screen reads them and fails, as on a broken answer.
+    const routes: Routes = { ...CHROME, "/api/v1/ws": [200, [{ id: "w1", name: "billing", root: "/src/billing" }]] };
+    const { client } = renderApp(routes, "/workspaces");
+    expect(await screen.findByRole("heading", { level: 1, name: "This screen could not be shown" })).toBeTruthy();
+    expect(screen.getByRole("alert").textContent).toMatch(/^Something went wrong/);
+    expect(screen.getByRole("navigation", { name: "Screens" })).toBeTruthy();
+    routes["/api/v1/ws"] = [200, []];
+    await client.invalidateQueries({ queryKey: ["workspaces"] });
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByRole("heading", { level: 1, name: "Workspaces" })).toBeTruthy();
+    vi.restoreAllMocks();
+  });
+
+  // Chromium's words, and WebKit's for the index page sent in place of a file.
+  it.each([
+    "Failed to fetch dynamically imported module: http://127.0.0.1:1/assets/Notes-x.js",
+    "'text/html' is not a valid JavaScript MIME type.",
+  ])("keeps the app and asks for a reload, not another try, when a screen's code is not there: %s", async (said) => {
+    const root = createRootRoute({
+      component: () => (
+        <>
+          <Link to="/notes">Notes</Link>
+          <Outlet />
+        </>
+      ),
+    });
+    const notes = createRoute({
+      getParentRoute: () => root,
+      path: "/notes",
+      component: onDemand(() => Promise.reject<{ Notes: () => null }>(new TypeError(said)), "Notes"),
+    });
+    const router = createRouter({
+      routeTree: root.addChildren([notes]),
+      history: createMemoryHistory({ initialEntries: ["/"] }),
+      ...FALLBACKS,
+    });
+    render(<RouterProvider router={router as never} />);
+    await userEvent.setup().click(await screen.findByRole("link", { name: "Notes" }));
+    expect((await screen.findByRole("alert")).textContent).toMatch(/^Its code could not be loaded/);
+    expect(screen.getByRole("link", { name: "Notes" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Reload the page" })).toBeTruthy();
+    // The router notes here that it reloaded the page by itself.
+    expect(Object.keys(sessionStorage).filter((k) => k.startsWith("tanstack_router_reload"))).toEqual([]);
   });
 });
 

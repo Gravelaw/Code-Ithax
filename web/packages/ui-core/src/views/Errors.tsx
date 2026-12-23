@@ -378,9 +378,13 @@ export function ErrorsScreen() {
   const raised = shown && err.data && err.data.id === shown ? raisedIn(err.data.frames) : undefined;
   useFollow(ws, raised ? { symbol: raised } : undefined);
   const side = useFilesSide(ws, { selected: raised });
+  const headline = useRef<HTMLDivElement>(null);
+  const headlineLoads = useTracedError(ws, shown).isPending;
   return (
     <Panes
       picked={shown}
+      pickedIn={headline}
+      pickedReady={!headlineLoads}
       title="Errors"
       side={side}
       meta={list.data ? `${total} ${total === 1 ? "error" : "errors"}` : undefined}
@@ -461,7 +465,7 @@ export function ErrorsScreen() {
             </Button>
           )}
         </div>
-        <div className="cx-errors-main">
+        <div className="cx-errors-main" ref={headline}>
           {shown && ws ? (
             <>
               <ErrorHeadline ws={ws} id={shown} />

@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
 import "./frame.css";
 import "./a11y.css";
 
@@ -174,6 +174,16 @@ function SidePane({ label, tools, children }: { label: string; tools?: ReactNode
 const STACKED = "(max-width: 900px)";
 export const isStacked = () => window.matchMedia?.(STACKED).matches ?? false;
 
+/** Brings what was picked into view: the main pane's own part for it when that is under the list, else the
+ * inspector when the panes are stacked. */
+function showPick(own: HTMLElement | null | undefined, inspector: HTMLElement | null) {
+  const list = own?.previousElementSibling;
+  if (!own || !list) {
+    if (isStacked()) inspector?.scrollIntoView({ block: "nearest" });
+  } else if (list.getBoundingClientRect().bottom <= own.getBoundingClientRect().top)
+    own.scrollIntoView({ block: "start" }); // its top: what it shows below (a path) may still be loading
+}
+
 /** Main pane, an inspector (left out on screens that have none) and an optional list of the screen's own
  * beside the main pane (design/system/Screens.md, "The shell"). The inspector can be made wider, for long
  * code, and folded to a strip; so can the side list. */
@@ -188,11 +198,18 @@ export function Panes({
   askedTab,
   foldInspector = false,
   picked,
+  pickedIn,
+  pickedReady = true,
 }: {
   /** The row picked in the main pane's list, shown in the inspector: with the panes stacked, picking another
    * scrolls the inspector into view. A screen that keeps the pick in its URL navigates with
    * `resetScroll: false`, or the router would then take the page to its top. Left out on screens whose main pane shows the pick itself. */
   picked?: string;
+  /** Where the main pane itself shows the pick (an error's headline and path): scrolled to instead of the
+   * inspector, in a window of any width where it lies under the list before it, not beside it. */
+  pickedIn?: RefObject<HTMLElement | null>;
+  /** Whether that part shows the new pick already: until its data is there, there is nothing to scroll to. */
+  pickedReady?: boolean;
   /** What the inspector shows (the open symbol and tab): a folded inspector opens when it changes, so a
    * symbol or tab link is never opened out of sight. */
   inspectorFor?: string;
@@ -226,12 +243,12 @@ export function Panes({
     if (foldInspector ? newTab : inspectorFor !== undefined && inspectorFor !== before.inspectorFor) setOpen(true);
   }, [inspectorFor, askedTab, foldInspector, setOpen]);
   const pane = useRef<HTMLElement>(null);
-  const shownPick = useRef(picked);
+  const shownPick = useRef(picked); // a deep link opens at the top of the page
   useEffect(() => {
-    if (picked === shownPick.current) return; // a deep link opens at the top of the page
+    if (picked === shownPick.current || (picked !== undefined && !pickedReady)) return;
     shownPick.current = picked;
-    if (picked !== undefined && isStacked()) pane.current?.scrollIntoView({ block: "nearest" });
-  }, [picked]);
+    if (picked !== undefined) showPick(pickedIn?.current, pane.current);
+  }, [picked, pickedIn, pickedReady]);
   const main = useRef<HTMLElement>(null);
   useEffect(() => {
     // Picking the row that is picked already changes nothing above, yet its inspector can be out of sight.
@@ -239,11 +256,11 @@ export function Panes({
     if (picked === undefined || !el) return;
     const again = (e: MouseEvent) => {
       const button = e.target instanceof Element ? e.target.closest("button") : null;
-      if (button?.closest('[aria-current="true"]') && isStacked()) pane.current?.scrollIntoView({ block: "nearest" });
+      if (button?.closest('[aria-current="true"]')) showPick(pickedIn?.current, pane.current);
     };
     el.addEventListener("click", again);
     return () => el.removeEventListener("click", again);
-  }, [picked]);
+  }, [picked, pickedIn]);
   return (
     <>
       {side && (

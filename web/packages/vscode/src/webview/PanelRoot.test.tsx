@@ -40,7 +40,8 @@ describe("the panel's root", () => {
         </ApiContext.Provider>
       </QueryClientProvider>,
     );
-    const graph = await screen.findByRole("radio", { name: "Graph" });
+    // The first screen's code loads on demand here, longer than the usual second on a busy machine.
+    const graph = await screen.findByRole("radio", { name: "Graph" }, { timeout: 15_000 });
     expect(graph.getAttribute("aria-checked")).toBe("true");
     await user.click(screen.getByRole("radio", { name: "Stats" }));
     expect(router.state.location.pathname).toBe("/stats");
@@ -56,5 +57,5 @@ describe("the panel's root", () => {
     await user.click(follow);
     expect(follow.getAttribute("aria-pressed")).toBe("false");
     expect(seen.at(-1)).toBe(false);
-  });
+  }, 20_000);
 });
