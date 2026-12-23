@@ -502,6 +502,7 @@ export function activate(context: vscode.ExtensionContext): void {
   // model of VS Code's writes it. Only these commands start it.
   /** The workspace of the cursor's folder, or of the first folder. */
   async function chosenWorkspace(): Promise<string | null> {
+    shownError = ""; // a command run again says its failure again, which ask() would say once
     const editor = vscode.window.activeTextEditor;
     const folder =
       (editor && vscode.workspace.getWorkspaceFolder(editor.document.uri)) ?? vscode.workspace.workspaceFolders?.[0];
@@ -557,16 +558,19 @@ export function activate(context: vscode.ExtensionContext): void {
       id = traced.id;
     }
     const at = { path: { ws, error_id: id } };
+    let suspects: string[] = [];
     const answer = await askModel("Explaining an error", context.globalState, () =>
-      askAloud(
-        async (client) => (await client.GET("/api/v1/ws/{ws}/errors/{error_id}/prompt", { params: at })).data ?? null,
-      ),
+      askAloud(async (client) => {
+        const prompt = (await client.GET("/api/v1/ws/{ws}/errors/{error_id}/prompt", { params: at })).data ?? null;
+        suspects = prompt?.suspects ?? [];
+        return prompt;
+      }),
     );
     if (!answered(answer)) return;
     const saved = await askAloud((client) =>
       client.POST("/api/v1/ws/{ws}/errors/{error_id}/answer", {
         params: at,
-        body: { answer: answer.text, model: answer.model },
+        body: { answer: answer.text, model: answer.model, suspects },
       }),
     );
     if (saved) panels.show({ ws, to: `/errors?error=${encodeURIComponent(id)}` });

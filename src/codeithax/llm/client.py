@@ -75,7 +75,8 @@ def models(provider: str, key: str, transport: httpx.BaseTransport | None = None
         if not r.is_success:
             raise LlmError(_why(r, key))
         ids = [str(m["id"]) for m in r.json()["data"]]
-        return [i for i in ids if provider != "openai" or not _NOT_TEXT.search(i)]
+        # A fine-tuned model is ft:<base>:<organisation>:<any name>: only its base says what it does.
+        return [i for i in ids if provider != "openai" or not _NOT_TEXT.search(i.removeprefix("ft:").split(":")[0])]
     except httpx.HTTPError as e:
         raise LlmError(f"the request failed: {type(e).__name__}") from e
     except (ValueError, KeyError, TypeError) as e:
