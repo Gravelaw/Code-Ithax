@@ -103,6 +103,8 @@ and ends with an error, so a CI job can run it.
 ## 3. Find your way around
 
 For a guided walk through every step below on a sample project, see the [tutorial](tutorial.md).
+In the app, point at a screen's name to see what it is for, press the **?** beside a title for the words on that
+screen, or open **Help** in the top bar for all of them.
 
 - **Ask** takes a question in plain words and shows the code to read, in order. It also lists the project's own
   words with what they mean; approve or correct them, and answers use them.

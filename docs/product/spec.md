@@ -127,6 +127,7 @@ Requirements are grouped by feature area. Priority: **Must** = needed for 1.0, *
 | NAV-05 | Ask a question in plain words and get a reading path: the symbols that answer it in reading order, the best with their code, within a token budget the reader sets. The same answer serves people and agents. | Must |
 | NAV-06 | A glossary of the project's own words, drafted from its names and docstrings, each with a meaning, the code behind it and the words it works with. The user approves, corrects, adds or hides them; approved ones help answer questions. | Must |
 | NAV-07 | Answers to agents cost few tokens: compact, never over about 4,000 tokens at once, with what was cut available on request; and a small set of tools for clients that load every tool description. | Must |
+| NAV-08 | Help inside the app for someone new to it: what each screen is for and what its words mean, where the words are and in one list, by mouse, keyboard and touch; and a short tutorial on a sample project. None of it stays in the way once read. | Must |
 
 ### Tests (TEST)
 

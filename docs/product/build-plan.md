@@ -532,6 +532,11 @@ graph lane (concepts, guided exploring), keep their own lists.
 3. Done (this PR): quiet buttons (Clear on Ask, Discard changes in Settings, Cancel when removing a workspace) sat over
    other content and took no clicks, because the graph passage's picture used the same class name (VIEW-01, NFR-15).
 
+**Newcomers lane** (owner, 2026-12-23: a basic tutorial or tooltips for people new to the app):
+
+1. Done (this PR): what each screen is for and what its words mean, as tips, behind a ? and in Help (NAV-08).
+2. Next: a five-step tutorial on the sample project, offered once and then opened from Help (NAV-08).
+
 ## Repository layout
 
 One monorepo holds the Python engine, the frontend, the adapters and the test fixtures. Each adapter is its own package folder so it can be tested alone.

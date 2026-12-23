@@ -7,6 +7,8 @@ import { recentOf, tailOf, useTrail, type Visit } from "@codeithax/ui-core/trail
 import { Announcer } from "@codeithax/ui-core/views/Announcer.tsx";
 import { useBookmarks } from "@codeithax/ui-core/views/bookmarks/BookmarkParts.tsx";
 import { paletteKey } from "@codeithax/ui-core/views/chrome.ts";
+import { Tip } from "@codeithax/ui-core/views/help/Help.tsx";
+import { HELP } from "@codeithax/ui-core/views/help/words.ts";
 import { symbolName } from "@codeithax/ui-core/views/notes/NoteParts.tsx";
 import { PaneToggle, usePaneOpen } from "@codeithax/ui-core/views/Panes.tsx";
 import { useChosenWorkspace, useWorkspace } from "@codeithax/ui-core/workspace.ts";
@@ -22,9 +24,10 @@ import {
   useRouterState,
 } from "@tanstack/react-router";
 import { type ReactNode, useContext, useEffect, useState } from "react";
-import { Button, Menu, MenuItem, MenuTrigger, Popover } from "react-aria-components";
+import { Button, Focusable, Menu, MenuItem, MenuTrigger, Popover, Text } from "react-aria-components";
 import { Approvals } from "./Approvals.tsx";
 import { CommandPalette } from "./CommandPalette.tsx";
+import { HelpDialog } from "./HelpDialog.tsx";
 import "./shell.css";
 import { num, plural } from "@codeithax/ui-core/views/words.ts";
 
@@ -293,14 +296,18 @@ function NavGroup({
   const links = items.map((n) => {
     const count = n.count ? counts[n.count] : undefined;
     return (
-      <Link key={n.to} to={n.to} className="cx-nav-item" activeProps={{ "aria-current": "page" }}>
-        {n.label}
-        {n.count && count !== undefined && count > 0 && (
-          <span className="cx-nav-count" title={COUNT_TITLE[n.count](count)}>
-            {num(count)}
-          </span>
-        )}
-      </Link>
+      <Tip key={n.to} text={HELP[n.label]?.what} placement="right">
+        <Focusable>
+          <Link to={n.to} className="cx-nav-item" activeProps={{ "aria-current": "page" }}>
+            {n.label}
+            {n.count && count !== undefined && count > 0 && (
+              <span className="cx-nav-count" title={COUNT_TITLE[n.count](count)}>
+                {num(count)}
+              </span>
+            )}
+          </Link>
+        </Focusable>
+      </Tip>
     );
   });
   const id = `cx-nav-${name.toLowerCase()}`;
@@ -357,8 +364,11 @@ function MenuBar({ counts }: { counts: Record<Counted, number | undefined> }) {
                   onAction={(key) => navigate({ to: key as NavItem["to"] })}
                 >
                   {g.items.map((n) => (
-                    <MenuItem key={n.to} id={n.to} className="cx-menu-item">
-                      {n.label}
+                    <MenuItem key={n.to} id={n.to} className="cx-menu-item" textValue={n.label}>
+                      <Text slot="label">{n.label}</Text>
+                      <Text slot="description" className="cx-menu-what">
+                        {HELP[n.label]?.what}
+                      </Text>
                     </MenuItem>
                   ))}
                 </Menu>
@@ -372,14 +382,18 @@ function MenuBar({ counts }: { counts: Record<Counted, number | undefined> }) {
             {g.items.map((n) => {
               const count = n.count ? counts[n.count] : undefined;
               return (
-                <Link key={n.to} to={n.to} className="cx-menubar-item" activeProps={{ "aria-current": "page" }}>
-                  {n.label}
-                  {n.count && count !== undefined && count > 0 && (
-                    <span className="cx-nav-count" title={COUNT_TITLE[n.count](count)}>
-                      {num(count)}
-                    </span>
-                  )}
-                </Link>
+                <Tip key={n.to} text={HELP[n.label]?.what}>
+                  <Focusable>
+                    <Link to={n.to} className="cx-menubar-item" activeProps={{ "aria-current": "page" }}>
+                      {n.label}
+                      {n.count && count !== undefined && count > 0 && (
+                        <span className="cx-nav-count" title={COUNT_TITLE[n.count](count)}>
+                          {num(count)}
+                        </span>
+                      )}
+                    </Link>
+                  </Focusable>
+                </Tip>
               );
             })}
           </div>
@@ -393,6 +407,7 @@ function MenuBar({ counts }: { counts: Record<Counted, number | undefined> }) {
 export function Shell() {
   const api = useApi();
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [helpOpen, setHelpOpen] = useState(false);
   const [navOpen, setNavOpen] = usePaneOpen(NAV_OPEN_KEY);
   const navTop = useLayout((s) => s.nav) === "top";
   const hello = useHello();
@@ -435,6 +450,9 @@ export function Shell() {
     tests: useCount(ws?.id, "tests"),
     notes: useCount(ws?.id, "notes"),
   };
+  const screenHere = useRouterState({
+    select: (s) => NAV.find((n) => s.location.pathname.startsWith(n.to))?.label,
+  });
   const job = live.jobs[0];
   const watch = live.watch;
 
@@ -525,6 +543,9 @@ export function Shell() {
           <span>Go to symbol, file or command</span>
           <kbd className="cx-kbd">{paletteKey}</kbd>
         </button>
+        <Button className="cx-button cx-help-open" onPress={() => setHelpOpen(true)}>
+          Help
+        </Button>
       </header>
       {navTop ? (
         <MenuBar counts={counts} />
@@ -587,7 +608,8 @@ export function Shell() {
         )}
       </footer>
       {workspaces && hello.isSuccess && <Approvals workspaces={workspaces} />}
-      <CommandPalette isOpen={paletteOpen} onOpenChange={setPaletteOpen} />
+      <CommandPalette isOpen={paletteOpen} onOpenChange={setPaletteOpen} onHelp={() => setHelpOpen(true)} />
+      <HelpDialog isOpen={helpOpen} onOpenChange={setHelpOpen} here={screenHere} />
     </div>
   );
 }
