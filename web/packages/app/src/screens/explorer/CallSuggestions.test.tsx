@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { App } from "../../App.tsx";
 import { openTab } from "./inspectorTabs.ts";
 
-const LLM = { route: "local", model: "qwen", base_url: "http://127.0.0.1:11434/v1", cli: "codeithax llm set" };
+const LLM = { route: "local", model: "qwen", base_url: "http://127.0.0.1:11434/v1", cli: "codeithax llm setup" };
 
 const PICK = {
   id: "c1",
@@ -40,7 +40,7 @@ function app(opts: { llm?: Record<string, unknown>; items?: unknown[]; start?: "
     const p = url.pathname;
     if (p === "/api/v1/hello") return json(200, { version: "0.1.0" });
     if (p === "/api/v1/ws") return json(200, [{ id: "w1", name: "shapes", root: "/s", watch: "off" }]);
-    if (p === "/api/v1/llm") return json(200, opts.llm ?? { route: null, cli: "codeithax llm set" });
+    if (p === "/api/v1/llm") return json(200, opts.llm ?? { route: null, cli: "codeithax llm setup" });
     if (p === "/api/v1/ws/w1/symbol")
       return json(200, {
         id: `py:${path}:area`,

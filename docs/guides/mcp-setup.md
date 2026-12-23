@@ -77,12 +77,14 @@ full path of `codeithax` (`which codeithax` or `where codeithax`).
 
 ## What agents may do
 
-Reading is always allowed. Three tools run code or write data, and they follow a per-folder policy:
+Reading is always allowed. Five tools run code or write data, and they follow a per-folder policy:
 
 | Tool | Default | What it does |
 |---|---|---|
 | `run_tests` | ask | runs tests in a trusted folder |
 | `add_note` | ask | pins a note to a symbol |
+| `save_summary` | ask | saves a README draft, which you then review |
+| `save_explanation` | ask | saves its guesses about an error's cause, for you to check |
 | `run_block` | deny | calls one function with arguments the agent chooses |
 
 "Ask" puts an approval prompt in the Code-Ithax UI. The agent retries with the approval once you
@@ -110,12 +112,26 @@ draft come from docstrings; the ones you approved come first, and `explore` uses
 Every answer is compact JSON of at most about 4,000 tokens. When a list was longer, the answer says so in
 `cut`, and the agent reads on with `more`.
 
-Some clients load the description of every tool before the first question, about 9,300 tokens for all 49.
-For those, start the server with 15 tools, about 2,700 tokens:
+Some clients load the description of every tool before the first question, about 10,600 tokens for all 52.
+For those, start the server with 15 tools, about 3,000 tokens:
 
 ```json
 { "mcpServers": { "code-ithax": { "command": "codeithax", "args": ["mcp", "--tools", "core"] } } }
 ```
+
+## Use your agent's plan for AI features
+
+Code-Ithax can ask a model itself when you give it an API key or a local model: run `codeithax llm setup`.
+You do not need either if you pay for a coding agent such as Claude Code. Ask the agent instead, and the work
+counts on your plan with it:
+
+- "Use code-ithax to explain error ID: read get_error_context, then save the likely causes with
+  save_explanation." The causes show on the **Errors** screen, under **Possible causes**.
+- "Use code-ithax to write a README for the folder `src/api`: read get_summary_context, then save it with
+  save_summary." The draft waits on the **Summaries** screen.
+
+Both screens have these words ready to copy, with the ID and folder filled in. Code-Ithax never sees your
+sign-in to the agent.
 
 ## Good first questions
 

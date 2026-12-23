@@ -172,6 +172,8 @@ class RemoteBackend:
         "agent_save_summary": ("POST", "/api/v1/ws/{workspace}/summaries/agent-save"),
         "trace_error": ("POST", "/api/v1/ws/{workspace}/errors"),
         "error_suspects": ("GET", "/api/v1/ws/{workspace}/errors/{error_id}/suspects"),
+        "error_context": ("GET", "/api/v1/ws/{workspace}/errors/{error_id}/context"),
+        "agent_save_explanation": ("POST", "/api/v1/ws/{workspace}/errors/{error_id}/agent-explain"),
         "error_graph": ("GET", "/api/v1/ws/{workspace}/errors/{error_id}/graph"),
     }
     # Methods whose arguments go in a JSON body (test ids may hold commas).
@@ -181,6 +183,7 @@ class RemoteBackend:
             "agent_add_note",
             "agent_run_block",
             "agent_save_summary",
+            "agent_save_explanation",
             "trace_error",
             "impact",
             "query_graph",
@@ -235,9 +238,10 @@ class RemoteBackend:
         verb, path = self.ROUTES[method]
         if "workspace" in params:
             params["workspace"] = await self._workspace_id(params["workspace"])
-        path = path.format(**{k: _path_part(k, v) for k, v in params.items() if "{" + k + "}" in path})
+        in_path = {k: _path_part(k, v) for k, v in params.items() if "{" + k + "}" in path}
+        path = path.format(**in_path)
         if method in self.BODY:
-            body = {k: v for k, v in params.items() if k != "workspace" and v is not None}
+            body = {k: v for k, v in params.items() if k not in in_path and v is not None}
             r = await self.client.request(verb, path, json=body)
             self._raise(r)
             return r.json()
@@ -1043,6 +1047,32 @@ def build_mcp(backend: Backend, tools: Literal["all", "core"] = "all") -> MCPSer
     )
     async def error_suspects(*, workspace: str = "", error_id: str, limit: int = 20) -> Any:
         return await backend.call("error_suspects", workspace=workspace, error_id=error_id, limit=limit)
+
+    @tool(
+        description="What an explanation of a traced error is written from: the error, its path, and the top "
+        "five suspects with their reasons, code and latest change. 'how_to_answer' says what to give "
+        "save_explanation."
+    )
+    async def get_error_context(*, workspace: str = "", error_id: str) -> Any:
+        return await backend.call("error_context", workspace=workspace, error_id=error_id)
+
+    @tool(
+        description="Save your explanation of a traced error, for the user to see beside it in Code-Ithax and "
+        "check: 1 to 8 hypotheses about its cause, likeliest first, each with title, why, symbol_id (a "
+        "suspect from get_error_context, or null), check and optionally case. They are kept as suggestions. "
+        "By default the user must allow each save: on state 'pending', tell the user, and once they allow it "
+        "call again with the same arguments and the approval_id."
+    )
+    async def save_explanation(
+        *, workspace: str = "", error_id: str, hypotheses: list[dict[str, Any]], approval_id: str | None = None
+    ) -> Any:
+        return await backend.call(
+            "agent_save_explanation",
+            workspace=workspace,
+            error_id=error_id,
+            hypotheses=hypotheses,
+            approval_id=approval_id,
+        )
 
     @tool(
         description="The path of a traced error (its id from trace_error) on the code graph: 'path' lists its "
