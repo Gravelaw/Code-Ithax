@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from codeithax import API_VERSION, __version__
+from codeithax.core.errors import CodeIthaxError
 from codeithax.core.paths import RuntimeFolderError, home, logs_dir, prove_token, runtime_dir
 from codeithax.core.policy import GATED_TOOLS
 from codeithax.store.db import MIN_SQLITE, sqlite_capabilities
@@ -183,6 +184,43 @@ def cmd_mcp(args: argparse.Namespace) -> int:
     mcp = build_mcp(RemoteBackend(f"http://127.0.0.1:{info['port']}", info["token"], here), args.tools)
     mcp.run("stdio")
     return 0
+
+
+def cmd_rules(args: argparse.Namespace) -> int:
+    """Index the folder and print what breaks its folder rules: 1 when something does, for CI (STATS-10)."""
+    from codeithax.core.logging import setup_logging
+    from codeithax.index.indexer import index_workspace
+    from codeithax.services import rules
+    from codeithax.services.workspaces import WorkspaceRegistry
+
+    setup_logging(logs_dir(), "WARNING", to_stderr=True)
+    reg = WorkspaceRegistry()
+    try:
+        ws = reg.open(Path(args.folder))
+        index_workspace(ws.root, ws.store)
+        with ws.store.snapshot():
+            got = rules.check(ws, "", sys.maxsize)
+    except CodeIthaxError as e:
+        print(f"codeithax rules: {e}", file=sys.stderr)
+        return 2
+    finally:
+        reg.close_all()
+    if got["error"]:
+        print(f"codeithax rules: {got['error']}", file=sys.stderr)
+        return 2
+    for rule in got["items"]:
+        says = f"{rule['folder']} {rule['kind'].replace('_', ' ')} {', '.join(rule['to'])}"
+        for folder in rule["missing"]:
+            print(f"{says}: no indexed file is in {folder}", file=sys.stderr)
+        for b in rule["breaks"]:
+            why = f" ({rule['why']})" if rule["why"] else ""
+            print(f"{b['path']}:{b['line'] or 1}: uses {b['to']}, but {says}{why}")
+    if got["skipped"]:
+        print(f"codeithax rules: {got['skipped']} entries of {rules.FILE} are not rules", file=sys.stderr)
+    print(f"{len(got['items'])} rules, {got['count']} breaks")
+    if got["count"]:
+        return 1
+    return 2 if got["skipped"] or any(r["missing"] for r in got["items"]) else 0  # a rule that checks nothing
 
 
 def cmd_index(args: argparse.Namespace) -> int:
@@ -488,6 +526,10 @@ def build_parser() -> argparse.ArgumentParser:
     i = sub.add_parser("index", help="index a folder once and print counts")
     i.add_argument("folder", help="the project folder")
     i.set_defaults(fn=cmd_index)
+
+    r = sub.add_parser("rules", help="check which folders use which against .codeithax/rules.json (for CI)")
+    r.add_argument("folder", help="the project folder")
+    r.set_defaults(fn=cmd_rules)
 
     d = sub.add_parser("doctor", help="check Python, SQLite, FTS5 and grammars")
     d.add_argument("--json", action="store_true", help="print the checks as JSON")

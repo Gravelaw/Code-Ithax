@@ -703,7 +703,8 @@ def build_mcp(backend: Backend, tools: Literal["all", "core"] = "all") -> MCPSer
         "cycles between files, functions and methods nothing in the project calls or references (special "
         "methods and main left out; a function only a framework calls is listed too; one that only disputed "
         "calls reach is in disputed_items, since it is not known to be unused), files that failed to "
-        "index or parsed with errors, and notes waiting for review. Each list gives its first `limit` items."
+        "index or parsed with errors, notes waiting for review, and rules: which folders may use which (the project's "
+        ".codeithax/rules.json), each with the files that break it. Each list gives its first `limit` items."
     )
     async def get_project_health(*, workspace: str = "", path_prefix: str = "", limit: int = 20) -> Any:
         return await backend.call("project_health", workspace=workspace, path_prefix=path_prefix, limit=limit)

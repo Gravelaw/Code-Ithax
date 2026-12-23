@@ -2449,6 +2449,20 @@ class Store:
         )
         return [(str(r[0]), str(r[1]), EdgeKind(r[2]).name.lower(), int(r[3]), int(r[4])) for r in rows]
 
+    def first_link(self, source: str, target: str, kinds: Sequence[EdgeKind], least: Confidence) -> dict[str, Any]:
+        """The first line of the file ``source`` that uses the file ``target``, and the symbol it is in."""
+        marks = ",".join("?" * len(kinds))
+        rows = self._read(
+            f"""SELECT si.s, MIN(ev.line) FROM idx.files sf JOIN idx.symbols s ON s.file_id=sf.id
+                JOIN idx.edges e ON e.src=s.sid AND e.state=0 AND e.kind IN ({marks}) AND e.confidence>=?
+                JOIN idx.symbols d ON d.sid=e.dst JOIN idx.files df ON df.id=d.file_id
+                JOIN idx.edge_evidence ev ON ev.edge_id=e.id AND ev.file_id=sf.id JOIN idx.strs si ON si.id=s.sid
+                WHERE sf.path_sid=(SELECT id FROM idx.strs WHERE s=?)
+                  AND df.path_sid=(SELECT id FROM idx.strs WHERE s=?)""",
+            (*[int(k) for k in kinds], int(least), source, target),
+        )
+        return {"symbol_id": rows[0][0], "line": rows[0][1]}  # SQLite takes the symbol from the row of the minimum
+
     def file_subprojects(self) -> dict[str, str]:
         """Path -> the sub-project of every file with facts ('' when it is in none)."""
         rows = self._read(

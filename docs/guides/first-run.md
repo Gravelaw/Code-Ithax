@@ -96,6 +96,10 @@ indexed again as you work (`--no-watch` turns that off).
 To index without the UI, for example to check that a project parses, run `codeithax index path/to/project`.
 It prints the counts of files, symbols and edges.
 
+A project with layers can say which folders may use which: Project stats, "Folder rules". The rules are in
+`.codeithax/rules.json`, so commit that file to share them. `codeithax rules path/to/project` prints what breaks them
+and ends with an error, so a CI job can run it.
+
 ## 3. Find your way around
 
 For a guided walk through every step below on a sample project, see the [tutorial](tutorial.md).

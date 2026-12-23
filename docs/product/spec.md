@@ -186,6 +186,7 @@ Requirements are grouped by feature area. Priority: **Must** = needed for 1.0, *
 | STATS-07 | Show health counts: dependency cycles, orphan code, files that failed to parse, notes needing review. | Should |
 | STATS-08 | Save a stats snapshot per commit and show trends over time. | Should |
 | STATS-09 | Export stats as JSON and CSV, and produce them headless in CI with `codeithax stats`. | Could |
+| STATS-10 | Folder rules: say which folders may use which, in a file the team shares; show what breaks a rule after every index pass, and fail a CI job that breaks one. | Could |
 
 ### VS Code extension (VSC)
 

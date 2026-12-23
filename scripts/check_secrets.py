@@ -22,6 +22,7 @@ KINDS = {
     "Anthropic or OpenAI key": r"(?<![\w-])sk-[\w-]{20,}",
     "GitHub token": r"(?<!\w)(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_\w{20,})",
     "GitLab token": r"(?<![\w-])glpat-[\w-]{20,}",
+    "Stripe key": r"(?<!\w)[sr]k_live_[A-Za-z0-9]{16,}",
     "AWS key": r"(?<!\w)(?:AKIA|ASIA)[0-9A-Z]{16}(?!\w)",
     "Google key": r"(?<!\w)AIza[\w-]{35}",
     "Slack token": r"(?<!\w)xox[abeprs]-[A-Za-z0-9-]{10,}",
@@ -37,8 +38,10 @@ KINDS = {
 KNOWN = re.compile("|".join(f"(?P<k{i}>{p})" for i, p in enumerate(KINDS.values())))
 # Any other service's: a long random value, in quotes or up to the next space, under a name that says what it is.
 NAMED = re.compile(
-    r"(?i)(?:api_?-?key|access_?-?key|secret|token|passw(?:or)?d|credential)\w{0,40}[\"']?\s*[:=]\s*(?:[\"']([\w+/=.-]{20,})[\"']"
-    r"|([\w+/=.-]{20,})(?=\s|\Z))"
+    r"(?i)(?:(?:api|access|private)_?-?key|secret|token|passw(?:or)?d|credential)\w{0,40}[\"']?"
+    r"\s*(?::\s*[A-Za-z_][\w.\[\]| ]{0,40}=|[:=])\s*"  # `token: str = ...` too
+    r"(?:[\"']([\w+/=.-]{20,})[\"']|([\w+/=.-]{20,})(?=[\s\"',;)}]|\Z))"
+    r"|\bbearer ([\w+/=.-]{20,})"
 )
 FILES = re.compile(
     r"(?:^|/)(?:\.env(?:\.(?!example$|sample$)[^/]*)?|\.pypirc|\.netrc|id_(?:rsa|dsa|ecdsa|ed25519)|credentials?\.json"
@@ -64,6 +67,8 @@ def _random(value: str) -> bool:
 
 def secrets(text: str) -> list[tuple[int, str]]:
     """The line and kind of everything in ``text`` that looks like a credential."""
+    if "\0" in text:  # in UTF-16 every other byte of a key is one; in a binary file they stand between two values
+        return sorted({*secrets(text.replace("\0", "")), *secrets(text.replace("\0", " "))})
     found = [
         (m.start(), list(KINDS)[int((m.lastgroup or "k0")[1:])])
         for m in KNOWN.finditer(text)
@@ -72,7 +77,7 @@ def secrets(text: str) -> list[tuple[int, str]]:
     found += [
         (m.start(), "random value under a secret's name")
         for m in NAMED.finditer(text)
-        if not _example(value := m.group(1) or m.group(2)) and _random(value)
+        if not _example(value := m.group(1) or m.group(2) or m.group(3)) and _random(value)
     ]
     return sorted({(text.count("\n", 0, at) + 1, kind) for at, kind in found})
 
@@ -85,19 +90,19 @@ def _added(root: Path, base: str) -> Iterator[tuple[str, str]]:
     """What each commit after ``base`` says and added, by commit and file: a key that a later commit took out is
     pushed too. The person's own git settings must not hide a file here."""
     plain = ("-c", "core.quotePath=false", "-c", "diff.noprefix=false", "-c", "diff.mnemonicPrefix=false")
-    options = ("-p", "-m", "--no-color", "--no-ext-diff", "--no-textconv", "--src-prefix=a/", "--dst-prefix=b/")
-    log = _git(root, *plain, "log", *options, "--format=%x00%h%n%B", f"{base}..HEAD")
-    for commit in log.decode("utf-8", errors="replace").split("\0")[1:]:
-        said, *parts = re.split(r"(?m)^diff --git ", commit)
-        sha, message = said.split("\n", 1)
+    options = ("-m", "--text", "--no-color", "--no-ext-diff", "--no-textconv", "--src-prefix=a/", "--dst-prefix=b/")
+    for sha in _git(root, "rev-list", "--abbrev-commit", f"{base}..HEAD").decode().split():
+        shown = _git(root, *plain, "show", *options, "--format=%B", sha).decode("utf-8", errors="replace")
+        message, *parts = re.split(r"(?m)^diff --git ", shown)
         yield f"{sha} its message", message
         for part in parts:
-            if "\ndeleted file mode" in part:
+            head, _, body = part.partition("\n@@ ")
+            if "\ndeleted file mode" in head:
                 continue
-            # The first line, as an empty or binary file has no other with its name; quoted when it has odd characters.
-            name = re.match(r'.* "?b/(.*?)"?\n', part)
-            lines = [line[1:] for line in part.splitlines() if line.startswith("+") and not line.startswith("+++ ")]
-            yield f"{sha} {name[1] if name else part.splitlines()[0]}", "\n".join(lines)
+            # The first line, as an empty file has no other with its name; quoted when it has odd characters.
+            name = re.match(r'.* "?b/(.*?)"?\n', head + "\n")
+            lines = [line[1:] for line in body.split("\n") if line.startswith("+")]
+            yield f"{sha} {name[1] if name else head.splitlines()[0]}", "\n".join(lines)
 
 
 def check(root: Path, base: str = "origin/main") -> list[str]:
@@ -109,7 +114,9 @@ def check(root: Path, base: str = "origin/main") -> list[str]:
             continue
         if FILES.search(path):
             bad.append(f"{path}: a file that holds credentials")
-        elif file.stat().st_size <= MAX_FILE:
+        elif file.stat().st_size > MAX_FILE:
+            bad.append(f"{path}: too large to search ({MAX_FILE:,} bytes at most)")
+        else:
             text = file.read_bytes().decode("utf-8", errors="replace")
             bad += [f"{path}:{line}: {kind}" for line, kind in secrets(text)]
     known = subprocess.run(["git", "-C", str(root), "rev-parse", "-q", "--verify", base], capture_output=True)

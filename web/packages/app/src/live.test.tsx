@@ -515,6 +515,29 @@ describe("saved view events", () => {
   });
 });
 
+describe("folder rule events", () => {
+  it("reads the workspace's health again when a rule is added or deleted (STATS-10)", () => {
+    const client = new QueryClient();
+    const [mine, other]: [QueryKey, QueryKey] = [
+      ["stats-health", "w1", "app"],
+      ["stats-health", "w2", ""],
+    ];
+    client.setQueryData(mine, {});
+    client.setQueryData(other, {});
+    applyEvent(client, {
+      seq: 1,
+      at: "2026-12-23T00:00:00Z",
+      type: "rules.changed",
+      workspace: "w1",
+      data: { rule: "r1" },
+    });
+    expect([client.getQueryState(mine)?.isInvalidated, client.getQueryState(other)?.isInvalidated]).toEqual([
+      true,
+      false,
+    ]);
+  });
+});
+
 describe("bookmark events", () => {
   it("marks the workspace's bookmarks stale when one follows its code or loses it (ADPT-08)", () => {
     const client = new QueryClient();

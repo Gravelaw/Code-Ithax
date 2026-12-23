@@ -5397,6 +5397,9 @@
           "path_prefix": {
             "type": "string"
           },
+          "rules": {
+            "$ref": "#/components/schemas/RulesOut"
+          },
           "unreadable": {
             "$ref": "#/components/schemas/UnreadableOut"
           },
@@ -5409,7 +5412,8 @@
           "cycles",
           "unused",
           "unreadable",
-          "notes_needing_review"
+          "notes_needing_review",
+          "rules"
         ],
         "type": "object"
       },
@@ -5578,6 +5582,204 @@
           "limit",
           "offset",
           "items"
+        ],
+        "type": "object"
+      },
+      "RuleBreakOut": {
+        "properties": {
+          "kinds": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "line": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "path": {
+            "type": "string"
+          },
+          "symbol_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "to": {
+            "type": "string"
+          },
+          "uses": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "path",
+          "to",
+          "kinds",
+          "uses",
+          "line",
+          "symbol_id"
+        ],
+        "type": "object"
+      },
+      "RuleIn": {
+        "additionalProperties": false,
+        "properties": {
+          "folder": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "may_not_use",
+              "may_only_use"
+            ],
+            "type": "string"
+          },
+          "to": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "why": {
+            "default": "",
+            "type": "string"
+          }
+        },
+        "required": [
+          "folder",
+          "kind",
+          "to"
+        ],
+        "type": "object"
+      },
+      "RuleOut": {
+        "properties": {
+          "folder": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "may_not_use",
+              "may_only_use"
+            ],
+            "type": "string"
+          },
+          "to": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "why": {
+            "default": "",
+            "type": "string"
+          }
+        },
+        "required": [
+          "folder",
+          "kind",
+          "to",
+          "id"
+        ],
+        "type": "object"
+      },
+      "RuleResultOut": {
+        "properties": {
+          "breaks": {
+            "items": {
+              "$ref": "#/components/schemas/RuleBreakOut"
+            },
+            "type": "array"
+          },
+          "count": {
+            "type": "integer"
+          },
+          "folder": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "may_not_use",
+              "may_only_use"
+            ],
+            "type": "string"
+          },
+          "missing": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "to": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "why": {
+            "default": "",
+            "type": "string"
+          }
+        },
+        "required": [
+          "folder",
+          "kind",
+          "to",
+          "id",
+          "missing",
+          "count",
+          "breaks"
+        ],
+        "type": "object"
+      },
+      "RulesOut": {
+        "properties": {
+          "count": {
+            "type": "integer"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/RuleResultOut"
+            },
+            "type": "array"
+          },
+          "skipped": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "count",
+          "items",
+          "skipped",
+          "error"
         ],
         "type": "object"
       },
@@ -12973,6 +13175,94 @@
         "summary": "References"
       }
     },
+    "/api/v1/ws/{ws}/rules": {
+      "post": {
+        "description": "Add a folder rule to `.codeithax/rules.json` (STATS-10): what a folder may not use, or all it may\nuse. 409 when it is there already, or when the file cannot be read. `GET /stats/health` checks them.",
+        "operationId": "add_rule_api_v1_ws__ws__rules_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ws",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RuleIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RuleOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Add Rule"
+      }
+    },
+    "/api/v1/ws/{ws}/rules/{rule_id}": {
+      "delete": {
+        "operationId": "delete_rule_api_v1_ws__ws__rules__rule_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ws",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "rule_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Rule"
+      }
+    },
     "/api/v1/ws/{ws}/settings": {
       "get": {
         "operationId": "get_ws_settings_api_v1_ws__ws__settings_get",
@@ -13269,7 +13559,7 @@
     },
     "/api/v1/ws/{ws}/stats/health": {
       "get": {
-        "description": "Health counts under a folder or file (STATS-07): import cycles between files, functions and\nmethods nothing in the project uses, files that failed to index or parsed with errors, and notes\nwaiting for review; each with its first ``limit`` items.",
+        "description": "Health counts under a folder or file (STATS-07): import cycles between files, functions and\nmethods nothing in the project uses, files that failed to index or parsed with errors, and notes\nwaiting for review; and what breaks each folder rule (STATS-10); each with its first ``limit`` items.",
         "operationId": "project_health_api_v1_ws__ws__stats_health_get",
         "parameters": [
           {

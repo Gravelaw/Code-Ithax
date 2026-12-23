@@ -634,8 +634,19 @@ def create_app(services: Services, token: str, port: int, webui: Path = WEBUI) -
     async def project_health(ws: str, prefix: str = "", limit: int = 20) -> dict[str, Any]:
         """Health counts under a folder or file (STATS-07): import cycles between files, functions and
         methods nothing in the project uses, files that failed to index or parsed with errors, and notes
-        waiting for review; each with its first ``limit`` items."""
+        waiting for review; and what breaks each folder rule (STATS-10); each with its first ``limit`` items."""
         return await call(services.project_health, ws, prefix, limit)
+
+    @app.post("/api/v1/ws/{ws}/rules", response_model=m.RuleOut, status_code=201)
+    async def add_rule(ws: str, body: m.RuleIn) -> dict[str, Any]:
+        """Add a folder rule to `.codeithax/rules.json` (STATS-10): what a folder may not use, or all it may
+        use. 409 when it is there already, or when the file cannot be read. `GET /stats/health` checks them."""
+        return await call(services.add_rule, ws, body.folder, body.kind, body.to, body.why)
+
+    @app.delete("/api/v1/ws/{ws}/rules/{rule_id}", status_code=204)
+    async def delete_rule(ws: str, rule_id: str) -> Response:
+        await call(services.delete_rule, ws, rule_id)
+        return Response(status_code=204)
 
     @app.get("/api/v1/ws/{ws}/notes", response_model=m.NotesOut)
     async def list_notes(
