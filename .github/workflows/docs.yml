@@ -12,6 +12,8 @@ on:
       - "mkdocs.yml"
       - "scripts/build_docs.sh"
       - "scripts/gen_reference.py"
+      - "pyproject.toml" # the versions the site is built with
+      - "uv.lock"
       - ".github/workflows/docs.yml"
   workflow_dispatch:
 

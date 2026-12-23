@@ -70,7 +70,10 @@ def test_a_server_that_does_not_start_or_is_missing_fails(
 def test_what_fails_is_named_without_a_path(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    said = f"[ok ] python: 3.13\n[ERR] runtime folder: {tmp_path} is not a folder of this user\n[ERR] fts5\n"
+    said = (
+        f"[ok ] python: 3.13\n[FAIL] runtime folder: {tmp_path} is not a folder of this user  (fix: move it)\n"
+        "[FAIL] websocket library  (fix: reinstall codeithax (websockets))\n[FAIL] fts5\n"
+    )
 
     def doctor(args: list[str], **_: object) -> subprocess.CompletedProcess[str]:
         return subprocess.CompletedProcess(args, 1, stdout=said, stderr="")
@@ -79,8 +82,47 @@ def test_what_fails_is_named_without_a_path(
     monkeypatch.setattr(check, "wait_for", lambda ask, seconds=0.5: None)
     assert check.main(["--command", sys.executable, "--folder", str(tmp_path)]) == 1
     out = capsys.readouterr().out
-    assert "finds nothing wrong: runtime folder, fts5, run `codeithax doctor` to see why" in out
+    assert "finds nothing wrong: runtime folder, websocket library, fts5, run `codeithax doctor` to see why" in out
     assert str(tmp_path) not in out
     assert check.main(["--command", sys.executable, "--folder", str(tmp_path / "missing")]) == 1
+    err = capsys.readouterr().err
+    assert "--folder is not a folder" in err and str(tmp_path) not in err
+    assert check.main(["--command", str(tmp_path / "codeithax")]) == 1
+    err = capsys.readouterr().err
+    assert "Install it on this machine first" in err and str(tmp_path) not in err
+
+
+@pytest.mark.parametrize("refused", ["looking", "home", "project"])
+def test_a_folder_that_refuses_is_said_without_a_path(
+    refused: str, tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def no(*_: object, **__: object) -> bool:
+        raise PermissionError(13, "Permission denied", str(tmp_path))
+
+    made = check.tempfile.TemporaryDirectory
+    homes = tmp_path / "homes"
+    homes.mkdir()
+
+    def make(prefix: str, dir: Path | None = None, ignore_cleanup_errors: bool = False) -> object:
+        return no() if refused in ("home" if "home" in prefix else "project") else made(prefix=prefix, dir=homes)
+
+    if refused == "looking":
+        monkeypatch.setattr(check.Path, "is_dir", no)
+    monkeypatch.setattr(check.tempfile, "TemporaryDirectory", make)
+    assert check.main(["--command", sys.executable, "--folder", str(tmp_path)]) == 1
+    err = capsys.readouterr().err
+    assert "Can you write there?" in err and str(tmp_path) not in err
+    assert not list(homes.iterdir()), "the first folder goes when the second cannot be made"
+
+
+def test_a_program_that_cannot_start_is_said_without_a_path(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def gone(*_: object, **__: object) -> None:
+        raise FileNotFoundError(2, "No such file or directory", str(tmp_path / "codeithax"))
+
+    monkeypatch.setattr(check.subprocess, "run", gone)
+    assert check.main(["--command", sys.executable, "--folder", str(tmp_path)]) == 1
     both = capsys.readouterr()
-    assert "--folder is not a folder" in both.err and str(tmp_path) not in both.out + both.err
+    assert "[FAIL] the program starts: it was found but could not be started" in both.out
+    assert str(tmp_path) not in both.out + both.err

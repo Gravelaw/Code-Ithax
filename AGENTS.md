@@ -22,7 +22,8 @@ that safe to review.
    the PR number, head SHA and checkout path and nothing else: no extra rules and none of the author's reasoning. The
    reviewer reads this file and the docs it names as they are on `main`, so a PR that edits them is
    reviewed against the rules it changes. One review per head; a second run only if the first
-   failed or returned no parseable result. The author posts its findings word for word as one PR review
+   failed or returned no parseable result. If that one fails too, or no reviewer can run, the pull request
+   waits, and only the owner may merge it without a review. The author posts its findings word for word as one PR review
    whose body starts `Claude review of <head sha>` and quotes the prompt, with one inline comment per
    P0, P1 or P2 finding (a finding outside the diff goes in the body), or the body "no major issues". If
    GitHub refuses the review, post the same text as one PR comment with numbered findings and answer
@@ -79,6 +80,10 @@ that safe to review.
   stay owned by CODEOWNERS. Changing who reviews, or how, is a person's call.
 - **Clean room.** Do not copy code from other code-intelligence projects (GPL or otherwise). Read docs,
   not source, and never paste code from a repository whose licence is not on the allowlist.
+- **No credentials.** No API key, dev key, token, password or private key goes into any branch, a test key
+  included (owner's rule, 2026-12-23). `scripts/check_secrets.py` runs in `scripts/check.sh` and in CI; a made-up
+  key in a test holds the word "example" or a run such as `abcdefgh`. A key that was pushed is revoked first and
+  removed after.
 - **Licences.** New dependencies must pass `scripts/check_licenses.py`. Exceptions are listed there with
   a reason (ADR-17).
 - **Trust.** Anything that runs project code (tests, builds, env probing, block runs) must call
@@ -114,13 +119,14 @@ What the reviewer does:
 2. Read, as they are on `main` (`git show origin/main:<path>`), this file and the docs under "Scope"
    that bear on the change; for changes under `web/`, also `design/system/` (e.g. `Screens.md` and the
    component READMEs).
-3. It may run tests at the head once it has read the diff and found nothing that reads files outside
-   the worktree or reaches the network, because tests run the PR's own code. It runs them only in a
+3. It may run tests at the head once it has read the diff, because tests run the PR's own code: not when the
+   diff adds code that reads files outside the worktree or reaches the network, or changes a manifest, a
+   lockfile, a `conftest.py` or the settings of a test runner. It runs them only in a
    scratch worktree (`git worktree add --detach <tmpdir> <head>`, removed afterwards), never in the
    shared checkout, and in one shell with the GitHub tokens unset:
    `env -u GH_TOKEN -u GITHUB_TOKEN -u GH_ENTERPRISE_TOKEN GH_CONFIG_DIR=<empty tmpdir> sh -c '<commands>'`,
-   where `<commands>` is `uv run pytest -q <path>`, or for `web/`
-   `cd web && pnpm install --frozen-lockfile && pnpm tokens && pnpm api && pnpm --filter <package> exec vitest run <path>`,
+   where `<commands>` starts with `cd <tmpdir> &&` and goes on with `uv run --frozen pytest -q <path>`, or for `web/`
+   `cd web && pnpm install --frozen-lockfile --ignore-scripts && pnpm tokens && pnpm api && pnpm --filter <package> exec vitest run <path>`,
    with `<package>` the package that holds the test (`@codeithax/app`, `@codeithax/ui-core`,
    `codeithax` (the VS Code extension) or `@codeithax/api-client`) and `<path>` relative to that package.
    This hides the tokens from the environment only; it is not a sandbox. It changes no tracked file,
