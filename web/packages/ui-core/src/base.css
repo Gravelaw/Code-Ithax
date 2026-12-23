@@ -6,6 +6,10 @@ body {
   font-size: var(--type-body-size);
   line-height: var(--type-body-line);
 }
+/* A link in running text; a link drawn as something else (a rail entry, a button) sets its own colour. */
+:where(a) {
+  color: var(--accent);
+}
 :focus-visible {
   outline: var(--focus-ring-width) solid var(--focus-ring);
   outline-offset: var(--focus-ring-offset);

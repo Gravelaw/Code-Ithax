@@ -1832,6 +1832,52 @@ describe("focus graph", () => {
     expect(screen.getByRole("radio", { name: "Split" }).getAttribute("aria-checked")).toBe("true");
   });
 
+  it("folds the inspector in Split until it or a tab is asked for, and keeps the other views' fold", async () => {
+    const user = userEvent.setup();
+    const at = "/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area";
+    const history = createMemoryHistory({ initialEntries: [at] });
+    setup(at, { history });
+    const toggle = (words: string) => screen.findByRole("button", { name: words });
+    await toggle("Hide inspector");
+    await user.click(screen.getByRole("radio", { name: "Split" }));
+    await user.click(await toggle("Show inspector"));
+    await toggle("Hide inspector");
+    // Folded again for Split, and open as before in Graph.
+    await user.click(screen.getByRole("radio", { name: "Graph" }));
+    await toggle("Hide inspector");
+    await user.click(screen.getByRole("radio", { name: "Split" }));
+    await toggle("Show inspector");
+    // Another symbol does not open it; a link to a tab does.
+    act(() => history.push("/explorer?symbol=py%3Amain.py%3Asetup"));
+    await waitFor(() => expect(document.title).toContain("setup"));
+    await toggle("Show inspector");
+    act(() => history.push("/explorer?symbol=py%3Amain.py%3Asetup&tab=tests"));
+    await toggle("Hide inspector");
+    cleanup();
+    setup(`${at}&view=split&tab=run`);
+    await toggle("Hide inspector");
+  });
+
+  it("opens the inspector for a tab link that also starts Split's fold", async () => {
+    const user = userEvent.setup();
+    const at = "/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area";
+    // The editor panel waits in Split with no symbol open, then a command asks for a symbol's tab.
+    const history = createMemoryHistory({ initialEntries: ["/explorer?view=split"] });
+    setup("", { history });
+    await screen.findByRole("heading", { level: 1, name: "Explorer" });
+    act(() => history.push(`${at}&tab=tests`));
+    expect(await screen.findByRole("button", { name: "Hide inspector" })).toBeTruthy();
+    // Back in Graph and to Split again by hand, the same tab in the URL asks for nothing new.
+    await user.click(screen.getByRole("radio", { name: "Graph" }));
+    await user.click(screen.getByRole("radio", { name: "Split" }));
+    expect(await screen.findByRole("button", { name: "Show inspector" })).toBeTruthy();
+    // From Graph, one link that asks for Split and another tab.
+    await user.click(screen.getByRole("radio", { name: "Graph" }));
+    act(() => history.push(`${at}&view=split&tab=history`));
+    await waitFor(() => expect(screen.getByRole("radio", { name: "Split" }).getAttribute("aria-checked")).toBe("true"));
+    expect(screen.getByRole("button", { name: "Hide inspector" })).toBeTruthy();
+  });
+
   it("shows each use as code in Split and Code views, loads more on request, and hides it in Graph", async () => {
     const user = userEvent.setup();
     const requests = setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area&zoom=file");
@@ -2218,6 +2264,7 @@ describe("pruneCalls", () => {
       edges: [e("a", "b"), e("b", "c"), e("a", "d")],
       truncated: false,
       unfollowed: 0,
+      disputed: 0,
     });
     expect(pruneCalls(tree, NO_FILTERS)).toEqual({ kept: tree, hidden: 0 });
     const { kept, hidden } = pruneCalls(tree, { ...NO_FILTERS, symbols: ["function"] });
@@ -2245,6 +2292,7 @@ describe("buildCallTree", () => {
       edges: [e("a", "b"), e("b", "a")],
       truncated: false,
       unfollowed: 0,
+      disputed: 0,
     });
     expect(tree[0]?.node.id).toBe("b");
     expect(tree[0]?.children[0]?.node.id).toBe("a");

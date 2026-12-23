@@ -166,7 +166,7 @@ describe("bookmarks", () => {
     expect(seen.some((s) => s.method === "DELETE")).toBe(false);
     await user.click(within(card).getByRole("button", { name: "Delete" }));
     await user.click(within(card).getByRole("button", { name: "Delete this bookmark" }));
-    await waitFor(() => expect(within(inspector).queryByRole("article")).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("complementary", { name: "Inspector" })).toBeNull());
     expect(history.location.search).not.toContain("mark=");
     await waitFor(() => expect(within(list).getAllByRole("listitem")).toHaveLength(2));
   });

@@ -273,6 +273,7 @@ textarea.cx-input {
 }
 .cx-edge-row > * {
   min-width: 0;
+  overflow-wrap: anywhere; /* a name longer than the pane wraps inside it */
 }
 .cx-edge-row:hover {
   background: var(--hover);
@@ -548,7 +549,11 @@ textarea.cx-input {
   gap: var(--space-3);
   margin: var(--space-3) 0;
 }
-.cx-filters-toggle {
+/* The row's gap spaces its controls, so they line up. */
+.cx-explorer-toolbar > * {
+  margin: 0;
+}
+.cx-explorer-toolbar > .cx-filters-toggle {
   margin-left: auto;
 }
 .cx-edge-legend {

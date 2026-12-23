@@ -49,7 +49,7 @@ export function useNotes(ws: string, f: NoteFilters, enabled = true) {
   const api = useApi();
   return useQuery({
     queryKey: ["notes", ws, f],
-    enabled,
+    enabled: enabled && ws !== "", // the workspace list may still be loading
     queryFn: async () =>
       must((await api.GET("/api/v1/ws/{ws}/notes", { params: { path: { ws }, query: { ...f } } })).data),
   });

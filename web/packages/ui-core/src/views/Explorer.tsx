@@ -192,15 +192,28 @@ export function ExplorerScreen() {
     navigate({ to: "/explorer", search: {} });
     pick({ path, folder: false });
   };
-  // A note that disputed calls are hidden can turn them on; they are all low confidence, so that shows too.
-  const showDisputed = useCallback(() => setFilters((f) => ({ ...f, disputed: true, minConfidence: "low" })), []);
+  // "Show them" in a note on hidden disputed calls. Every other filter that could still hide them goes off too
+  // (they are low confidence calls, from any kind of symbol), so that the button never seems to do nothing.
+  const showDisputed = useCallback(
+    () =>
+      setFilters((f) => ({
+        ...NO_FILTERS,
+        kinds: ALL_KINDS.filter((k) => k === "calls" || f.kinds.includes(k)),
+        disputed: true,
+      })),
+    [],
+  );
   return (
     <ShowDisputed value={showDisputed}>
       <Panes
         title="Explorer"
         // With a symbol open the location bar names it, so the graph gets the heading's room.
         quietTitle={Boolean(symbol)}
+        // Split needs the width for the graph beside the code, and the graph shows what Relations lists, so
+        // there only a tab that is asked for opens the inspector.
+        foldInspector={Boolean(symbol) && mode === "split"}
         inspectorFor={symbol ? `${symbol}\n${tab ?? ""}` : undefined}
+        askedTab={symbol && tab ? `${symbol}\n${tab}` : undefined}
         meta={files.data ? `${files.data.length} files indexed` : undefined}
         // No inspector until a symbol is open (Screens.md "Explorer"): the search and summaries get the width.
         inspector={
