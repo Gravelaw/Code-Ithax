@@ -145,6 +145,17 @@ def checks(command: str, project: Path, home: Path) -> list[tuple[str, bool, str
             serve.wait()
 
 
+def two_folders(where: Path | None) -> tuple[tempfile.TemporaryDirectory[str], tempfile.TemporaryDirectory[str]]:
+    """A home of its own for the server, and a folder for the small project."""
+    # The server may still be closing a file as its folders go (Windows).
+    home = tempfile.TemporaryDirectory(prefix="codeithax-home-", ignore_cleanup_errors=True)
+    try:
+        return home, tempfile.TemporaryDirectory(prefix="codeithax-check-", dir=where, ignore_cleanup_errors=True)
+    except OSError:
+        home.cleanup()
+        raise
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
     ap.add_argument("--command", default="codeithax", help="the program, where it is not on PATH")
@@ -154,22 +165,19 @@ def main(argv: list[str] | None = None) -> int:
     if command is None:
         print("check_remote: the program is not on PATH here. Install it on this machine first.", file=sys.stderr)
         return 1
-    if args.folder and not args.folder.is_dir():
-        print("check_remote: --folder is not a folder here.", file=sys.stderr)
-        return 1
     try:
-        # The server may still be closing a file as its folders go (Windows).
-        place = tempfile.TemporaryDirectory(prefix="codeithax-check-", dir=args.folder, ignore_cleanup_errors=True)
+        if args.folder and not args.folder.is_dir():
+            print("check_remote: --folder is not a folder here.", file=sys.stderr)
+            return 1
+        own_home, place = two_folders(args.folder)
     except OSError:
-        print("check_remote: the small project could not be made in that folder. Can you write there?", file=sys.stderr)
+        where = "--folder or the temporary folder" if args.folder else "the temporary folder"
+        print(f"check_remote: no folder could be made in {where}. Can you write there?", file=sys.stderr)
         return 1
     in_container = Path("/.dockerenv").exists() or Path("/run/.containerenv").exists()
     machine = kind_of_machine(dict(os.environ), in_container)
     print(f"{machine}: {platform.system()} {platform.machine()}, Python {platform.python_version()}")
-    with (
-        tempfile.TemporaryDirectory(prefix="codeithax-home-", ignore_cleanup_errors=True) as home,
-        place as project,
-    ):
+    with own_home as home, place as project:
         found = checks(command, Path(project), Path(home))
     for says, ok, help_ in found:
         print(f"[{'ok' if ok else 'FAIL'}] {says}" + ("" if ok or not help_ else f": {help_}"))

@@ -91,10 +91,25 @@ def test_what_fails_is_named_without_a_path(
     err = capsys.readouterr().err
     assert "Install it on this machine first" in err and str(tmp_path) not in err
 
-    def refused(**_: object) -> None:
+
+@pytest.mark.parametrize("refused", ["looking", "home", "project"])
+def test_a_folder_that_refuses_is_said_without_a_path(
+    refused: str, tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def no(*_: object, **__: object) -> bool:
         raise PermissionError(13, "Permission denied", str(tmp_path))
 
-    monkeypatch.setattr(check.tempfile, "TemporaryDirectory", refused)
+    made = check.tempfile.TemporaryDirectory
+    homes = tmp_path / "homes"
+    homes.mkdir()
+
+    def make(prefix: str, dir: Path | None = None, ignore_cleanup_errors: bool = False) -> object:
+        return no() if refused in ("home" if "home" in prefix else "project") else made(prefix=prefix, dir=homes)
+
+    if refused == "looking":
+        monkeypatch.setattr(check.Path, "is_dir", no)
+    monkeypatch.setattr(check.tempfile, "TemporaryDirectory", make)
     assert check.main(["--command", sys.executable, "--folder", str(tmp_path)]) == 1
     err = capsys.readouterr().err
     assert "Can you write there?" in err and str(tmp_path) not in err
+    assert not list(homes.iterdir()), "the first folder goes when the second cannot be made"
