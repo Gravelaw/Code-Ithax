@@ -25,6 +25,7 @@ from typing import Any
 from urllib.parse import unquote
 
 from codeithax.index.ignore import IgnoreRules
+from codeithax.lang.cpp.adapter import HEADER_EXTENSIONS
 from codeithax.services import repo_files
 from codeithax.services.workspaces import Workspace
 from codeithax.store.repo import SymbolRow
@@ -45,7 +46,6 @@ _LINK = re.compile(r"\]\(\s*<?([^)\s>#?]+)")
 _HEADING = re.compile(r"^\s{0,3}#{1,6}\s")
 _ROW = re.compile(r"\s*\|")
 _UNDERLINE = re.compile(r"^([=\-~^\"'`#*+.])\1{2,}\s*$")
-_HEADERS = (".h", ".hh", ".hpp", ".hxx", ".inl", ".ipp", ".tpp")
 _STUBS = (".pyi", ".d.ts", ".d.mts", ".d.cts")
 _ITEM = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s")
 # A path, a dotted name (in C++ joined by `::`), or both joined by `:` or `::`, and maybe a call's brackets.
@@ -282,13 +282,18 @@ def _capitals_inside(name: str) -> bool:
     return any(map(str.isupper, name[1:])) and any(map(str.islower, name))
 
 
-def _same_cpp(symbol: SymbolRow, other: SymbolRow) -> bool:
-    """Whether a C++ name means both: overloads, a declaration and its definition, a class and its constructor."""
+def _in_header(s: SymbolRow) -> bool:
+    return s.lang == "cpp" and s.path.lower().endswith(HEADER_EXTENSIONS)
+
+
+def _same_cpp(symbol: SymbolRow, other: SymbolRow, declared: bool) -> bool:
+    """Whether a C++ name means both: overloads, a declaration and its definition, a class and its constructor.
+    ``declared`` says that a header has the symbol's name."""
     same = (symbol.qualname, f"{symbol.qualname}::{symbol.name}")
     if symbol.lang != "cpp" or other.lang != "cpp" or other.qualname not in same:
         return False
-    # Two source files may each have a function of their own by that name; a header is shared.
-    return symbol.path == other.path or any(s.path.lower().endswith(_HEADERS) for s in (symbol, other))
+    # Two source files may each have a function of their own by that name, unless a header declares it for both.
+    return declared or symbol.path == other.path or _in_header(other)
 
 
 def docs_for(ws: Workspace, index: DocIndex, symbol: SymbolRow, limit: int) -> dict[str, Any]:
@@ -304,12 +309,13 @@ def docs_for(ws: Workspace, index: DocIndex, symbol: SymbolRow, limit: int) -> d
         # a sample, a generated file or a type stub of that name.
         aside = ws.store.aside_files()
         aside |= {s.path for s in ws.store.symbols_called(symbol.name) if s.path.endswith(_STUBS)}
+        declared = any(_in_header(s) and s.qualname == symbol.qualname for s in ws.store.symbols_called(symbol.name))
         named = [
             s
             for name in {symbol.name, own, "__init__"}  # a package is called by its folder's name
             for s in ws.store.symbols_called(name)
             if s.id != symbol.id
-            and not _same_cpp(symbol, s)
+            and not _same_cpp(symbol, s, declared)
             and (name != "__init__" or name in (symbol.name, own) or s.kind == "module")  # not every constructor
         ]
         rivals = named if symbol.path in aside else [s for s in named if s.path not in aside]

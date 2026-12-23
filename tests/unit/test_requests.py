@@ -312,6 +312,22 @@ def test_a_prefix_belongs_to_the_router_of_its_function() -> None:
     assert routes == ["GET /users", "GET /admin/roles", "GET /outer/one", "GET /app/two"]
 
 
+def test_a_prefix_is_followed_through_global_and_nonlocal() -> None:
+    src = (
+        "from fastapi import APIRouter\n"
+        "def init():\n    global router\n    router = APIRouter(prefix='/x')\n"
+        "    def inner():\n        global other\n    other = APIRouter(prefix='/local')\n"
+        "@router.get('/a')\ndef a(): ...\n@other.get('/b')\ndef b(): ...\n"
+        "def outer():\n    r = None\n    def fill():\n        nonlocal r\n        r = APIRouter(prefix='/y')\n"
+        "    @r.get('/c')\n    def c(): ...\n"
+        "def far(p, q=None):\n    def mid():\n        def fill():\n            nonlocal p\n"
+        "            p = APIRouter(prefix='/z')\n    @p.get('/e')\n    def e(): ...\n"
+        "@r.get('/d')\ndef d(): ...\n"
+    )
+    routes = [e.detail for e in PythonAdapter().extract("api.py", src.encode()).entries]
+    assert routes == ["GET /x/a", "GET /b", "GET /y/c", "GET /z/e", "GET /d"]
+
+
 def test_a_query_added_to_the_path_is_not_part_of_its_last_word(tmp_path: Path, services: Services) -> None:
     api = (
         "from fastapi import FastAPI\napp = FastAPI()\n"
