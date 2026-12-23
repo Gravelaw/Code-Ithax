@@ -891,13 +891,26 @@ def build_mcp(backend: Backend, tools: Literal["all", "core"] = "all") -> MCPSer
         "removed between two versions, from_rev and to_rev each HEAD, HEAD~N or a commit id, or to_rev "
         "'working' for the working folder; only files under path_prefix that differ are read. A target is an "
         "ID when the file defines it or one indexed symbol has that name, else just the name used. A renamed "
-        "symbol keeps its edges. Reads git and the files only."
+        "symbol keeps its edges. Uses of names outside the project (libraries, builtins) are counted in `outside` "
+        "and listed only with include_outside. Reads git and the files only."
     )
     async def graph_changes(
-        *, workspace: str = "", from_rev: str = "HEAD~1", to_rev: str = "HEAD", path_prefix: str = "", limit: int = 1000
+        *,
+        workspace: str = "",
+        from_rev: str = "HEAD~1",
+        to_rev: str = "HEAD",
+        path_prefix: str = "",
+        limit: int = 1000,
+        include_outside: bool = False,
     ) -> Any:
         return await backend.call(
-            "graph_changes", workspace=workspace, from_rev=from_rev, to_rev=to_rev, path_prefix=path_prefix, limit=limit
+            "graph_changes",
+            workspace=workspace,
+            from_rev=from_rev,
+            to_rev=to_rev,
+            path_prefix=path_prefix,
+            limit=limit,
+            include_outside=include_outside,
         )
 
     @tool(

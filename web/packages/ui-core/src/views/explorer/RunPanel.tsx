@@ -306,16 +306,17 @@ export function RunPanel({ ws, id, method, lang = "py" }: { ws: string; id: stri
     setForCall(called ?? {});
     setMisfit(made && called ? undefined : { name, init: !made, call: !called });
   };
-  /** Shows the inputs as JSON, starting from what the fields hold. */
-  const writeJson = () => {
-    const now = named();
-    if (typeof now !== "string") load("", now);
-    setMisfit({ init: true, call: true });
-  };
   const typed = () => {
     const parsed = named();
     setInvalid(typeof parsed === "string" ? parsed : undefined);
     return typeof parsed === "string" ? undefined : parsed;
+  };
+  /** Shows the inputs as JSON, starting from what the fields hold. */
+  const writeJson = () => {
+    const now = typed(); // says what is wrong with a field it cannot read, which stays as typed
+    if (!now) return;
+    load("", now);
+    setMisfit({ init: true, call: true });
   };
   const result = run.job?.result as BlockResult | null | undefined;
   // A finished run of this case whose result an exported test can check.

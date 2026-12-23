@@ -102,6 +102,30 @@ def test_only_names_that_can_resolve_are_kept() -> None:
     assert uses(src) == {("Box.size", "reads", "sep", "os", None), ("Box.size", "reads", "LIMIT", None, None)}
 
 
+def test_a_constant_that_a_method_is_called_on_is_read() -> None:
+    src = (
+        "import re, os, conf\n"
+        "from other import WORDS, helper, Shop\n"
+        "P = re.compile('a')\n"
+        "class C:\n"
+        "    def go(self):\n        return P.sub('', 'x')\n"
+        "def f(x, Q):\n"
+        "    P.sub('', x); WORDS.get(1); conf.TABLE.get(2)\n"
+        "    os.path.join('a'); helper.run(); Shop.make(); C.go(1); C().go()\n"  # modules or classes: calls only
+        "    Q.go(); OTHER.x()\n"
+        "def g(P):\n    P.sub()\n"
+        "def h(x):\n    return [P.sub() for P in x]\n"
+        "P.sub('', 'y')\n"
+    )
+    assert uses(src) == {
+        ("C.go", "reads", "P", None, "P"),
+        ("f", "reads", "P", None, "P"),
+        ("f", "reads", "WORDS", None, None),
+        ("f", "reads", "TABLE", "conf", None),
+        ("<module>", "reads", "P", None, "P"),
+    }
+
+
 def test_more_binding_forms() -> None:
     src = (
         "from __future__ import annotations\n"
@@ -235,6 +259,24 @@ def test_find_references_lists_reads(project: tuple[Services, str]) -> None:
         ("use", "imports", 1),  # a module symbol is named after its file
         ("check", "reads", 5),
     ]
+
+
+def test_an_imported_constant_that_a_method_is_called_on_has_a_reads_edge(tmp_path: Path) -> None:
+    root = tmp_path / "p"
+    root.mkdir()
+    (root / "consts.py").write_text("import re\nPATTERN = re.compile('a')\n")
+    (root / "use.py").write_text("from consts import PATTERN\ndef clean(s):\n    return PATTERN.sub('', s)\n")
+    services = Services(workers=1)
+    try:
+        wid = str(services.open_workspace(root)["id"])
+        services.jobs.wait(services.start_index(wid)["job_id"], timeout=30)
+        callers = services.get_symbol(wid, "py:consts.py:PATTERN")["callers"]
+        assert {(e["other_id"], e["kind"], e["line"]) for e in callers} == {
+            ("py:use.py:<module>", "imports", 1),
+            ("py:use.py:clean", "reads", 3),
+        }
+    finally:
+        services.close()
 
 
 def test_a_read_of_a_nested_import_resolves_to_the_imported_name(tmp_path: Path) -> None:

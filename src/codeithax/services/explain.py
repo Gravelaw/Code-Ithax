@@ -111,8 +111,8 @@ def _latest_change(ws: Workspace, sid: str) -> str | None:
     return None
 
 
-def context(ws: Workspace, error_id: str) -> dict[str, Any]:
-    """What the model gets for one error (read in one snapshot)."""
+def context(ws: Workspace, error_id: str, edited: dict[str, str]) -> dict[str, Any]:
+    """What the model gets for one error (read in one snapshot); ``edited`` is what ``suspects.edits`` gave."""
     err = ws.store.get_error(error_id)
     if err is None:
         raise CodeIthaxError("not_found", f"no error {error_id}")
@@ -121,7 +121,7 @@ def context(ws: Workspace, error_id: str) -> dict[str, Any]:
          "library": f["is_library"]}
         for f in err["frames"]
     ][-MAX_FRAMES:]  # fmt: skip
-    top = suspects.suspects(ws, error_id, TOP_SUSPECTS)["items"]
+    top = suspects.suspects(ws, error_id, edited, TOP_SUSPECTS)["items"]
     ranked = []
     for s in top:
         sym = ws.store.get_symbol(s["symbol_id"])

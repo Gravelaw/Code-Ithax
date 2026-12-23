@@ -8,8 +8,10 @@ from __future__ import annotations
 
 import ast
 import re
+from collections.abc import Iterator
 from typing import Any
 
+from codeithax.index.indexer import content_hash
 from codeithax.runner.cpp_blocks import named as cpp_named
 from codeithax.services.blocks import _decorator_name, _overload_key, says_static, target
 from codeithax.services.workspaces import Workspace
@@ -43,10 +45,11 @@ def _param(name: str, kind: str = "positional", type_: str | None = None, defaul
 
 def _python(ws: Workspace, sym: SymbolRow) -> tuple[list[Param] | None, list[Param] | None]:
     try:
-        tree = ast.parse((ws.root / sym.path).read_bytes())
+        source = (ws.root / sym.path).read_bytes()
+        tree = ast.parse(source)
     except (OSError, SyntaxError, ValueError):
         return None, None
-    found = _find(tree, None, sym)
+    found = _find(tree, sym, ws.store.file_hash(sym.path) == content_hash(source))
     if found is None:
         return None, None
     fn, owner = found
@@ -60,17 +63,30 @@ def _python(ws: Workspace, sym: SymbolRow) -> tuple[list[Param] | None, list[Par
     return params, _python_init(owner)
 
 
-def _find(
-    node: ast.AST, owner: ast.ClassDef | None, sym: SymbolRow
-) -> tuple[ast.FunctionDef | ast.AsyncFunctionDef, ast.ClassDef | None] | None:
-    """The ``def`` at the symbol's lines and the class it is in."""
+_Def = tuple[ast.FunctionDef | ast.AsyncFunctionDef, ast.ClassDef | None]
+
+
+def _find(tree: ast.Module, sym: SymbolRow, as_indexed: bool) -> _Def | None:
+    """The ``def`` of the symbol's qualified name and the class it is in. Its lines choose between several of
+    that name, in a file that is still as it was indexed."""
+    name = re.sub(r"~\d+(?=\.|$)", "", sym.qualname)
+    named = [(fn, owner) for path, fn, owner in _defs(tree) if path == name]
+    if len(named) > 1:
+        named = [d for d in named if as_indexed and sym.start_line <= d[0].lineno <= sym.end_line]
+    return named[0] if len(named) == 1 else None
+
+
+def _defs(
+    node: ast.AST, owner: ast.ClassDef | None = None, path: str = ""
+) -> Iterator[tuple[str, ast.FunctionDef | ast.AsyncFunctionDef, ast.ClassDef | None]]:
+    """Every function outside other functions, with its qualified name and its class."""
     for child in ast.iter_child_nodes(node):
         if isinstance(child, ast.FunctionDef | ast.AsyncFunctionDef):
-            if child.name == sym.name and sym.start_line <= child.lineno <= sym.end_line:
-                return child, owner
-        elif found := _find(child, child if isinstance(child, ast.ClassDef) else owner, sym):
-            return found
-    return None
+            yield path + child.name, child, owner
+        elif isinstance(child, ast.ClassDef):
+            yield from _defs(child, child, f"{path}{child.name}.")
+        else:
+            yield from _defs(child, owner, path)
 
 
 def _python_init(owner: ast.ClassDef) -> list[Param] | None:
@@ -130,11 +146,10 @@ def _split(signature: str, name: str) -> list[str] | None:
     return None
 
 
-def _walk(text: str, start: int = 0) -> list[tuple[int, str, int]]:
+def _walk(text: str, start: int = 0) -> Iterator[tuple[int, str, int]]:
     """Each character outside strings with how deep in brackets it is; stops at a bracket that closes one
-    opened before ``start``. Nothing when there is a comment: an indexed C++ signature is one line, so where
-    a ``//`` comment ended is not known."""
-    out: list[tuple[int, str, int]] = []
+    opened before ``start``, and early at brackets that do not pair or at a comment: an indexed C++ signature
+    is one line, so where a ``//`` comment ended is not known."""
     opened: list[str] = []
     quote = ""
     i = start
@@ -148,20 +163,19 @@ def _walk(text: str, start: int = 0) -> list[tuple[int, str, int]]:
         elif c in "'\"`":
             quote = c
         elif text.startswith(("//", "/*"), i):
-            return []
+            return
         elif c in "([{<":
-            out.append((i, c, len(opened)))
+            yield i, c, len(opened)
             opened.append(c)
         elif c in _CLOSES and not (c == ">" and text[i - 1] in "=-"):  # `=>` and `->` close nothing
             if not opened:
-                out.append((i, c, 0))
-                return out
+                yield i, c, 0
+                return
             if opened.pop() != _CLOSES[c]:
-                return []  # a `<` that is a comparison, say
+                return  # a `<` that is a comparison, say
         else:
-            out.append((i, c, len(opened)))
+            yield i, c, len(opened)
         i += 1
-    return out
 
 
 def _cut(text: str, mark: str) -> tuple[str, str | None]:
