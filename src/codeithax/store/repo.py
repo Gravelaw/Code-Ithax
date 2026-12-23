@@ -2784,6 +2784,11 @@ class Store:
         rows = self._read("SELECT rev FROM stats_snapshots WHERE scope=? AND scope_key=?", (scope, key))
         return {str(r[0]) for r in rows}
 
+    def first_snapshot_at(self) -> str | None:
+        """When the index first took a snapshot; None before that."""
+        rows = self._read("SELECT MIN(taken_at) FROM stats_snapshots WHERE scope='workspace' AND scope_key=''")
+        return None if rows[0][0] is None else str(rows[0][0])
+
     def put_snapshot(self, rev: str, taken_at: str, metrics: dict[str, Any], scope: str = "workspace",
                      key: str = "") -> None:  # fmt: skip
         """Store the stats of one commit (STATS-08, ADR-42). A later snapshot of the same commit replaces its

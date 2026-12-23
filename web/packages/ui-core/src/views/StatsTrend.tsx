@@ -96,11 +96,14 @@ export function StatsTrend({ ws, prefix = "" }: { ws: string; prefix?: string })
                   items.length >= TREND_LIMIT ? ` (the latest ${TREND_LIMIT})` : ""
                 }.`}
           </p>
-          <p className="cx-faint">
-            {past > 0
-              ? `${plural(past, "commit")} from before the first index ${past === 1 ? "was" : "were"} counted from the git history, which says nothing of tests.`
-              : "Reading the git history, under Hotspots, adds any earlier commits."}
-          </p>
+          {past > 0 && (
+            <p className="cx-faint">
+              {`${plural(past, "commit")} from before the first index ${past === 1 ? "was" : "were"} counted from the git history, which says nothing of tests.`}
+            </p>
+          )}
+          {trend.data?.walked === 0 && (
+            <p className="cx-faint">Reading the git history, under Hotspots, adds any earlier commits.</p>
+          )}
           <ul className="cx-trend" aria-label="Trend lines">
             {SERIES.map((series) => {
               const values = items.map(series.value);

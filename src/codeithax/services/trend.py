@@ -85,7 +85,9 @@ def fill_past(ws: Workspace, ctx: JobContext, line: list[CommitInfo]) -> int:
         seen = ws.store.snapshot_revs()
         first = max((i for i, c in enumerate(line) if c.rev in seen), default=-1)
         walked = ws.store.walked_commits()
-        past = [c for c in line[first + 1 :] if c.rev in walked]
+        # The first index may have been on another branch: what was committed after it is not its past.
+        since = ws.store.first_snapshot_at() or now()
+        past = [c for c in line[first + 1 :] if c.rev in walked and c.time < since]
         picks = past[:: -(-len(past) // PAST_POINTS) or 1]
         if past and picks[-1] is not past[-1]:
             picks[-1] = past[-1]  # the oldest one read is where the trend starts
@@ -155,7 +157,8 @@ def _past_metrics(
 
 def trend(ws: Workspace, limit: int) -> dict[str, Any]:
     """The newest ``limit`` snapshots, oldest first, one per commit (STATS-08): those counted from history,
-    which are all older than the first commit indexed and say nothing of tests, then the index's own."""
+    which are all older than the first index and say nothing of tests, then the index's own. ``walked`` is how
+    many commits the history read has been through: none until it is asked for."""
     if not 1 <= limit <= 1000:
         raise CodeIthaxError("bad_request", "limit must be between 1 and 1000")
     own = ws.store.snapshots(limit)
@@ -163,4 +166,7 @@ def trend(ws: Workspace, limit: int) -> dict[str, Any]:
     unknown = dict.fromkeys(("test_counts", "functions", "tested", "function_share", "line_share"))
     past = [(rev, at, {**unknown, **data}) for rev, at, data in ws.store.past_snapshots(limit) if rev not in revs]
     rows = [*past, *own][-limit:]
-    return {"items": [{"rev": rev, "taken_at": at, **data} for rev, at, data in rows]}
+    return {
+        "items": [{"rev": rev, "taken_at": at, **data} for rev, at, data in rows],
+        "walked": ws.store.walked_count(),
+    }

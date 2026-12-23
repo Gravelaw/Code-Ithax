@@ -5688,10 +5688,14 @@
               "$ref": "#/components/schemas/StatsSnapshotOut"
             },
             "type": "array"
+          },
+          "walked": {
+            "type": "integer"
           }
         },
         "required": [
-          "items"
+          "items",
+          "walked"
         ],
         "type": "object"
       },

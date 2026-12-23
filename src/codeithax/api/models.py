@@ -415,6 +415,7 @@ class StatsSnapshotOut(BaseModel):
 
 class StatsTrendOut(BaseModel):
     items: list[StatsSnapshotOut]
+    walked: int  # commits of the git history read so far; reading it adds those from before the first index
 
 
 class CycleOut(BaseModel):

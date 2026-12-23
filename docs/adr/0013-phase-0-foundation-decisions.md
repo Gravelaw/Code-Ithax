@@ -1199,7 +1199,7 @@ history is slow, so it cannot be redone on every request, and it must not run th
 - Rules out: zstd for snapshots, and a snapshot on every index pass.
 - Addendum (2026-12-23), the commits from before the first index: the trend started at the first index, so
   on a project with years of history it showed one point. A history read (`history.walk`, ADR-38) now also
-  counts up to 30 of the commits it has been through that are older than the first one indexed, evenly spaced,
+  counts up to 30 of the commits it has been through that were made before the first index, evenly spaced,
   the oldest included. Each file of the commit's tree that the index would read is parsed from the git object
   and counted as the index counts it (application, tests, generated files left out); a version seen in one
   commit is not parsed again for the next. These snapshots are kept in scope `history`, with the commit's own

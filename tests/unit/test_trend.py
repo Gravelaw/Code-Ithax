@@ -6,18 +6,21 @@ import json
 import os
 import subprocess
 from collections.abc import Iterator
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Any, cast
 
 import pytest
 
 from codeithax.core.errors import CodeIthaxError
 from codeithax.core.trust import set_trusted
 from codeithax.mcp.lean import unpack
+from codeithax.runner.jobs import JobContext
 from codeithax.services.core import Services
 from conftest import make_venv
 
 
-def _git(root: Path, *args: str) -> str:
+def _git(root: Path, *args: str, date: str | None = None) -> str:
     env = {
         **os.environ,
         "GIT_AUTHOR_NAME": "Dev",
@@ -26,6 +29,7 @@ def _git(root: Path, *args: str) -> str:
         "GIT_COMMITTER_EMAIL": "dev@example.invalid",
         "GIT_CONFIG_GLOBAL": os.devnull,
         "GIT_CONFIG_NOSYSTEM": "1",
+        **({"GIT_COMMITTER_DATE": date} if date else {}),
     }
     out = subprocess.run(["git", *args], cwd=root, env=env, capture_output=True, text=True, check=True)
     return out.stdout.strip()
@@ -165,6 +169,11 @@ def test_a_failed_snapshot_never_fails_its_job(
     assert services.stats_trend(wid)["items"] == []
 
 
+def _items(services: Services, wid: str) -> list[dict[str, Any]]:
+    items: list[dict[str, Any]] = services.stats_trend(wid)["items"]
+    return items
+
+
 def _repo(root: Path, versions: list[dict[str, str]]) -> list[str]:
     """A repository with one commit per set of files written; their ids, oldest first."""
     root.mkdir()
@@ -246,6 +255,91 @@ def test_a_long_history_is_counted_at_evenly_spaced_commits(
     _done(services, wid, services.start_history_walk(wid, limit=6)["job_id"])  # the newest six, the indexed one too
     counted = {i["rev"]: i["app"]["code"] for i in services.stats_trend(wid)["items"]}
     assert counted == {revs[7]: 8, revs[6]: 7, revs[4]: 5, revs[2]: 3}  # as far back as was read
+
+
+def test_only_what_the_index_would_read_is_counted_and_a_dropped_commit_leaves_the_trend(
+    tmp_path: Path, services: Services
+) -> None:
+    repo = tmp_path / "repo"
+    (repo / "tests" / "app").mkdir(parents=True)  # the workspace: its own files are no tests for being in here
+    revs = []
+    for i, files in enumerate(
+        [
+            {"outside.py": "x = 1\n", "tests/app/a.py": "x = 1\n", "tests/app/old.py": "y = 1\ny = 2\n"},
+            {"tests/app/a.py": "x = 1\nx = 2\n"},
+            {"tests/app/.gitignore": "old.py\n"},
+        ]
+    ):
+        if i == 0:
+            _git(repo, "init", "-q")
+        for rel, text in files.items():
+            (repo / rel).write_text(text)
+        _git(repo, "add", "-A")
+        _git(repo, "commit", "-q", "-m", f"commit {i}")
+        revs.append(_git(repo, "rev-parse", "HEAD"))
+    root = repo / "tests" / "app"
+    wid = str(services.open_workspace(root)["id"])
+    _done(services, wid, services.start_index(wid)["job_id"])
+    _done(services, wid, services.start_history_walk(wid)["job_id"])
+    counted = [(i["rev"], i["app"]["files"], i["app"]["code"], i["tests"]["files"]) for i in _items(services, wid)]
+    # old.py is still tracked, but ignored now, as the index has it.
+    assert counted == [(revs[0], 1, 1, 0), (revs[1], 1, 2, 0), (revs[2], 1, 2, 0)]
+
+    # The second commit is rewritten away: it leaves the trend at the next history read.
+    _git(repo, "checkout", "-q", revs[0])
+    (root / "b.py").write_text("z = 1\n")
+    _git(repo, "add", "-A")
+    late = datetime.now(UTC) + timedelta(hours=1)  # after the index: commit times count whole seconds
+    _git(repo, "commit", "-q", "-m", "another second", date=late.isoformat())
+    _done(services, wid, services.start_history_walk(wid)["job_id"])
+    assert [i["rev"] for i in _items(services, wid)] == [revs[0], revs[2]]
+
+
+def test_commits_made_after_a_first_index_on_another_branch_are_not_its_past(
+    tmp_path: Path, services: Services
+) -> None:
+    root = tmp_path / "proj"
+    (first,) = _repo(root, [{"a.py": "x = 1\n"}])
+    _git(root, "checkout", "-q", "-b", "side")
+    (root / "a.py").write_text("x = 2\n")
+    _git(root, "commit", "-q", "-am", "side")
+    side = _git(root, "rev-parse", "HEAD")
+    wid = str(services.open_workspace(root)["id"])
+    _done(services, wid, services.start_index(wid)["job_id"])
+    _git(root, "checkout", "-q", first)
+    late = datetime.now(UTC) + timedelta(hours=1)
+    for i in range(2):
+        (root / "a.py").write_text(f"x = {i + 3}\n")
+        _git(root, "commit", "-q", "-am", f"later {i}", date=late.isoformat())
+    _done(services, wid, services.start_index(wid)["job_id"])
+    _done(services, wid, services.start_history_walk(wid)["job_id"])
+    assert [i["rev"] for i in _items(services, wid)] == [first, side, _git(root, "rev-parse", "HEAD")]
+
+
+def test_a_cancelled_count_keeps_no_part_of_a_commit(tmp_path: Path, services: Services) -> None:
+    from codeithax.history.walker import first_parents
+    from codeithax.services import trend
+
+    class Ctx:
+        """Cancelled once the first commit's three files and one of the second's were looked at."""
+
+        looks = 0
+
+        def progress(self, fraction: float, detail: str = "") -> None: ...
+
+        def cancelled(self) -> bool:
+            self.looks += 1
+            return self.looks > 4
+
+    root = tmp_path / "proj"
+    revs = _repo(root, [{"a.py": "x = 1\n", "b.py": "x = 1\n", "c.py": "x = 1\n"}, {"a.py": "x = 2\n"}])
+    wid = str(services.open_workspace(root)["id"])
+    _done(services, wid, services.start_history_walk(wid)["job_id"])
+    ws = services.workspaces.get(wid)
+    with ws.store.tx() as c:
+        c.execute("DELETE FROM stats_snapshots")
+    assert trend.fill_past(ws, cast(JobContext, Ctx()), first_parents(ws.root)) == 1
+    assert [(i["rev"], i["app"]["files"]) for i in _items(services, wid)] == [(revs[1], 3)]
 
 
 def test_a_failed_count_never_fails_the_history_read(
