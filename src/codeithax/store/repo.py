@@ -3602,8 +3602,9 @@ class Store:
         self, kind: str = "", prefix: str = "", limit: int = 100, offset: int = 0
     ) -> tuple[list[dict[str, Any]], dict[str, int]]:
         """Entry points of one kind (main, cli, route, test; empty for all) whose symbol is in a file under
-        ``prefix``, mains first, then CLI commands, routes and tests, each kind's test fixtures (files under
-        a ``fixtures`` folder: sample projects the tests index) after the rest, by path and line; and how
+        ``prefix``, the project's own first (mains, CLI commands, then routes), next those that only test
+        files declare, those of test fixtures (files under a ``fixtures`` folder: sample projects the tests index)
+        and last the tests, by path and line; and how
         many there are of each kind. An entry whose handler reference is not bound to a symbol is left
         out."""
         where = """ WHERE (? = '' OR e.entry_kind = ?)
@@ -3615,11 +3616,12 @@ class Store:
                 "SELECT e.entry_kind, COUNT(*) " + self._ENTRY_FROM + where + " GROUP BY e.entry_kind", params
             )
         }
+        # The project's own entry points before those that only its tests, then its sample projects, declare.
+        side = """e.entry_kind = 'test', CASE WHEN fp.s LIKE 'fixtures/%' OR fp.s LIKE '%/fixtures/%' THEN 2
+                  WHEN f.is_test_file OR df.is_test_file THEN 1 ELSE 0 END"""
         rows = self._read(
             f"""{self._ENTRY_COLUMNS} {self._ENTRY_FROM} {where}
-                ORDER BY {self._ENTRY_ORDER},
-                         (fp.s LIKE 'fixtures/%' OR fp.s LIKE '%/fixtures/%'),
-                         fp.s, sy.start_line, si.s, dp.s, e.decl_line LIMIT ? OFFSET ?""",
+                ORDER BY {side}, {self._ENTRY_ORDER}, fp.s, sy.start_line, si.s, dp.s, e.decl_line LIMIT ? OFFSET ?""",
             (*params, limit, offset),
         )
         return [self._entry(r) for r in rows], counts

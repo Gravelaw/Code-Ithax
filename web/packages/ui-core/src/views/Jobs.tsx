@@ -7,7 +7,7 @@ import { useWorkspaceLive } from "../live.ts";
 import { useWorkspace } from "../workspace.ts";
 import { Panes } from "./Panes.tsx";
 import { When } from "./time.tsx";
-import { num } from "./words.ts";
+import { msText, num } from "./words.ts";
 
 const route = getRouteApi("/jobs");
 
@@ -53,8 +53,7 @@ export function took(job: Pick<JobRow, "created_at" | "finished_at">): string {
   if (!job.finished_at) return "";
   const ms = Date.parse(job.finished_at) - Date.parse(job.created_at);
   if (!Number.isFinite(ms) || ms < 0) return "";
-  if (ms < 1000) return `${ms} ms`;
-  if (ms < 60_000) return `${(ms / 1000).toFixed(1)} s`;
+  if (ms < 60_000) return msText(ms);
   return `${Math.floor(ms / 60_000)} min ${Math.round((ms % 60_000) / 1000)} s`;
 }
 

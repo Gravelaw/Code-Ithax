@@ -13,6 +13,7 @@ CODES: dict[str, tuple[int, str]] = {
     "not_found": (404, "Not found"),
     "unknown_test": (404, "No such test"),
     "bad_request": (400, "Bad request"),
+    "not_git": (400, "Not in a git repository"),
     "bad_symbol_id": (400, "Malformed symbol ID"),
     "unauthorized": (401, "Missing or wrong session token"),
     "forbidden_origin": (403, "Request origin not allowed"),

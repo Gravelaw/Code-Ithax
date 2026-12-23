@@ -22,7 +22,7 @@ import { TestUnreached } from "./TestUnreached.tsx";
 import { TrustNotice, trustCommandFor } from "./TrustNotice.tsx";
 import { MAX_IDS, StatusDot, testName } from "./testRow.tsx";
 import { When } from "./time.tsx";
-import { num, plural } from "./words.ts";
+import { msText, num, plural } from "./words.ts";
 
 const PAGE = 1000; // the server's largest page
 const route = getRouteApi("/tests");
@@ -131,8 +131,7 @@ export function openAtFirst(groups: { file: string; tests: TestRow[] }[], select
 }
 
 function duration(ms: number | null): string {
-  if (ms == null) return "";
-  return ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(1)} s`;
+  return ms == null ? "" : msText(ms);
 }
 
 type NotInstalled = { framework: string; folder: string };
@@ -146,15 +145,28 @@ export function notInstalledText(items: NotInstalled[]): string | undefined {
   return `Tests in ${named.join(", ")}${more} were not looked for: the packages there are not installed. Install them, then find tests again.`;
 }
 
-/** Find tests, run them all or only the failing ones, and say what the run is doing. */
-function TestActions({ ws, tests }: { ws: string; tests: TestRow[] }) {
+/** Why a test file could not be read, in one line: pytest's own reason (its last `E   SomeError: …` line) rather
+ * than its first line, which only says that importing the file failed. */
+export function brokenCause(text: string): string {
+  const reasons = [...text.matchAll(/^E\s+([\w.]*(?:Error|Exception|Exit|Interrupt|Warning)\b.*)$/gm)];
+  return reasons.at(-1)?.[1]?.trim() ?? text.split("\n")[0] ?? "";
+}
+
+type Discovery = ReturnType<typeof useDiscovery>;
+/** Find tests, followed by the screen: whether it has looked decides what an empty list says. */
+function useDiscovery(ws: string) {
   const api = useApi();
-  const discover = useJobRun(
+  return useJobRun(
     ws,
     async () => must((await api.POST("/api/v1/ws/{ws}/tests/discover", { params: { path: { ws } } })).data),
     "test discovery",
     ["tests", "test-gaps", "tests-flaky", "test-history"],
   );
+}
+
+/** Find tests, run them all or only the failing ones, and say what the run is doing. */
+function TestActions({ ws, tests, discover }: { ws: string; tests: TestRow[]; discover: Discovery }) {
+  const api = useApi();
   const runAll = useJobRun(
     ws,
     async () => must((await api.POST("/api/v1/ws/{ws}/tests/run", { params: { path: { ws } }, body: {} })).data),
@@ -470,6 +482,7 @@ export function TestsScreen() {
   const ws = workspace?.id;
   const [search, set] = useAddress(route.useSearch(), ws ?? "", ["in"]);
   const prefix = search.in ?? "";
+  const discover = useDiscovery(ws ?? "");
   const show = among(SHOWS, search.show, "all");
   const view = among(VIEWS, search.view, "list");
   const filter = useTyped(search.name ?? "", ws ?? "", (text) => set({ name: text || undefined }));
@@ -532,7 +545,7 @@ export function TestsScreen() {
         ) : undefined
       }
     >
-      {ws && <TestActions ws={ws} tests={rows} />}
+      {ws && <TestActions ws={ws} tests={rows} discover={discover} />}
       <Segmented<View>
         label="View"
         value={view}
@@ -572,7 +585,11 @@ export function TestsScreen() {
       )}
       {tests.isError && <p className="cx-empty">Could not load the tests. {tests.error.message}</p>}
       {tests.data && rows.length === 0 && listed && (
-        <p className="cx-empty">No tests found yet. Find tests to look for them with the project's own Python.</p>
+        <p className="cx-empty">
+          {discover.job?.state === "done"
+            ? "Looked for tests and found none. It looks for the tests that pytest, Vitest, Jest, Mocha, GoogleTest, Catch2 and CTest would run: check that the project uses one of them and that its test files are named as that tool expects."
+            : "No tests found yet. Find tests to look for them with the project's own tools."}
+        </p>
       )}
       {flakyUnknown && flakyQuery.isError && (
         <p className="cx-empty" role="alert">
@@ -687,7 +704,7 @@ function TestFile(props: {
                 {flaky.has(t.id) && <span className="cx-tag">Flaky</span>}
               </button>
               {broken(t) && t.collect_error && (
-                <div className="cx-faint cx-tests-error">{t.collect_error.split("\n")[0]}</div>
+                <div className="cx-faint cx-tests-error">{brokenCause(t.collect_error)}</div>
               )}
             </td>
             <td>

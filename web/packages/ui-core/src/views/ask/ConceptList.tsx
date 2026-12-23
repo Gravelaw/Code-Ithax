@@ -1,6 +1,7 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { must, useApi } from "../../api.tsx";
+import { withCode } from "../withCode.tsx";
 
 type Status = "" | "hidden";
 
@@ -79,7 +80,9 @@ export function ConceptList(props: { ws: string; selected: string | undefined; o
               onClick={() => props.onWord(c.term)}
             >
               <span className="cx-ask-term">{c.term}</span>
-              <span className={c.meaning ? undefined : "cx-faint"}>{c.meaning || "No meaning yet"}</span>
+              <span className={c.meaning ? undefined : "cx-faint"}>
+                {c.meaning ? withCode(c.meaning) : "No meaning yet"}
+              </span>
               {c.status === "draft" && <span className="cx-tag">Draft</span>}
             </button>
           </li>

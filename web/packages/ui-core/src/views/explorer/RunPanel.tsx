@@ -5,6 +5,7 @@ import { Button } from "react-aria-components";
 import { must, useApi } from "../../api.tsx";
 import { JobRetry } from "../JobRetry.tsx";
 import { useJobRun } from "../jobs.ts";
+import { msText } from "../words.ts";
 import { CaseExport } from "./CaseExport.tsx";
 import { fill, ParamFields, spread } from "./runFields.tsx";
 
@@ -56,7 +57,14 @@ const JEST_IN_NODE = [".mjs", ".cjs", ".mts", ".cts"];
 /** The file of a symbol ID: `<lang>:<path>:<qualname>`. */
 const fileOf = (id: string) => id.split(":")[1] ?? "";
 
-const PHASE = { import: "importing its module", init: "making the instance", call: "the call" } as const;
+const PHASE = {
+  import: "while importing its module",
+  init: "while making the instance",
+  call: "during the call",
+} as const;
+
+/** A type as a person writes it: `KeyError`, not `builtins.KeyError`. */
+const typeName = (t: string) => t.replace(/^builtins\./, "");
 
 /** The input fields a run takes: keyword arguments only in Python, a constructor's only for a method. */
 export function partsOf(method: boolean, python: boolean): [keyof Fields, "array" | "object", string][] {
@@ -111,16 +119,16 @@ export function RunResult({ r, timeout, memory }: { r: BlockResult; timeout: num
   return (
     <section aria-label="Run result">
       <p className={r.status === "returned" ? undefined : "cx-empty"}>
-        {r.status === "returned" && `Returned ${r.value?.type ?? "a value"} in ${r.duration_ms} ms.`}
+        {r.status === "returned" && `Returned ${typeName(r.value?.type ?? "a value")} in ${msText(r.duration_ms)}.`}
         {r.status === "raised" &&
           r.error &&
-          `Raised ${r.error.type} while ${PHASE[r.error.phase] ?? r.error.phase}: ${r.error.message}`}
+          `Raised ${typeName(r.error.type)} ${PHASE[r.error.phase] ?? r.error.phase}: ${r.error.message}`}
         {r.status === "timeout" && `Stopped at the time limit of ${timeout} s.`}
         {r.status === "memory" && `Stopped: it used more than the memory limit of ${memory} MB.`}
         {r.status === "stopped" && "Stopped before it finished."}
         {r.status === "crashed" &&
           (r.error
-            ? `Crashed: ${r.error.type}: ${r.error.message}`
+            ? `Crashed: ${typeName(r.error.type)}: ${r.error.message}`
             : `The run's process ended without an answer (exit code ${r.exit_code ?? "unknown"}).`)}
         {r.status === "build_failed" && "It did not build, so nothing ran. The compiler said:"}
       </p>

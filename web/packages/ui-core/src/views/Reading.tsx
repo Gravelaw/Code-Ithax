@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { getRouteApi, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect } from "react";
 import { must, useApi } from "../api.tsx";
-import { type Edge, KIND_TAG, type OutlineItem } from "../model.ts";
+import type { Edge, OutlineItem } from "../model.ts";
 import { useWorkspace } from "../workspace.ts";
 import { CONFIDENCE_MARK, ConfidenceLegend, means } from "./explorer/Evidence.tsx";
 import { useDefinition } from "./explorer/SourceNames.tsx";
@@ -11,6 +11,7 @@ import { splitDocstring } from "./explorer/SymbolInspector.tsx";
 import { MarkedLines, MarksLegend, useLineMarks } from "./MarkedCode.tsx";
 import { Markdown } from "./notes/markdown.tsx";
 import { type Note, useNotes } from "./notes/NoteParts.tsx";
+import { withCode } from "./withCode.tsx";
 import { num, plural } from "./words.ts";
 
 const SURE: Edge["confidence"][] = ["low", "medium", "high"];
@@ -152,13 +153,12 @@ export function ReadingScreen() {
         </span>
       </header>
       <p className="cx-faint cx-reading-meta">
-        {KIND_TAG[s.kind] === "fn" ? (s.kind === "method" ? "Method" : "Function") : s.kind} ·{" "}
-        {plural(callers, "caller")}
+        {s.kind === "method" ? "Method" : s.kind === "function" ? "Function" : s.kind} · {plural(callers, "caller")}
         {possible > 0 && ` · ${num(possible)} more not confirmed`}
         {s.is_test ? " · a test" : testCount !== undefined && ` · ${plural(testCount, "test")}`}
       </p>
       <h1 className="cx-reading-name">{s.qualname}</h1>
-      {summary && <p className="cx-reading-summary">{summary}</p>}
+      {summary && <p className="cx-reading-summary">{withCode(summary)}</p>}
       {source.isError && <p className="cx-empty">Could not load the source. {source.error.message}</p>}
       {source.data && (
         <div className="cx-reading-body">

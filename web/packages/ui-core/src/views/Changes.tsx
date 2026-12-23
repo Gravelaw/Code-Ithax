@@ -1,4 +1,4 @@
-import type { components } from "@codeithax/api-client";
+import { ApiError, type components } from "@codeithax/api-client";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { getRouteApi, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
@@ -250,6 +250,8 @@ export function ChangesScreen() {
       ),
   });
   const c = changes.data;
+  // A folder without git is not a failure: the screen says what it needs.
+  const noGit = changes.error instanceof ApiError && changes.error.problem.code === "not_git";
   const chosen = c?.items.find((x) => x.symbol_id === selected);
   const chosenOld =
     chosen?.old_symbol_id != null && (chosen.change === "renamed" || chosen.change === "moved")
@@ -281,7 +283,7 @@ export function ChangesScreen() {
       }
     >
       <div className="cx-note-fields">
-        <FolderChip value={prefix} onClear={() => void set({ in: undefined })} />
+        {!noGit && <FolderChip value={prefix} onClear={() => void set({ in: undefined })} />}
         <Button
           className="cx-button"
           isDisabled={!ws || changes.isFetching}
@@ -295,11 +297,17 @@ export function ChangesScreen() {
         </Button>
         {c && c.total + c.elsewhere_total + c.unread_total > 0 && (
           <Button className="cx-button" onPress={() => navigate({ to: "/impact", search: { changes: true } })}>
-            What they affect
+            {prefix ? "What all your changes affect" : "What they affect"}
           </Button>
         )}
       </div>
-      {changes.isError && <p className="cx-empty">Could not read the changes. {changes.error.message}</p>}
+      {noGit && (
+        <p className="cx-empty">
+          This folder is not in a git repository, so there is no earlier version to compare with. Changes lists what you
+          edited since your last commit: run <code>git init</code> in the folder and make a first commit to use it.
+        </p>
+      )}
+      {changes.isError && !noGit && <p className="cx-empty">Could not read the changes. {changes.error.message}</p>}
       {c && c.head === null && (
         <p className="cx-empty">No commit to compare with: this folder has no git history yet.</p>
       )}
@@ -382,7 +390,7 @@ export function ChangesScreen() {
         ))}
       </ul>
       {/* Another workspace starts with no revisions typed and none of the last one's edges. */}
-      {ws && <GraphChanges key={ws} ws={ws} prefix={prefix} />}
+      {ws && !noGit && <GraphChanges key={ws} ws={ws} prefix={prefix} />}
     </Panes>
   );
 }

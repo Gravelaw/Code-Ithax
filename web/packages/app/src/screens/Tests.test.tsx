@@ -1,7 +1,7 @@
 import { createApiClient } from "@codeithax/api-client";
 import { applyEvent, useLive } from "@codeithax/ui-core/live.ts";
 import type { TestRow } from "@codeithax/ui-core/model.ts";
-import { groupTests, openAtFirst, useFolds } from "@codeithax/ui-core/views/Tests.tsx";
+import { brokenCause, groupTests, openAtFirst, useFolds } from "@codeithax/ui-core/views/Tests.tsx";
 import { lineRuns } from "@codeithax/ui-core/views/TestUnreached.tsx";
 import { trustCommandFor } from "@codeithax/ui-core/views/TrustNotice.tsx";
 import { testName, testStatus } from "@codeithax/ui-core/views/testRow.tsx";
@@ -54,7 +54,10 @@ const TESTS = [
     covers: { count: 0, first: [] },
   }),
   row("tests/test_io.py::test_read", { line: 2 }),
-  row("tests/test_broken.py", { state: "broken", collect_error: "ImportError: no module named nope\nmore" }),
+  row("tests/test_broken.py", {
+    state: "broken",
+    collect_error: "ImportError while importing test module\nE   ImportError: no module named nope",
+  }),
 ];
 
 type Seen = { url: URL; method: string; body: unknown };
@@ -723,6 +726,25 @@ describe("Tests screen", () => {
     expect(within(inspector).queryByRole("alert")).toBeNull();
     await waitFor(() => expect(posts("/jobs/j1/retry")).toHaveLength(1));
     await waitFor(() => expect(within(inspector).queryByRole("button", { name: "Retry the test run" })).toBeNull());
+  });
+
+  it("says that it looked and found no tests, unlike before it looked", async () => {
+    const user = userEvent.setup();
+    setup(undefined, { tests: [] });
+    expect(await screen.findByText(/^No tests found yet\. Find tests to look for them/)).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Find tests" }));
+    expect((await screen.findByText(/^Looked for tests and found none\./)).textContent).toContain("pytest, Vitest");
+    expect(screen.queryByText(/^No tests found yet/)).toBeNull();
+  });
+
+  it("gives a broken file's own reason, not only that importing it failed", () => {
+    const text =
+      "ImportError while importing test module '/p/tests/test_x.py'.\nTraceback:\n/usr/lib/python3.12/importlib/__init__.py:90: in import_module\ntests/test_x.py:1: in <module>\n    import nope\nE   ModuleNotFoundError: No module named 'nope'";
+    expect(brokenCause(text)).toBe("ModuleNotFoundError: No module named 'nope'");
+    expect(
+      brokenCause("  File \"t.py\", line 3\nE       def f(\nE            ^\nE   SyntaxError: '(' was never closed"),
+    ).toBe("SyntaxError: '(' was never closed");
+    expect(brokenCause("cannot find module x\nmore")).toBe("cannot find module x");
   });
 
   it("finds tests, runs all, runs only the failed ones, and runs one from its inspector", async () => {

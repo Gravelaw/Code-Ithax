@@ -505,7 +505,7 @@ describe("project stats", () => {
     const { requests, history } = setup();
     const block = await screen.findByRole("region", { name: "Health" });
     expect(await within(block).findByText("44 files in the project")).toBeTruthy();
-    expect(within(block).getByText("1 could not be indexed")).toBeTruthy();
+    expect(within(block).getByText("1 not read at all, 1 read with parse errors")).toBeTruthy();
     expect(within(block).getByText("62 more have only callers a closer check could not confirm")).toBeTruthy();
     // Listed apart, so that one that is really unused can still be found.
     const doubted = within(block).getByRole("list", {
@@ -521,12 +521,12 @@ describe("project stats", () => {
         .map((li) => li.textContent),
     ).toEqual(["app/a.py, app/b.py"]);
     expect(within(block).getByText("and 20 more")).toBeTruthy();
-    const unreadable = within(block).getByRole("list", { name: "Unreadable files" });
+    const unreadable = within(block).getByRole("list", { name: "Files with problems" });
     expect(
       within(unreadable)
         .getAllByRole("listitem")
         .map((li) => li.textContent),
-    ).toEqual(["app/bad.py could not be indexed", "app/odd.py read with 1 parse error"]);
+    ).toEqual(["app/bad.py could not be read at all", "app/odd.py read with 1 parse error"]);
     expect(requests.find((u) => u.pathname.endsWith("/stats/health"))?.searchParams.get("limit")).toBe(
       String(HEALTH_LIMIT),
     );

@@ -4,7 +4,8 @@ import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { must, useApi } from "../../api.tsx";
 import { KindTag } from "../explorer/KindTag.tsx";
-import { num, plural } from "../words.ts";
+import { withCode } from "../withCode.tsx";
+import { askAbout, num, plural } from "../words.ts";
 
 type Concept = components["schemas"]["ConceptDetailOut"];
 type Decision = { status: "approved" | "hidden"; meaning: string; aliases: string[] };
@@ -51,7 +52,7 @@ export function ConceptPanel(props: {
       {failed /* a refresh: what was read before stays, and what is being typed */}
       {c ? (
         <>
-          <p>{c.meaning || "No meaning written yet."}</p>
+          <p>{c.meaning ? withCode(c.meaning) : "No meaning written yet."}</p>
           {c.aliases.length > 0 && <p>Also called {c.aliases.join(", ")}.</p>}
           <p className="cx-faint">
             {STATUS[c.status]}
@@ -66,7 +67,7 @@ export function ConceptPanel(props: {
             {c.symbols > 0 && ` · in ${plural(c.symbols, "name")}, ${plural(c.files, "file")}`}
           </p>
           <p>
-            <button type="button" className="cx-link" onClick={() => props.onAsk(`How does ${c.term} work?`)}>
+            <button type="button" className="cx-link" onClick={() => props.onAsk(askAbout(c.term))}>
               Ask how it works
             </button>
           </p>
@@ -87,7 +88,7 @@ export function ConceptPanel(props: {
                 <Link to="/explorer" search={{ symbol: s.id }} className="cx-link cx-mono">
                   {s.name}
                 </Link>
-                <span className="cx-faint">{s.doc || s.path}</span>
+                <span className="cx-faint">{s.doc ? withCode(s.doc) : s.path}</span>
               </li>
             ))}
           </ul>

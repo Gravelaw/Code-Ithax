@@ -365,6 +365,9 @@ def test_test_fixtures_come_after_the_project_entry_points_and_kinds_are_counted
     files = {
         "a/fixtures/demo.py": "def run():\n    return 1\n\nif __name__ == '__main__':\n    run()\n",
         "b/tool.py": "def go():\n    return 2\n\nif __name__ == '__main__':\n    go()\n",
+        # Its path sorts first, but only the tests' own helper starts there.
+        "a/tests/helper.py": "def aid():\n    return 3\n\nif __name__ == '__main__':\n    aid()\n",
+        "c/cli.py": "import click\n\n@click.command()\ndef ship():\n    return 4\n",
         "tests/test_x.py": "def test_x():\n    assert True\n",
     }
     for rel, text in files.items():
@@ -377,8 +380,10 @@ def test_test_fixtures_come_after_the_project_entry_points_and_kinds_are_counted
         index_workspace(ws.root, ws.store)
         out = services.entry_points(wid)
         # a/fixtures/ sorts before b/ by path, but a fixture is a sample project the tests index.
-        assert [e["path"] for e in out["entries"]] == ["b/tool.py", "a/fixtures/demo.py", "tests/test_x.py"]
-        assert out["by_kind"] == {"main": 2, "test": 1} and out["total"] == 3
+        assert [e["path"] for e in out["entries"]] == [
+            "b/tool.py", "c/cli.py", "a/tests/helper.py", "a/fixtures/demo.py", "tests/test_x.py",
+        ]  # fmt: skip
+        assert out["by_kind"] == {"main": 3, "cli": 1, "test": 1} and out["total"] == 5
         assert services.entry_points(wid, kind="test")["by_kind"] == {"test": 1}
     finally:
         services.close()
