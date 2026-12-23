@@ -12712,7 +12712,7 @@
     },
     "/api/v1/ws/{ws}/stats/trend": {
       "get": {
-        "description": "Stats snapshots, one per commit, oldest first: application and test totals, symbols, test counts\nand coverage shares, taken when an index pass first sees a commit and after each test or coverage\nrun (STATS-08).",
+        "description": "Stats snapshots, one per commit, oldest first: application and test totals, symbols, test counts\nand coverage shares, taken when an index pass first sees a commit and after each test or coverage\nrun (STATS-08). Reading the git history adds commits from before the first index, with null for\neverything about tests; ``walked`` counts the commits read so far.",
         "operationId": "stats_trend_api_v1_ws__ws__stats_trend_get",
         "parameters": [
           {

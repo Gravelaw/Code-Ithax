@@ -220,6 +220,10 @@ def test_reading_the_history_counts_the_commits_before_the_first_index(tmp_path:
         assert [snap[k] for k in ("test_counts", "functions", "tested", "function_share", "line_share")] == [None] * 5
     assert first["taken_at"].startswith(_git(root, "show", "-s", "--format=%cs", revs[0])[:4])
 
+    # The limit is over both kinds together, and keeps the newest.
+    assert services.stats_trend(wid, limit=2)["items"] == [second, own]
+    assert services.stats_trend(wid, limit=1)["items"] == [own]
+
     job = services.start_history_walk(wid)["job_id"]  # nothing new to count
     _done(services, wid, job)
     assert services.job_status(wid, job)["result"]["trend"] == 0 and len(services.stats_trend(wid)["items"]) == 3
@@ -314,6 +318,38 @@ def test_commits_made_after_a_first_index_on_another_branch_are_not_its_past(
     _done(services, wid, services.start_index(wid)["job_id"])
     _done(services, wid, services.start_history_walk(wid)["job_id"])
     assert [i["rev"] for i in _items(services, wid)] == [first, side, _git(root, "rev-parse", "HEAD")]
+
+
+@pytest.mark.parametrize("program", [False, True])
+def test_a_commit_with_missing_objects_is_not_counted(
+    tmp_path: Path, services: Services, monkeypatch: pytest.MonkeyPatch, program: bool
+) -> None:
+    from codeithax.history import source
+    from codeithax.services import trend
+
+    if program:
+        monkeypatch.setattr(trend, "open_source", lambda root: source._GitProgram(root, "forced"))
+    root = tmp_path / "proj"
+    revs = _repo(root, [{"a.py": "x = 1\n" * n, "b.py": "y = 1\n"} for n in (4, 3, 2)])
+    oid = _git(root, "rev-parse", f"{revs[1]}:a.py")
+    obj = root / ".git" / "objects" / oid[:2] / oid[2:]
+    kept = obj.read_bytes()
+    obj.chmod(0o600)
+    obj.unlink()  # as in a clone made with --filter=blob:none
+    wid = str(services.open_workspace(root)["id"])
+    _done(services, wid, services.start_index(wid)["job_id"])
+    _done(services, wid, services.start_history_walk(wid)["job_id"])
+    assert [(i["rev"], i["app"]["code"]) for i in _items(services, wid)] == [(revs[0], 5), (revs[2], 3)]
+    obj.write_bytes(kept)  # fetched since
+    _done(services, wid, services.start_history_walk(wid)["job_id"])
+    assert [(i["rev"], i["app"]["code"]) for i in _items(services, wid)] == [(revs[0], 5), (revs[1], 4), (revs[2], 3)]
+
+    with services.workspaces.get(wid).store.tx() as c:
+        c.execute("DELETE FROM stats_snapshots WHERE scope='history'")
+    kind = source._GitProgram if program else source._Pygit2
+    monkeypatch.setattr(kind, "tree", lambda _self, _rev: None)  # a tree that cannot be read
+    _done(services, wid, services.start_history_walk(wid)["job_id"])
+    assert [i["rev"] for i in _items(services, wid)] == [revs[2]]
 
 
 def test_a_cancelled_count_keeps_no_part_of_a_commit(tmp_path: Path, services: Services) -> None:

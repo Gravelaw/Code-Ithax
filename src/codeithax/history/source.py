@@ -83,6 +83,10 @@ class GitSource(Protocol):
         """A blob's bytes; None when it is over ``limit`` bytes, binary or missing."""
         ...
 
+    def has(self, oid: str) -> bool:
+        """Whether an object is here: a partial clone lacks some, and none is fetched."""
+        ...
+
     def tree(self, rev: str) -> dict[str, str] | None:
         """Every file of a commit's tree, path -> blob id, and each submodule as its folder (``path/``) ->
         ""; symbolic links are left out (their blob is the link's target path, not a file's text). None when
@@ -217,6 +221,9 @@ class _Pygit2:
         if not isinstance(blob, pygit2.Blob) or blob.size > limit or blob.is_binary:
             return None
         return bytes(blob.data)
+
+    def has(self, oid: str) -> bool:
+        return self.repo.get(oid) is not None
 
     def tree(self, rev: str) -> dict[str, str] | None:
         try:
@@ -409,6 +416,13 @@ class _GitProgram:
         return out
 
     def blob(self, oid: str, limit: int = MAX_BLOB) -> bytes | None:
+        data = self._read_blob(oid)
+        return None if data is None or len(data) > limit or _binary(data) else data
+
+    def has(self, oid: str) -> bool:
+        return self._read_blob(oid) is not None
+
+    def _read_blob(self, oid: str) -> bytes | None:
         with self._lock:
             proc = self._batch
             if proc is None or proc.poll() is not None:
@@ -426,10 +440,7 @@ class _GitProgram:
             header = proc.stdout.readline().split()
             if len(header) != 3 or header[1] != b"blob":
                 return None  # "<oid> missing"
-            data = _read(proc.stdout, int(header[2]) + 1)[:-1]  # the content and its newline
-        if len(data) > limit or _binary(data):
-            return None
-        return data
+            return _read(proc.stdout, int(header[2]) + 1)[:-1]  # the content and its newline
 
     def close(self) -> None:
         if self._batch is not None:

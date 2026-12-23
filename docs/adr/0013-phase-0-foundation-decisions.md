@@ -1204,7 +1204,8 @@ history is slow, so it cannot be redone on every request, and it must not run th
   and counted as the index counts it (application, tests, generated files left out); a version seen in one
   commit is not parsed again for the next. These snapshots are kept in scope `history`, with the commit's own
   time, and say null for everything about tests, since tests are found and run only in the working folder. A
-  snapshot the index takes of the same commit stands before one from history. Nothing of the project runs and
+  snapshot the index takes of the same commit stands before one from history. A commit some of whose
+  files are not in the clone (a partial clone) is left out until they are. Nothing of the project runs and
   nothing is checked out. On this repository (378 commits read) it adds about 40 seconds to a first history
   read of 4 minutes, and nothing to the next. Rules out: checking out old commits to run their tests.
 

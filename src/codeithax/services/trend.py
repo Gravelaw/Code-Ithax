@@ -74,6 +74,10 @@ def take(ws: Workspace, refresh: bool) -> str | None:
         return None
 
 
+class _Missing(Exception):
+    """An object of the commit is not here (a partial clone): what is left would give false totals."""
+
+
 def fill_past(ws: Workspace, ctx: JobContext, line: list[CommitInfo]) -> int:
     """Count the code of commits from before the first snapshot, so the trend does not start at the first
     index (STATS-08, ADR-42 addendum): up to ``PAST_POINTS`` of the commits a history read has been through,
@@ -101,7 +105,10 @@ def fill_past(ws: Workspace, ctx: JobContext, line: list[CommitInfo]) -> int:
             counted: dict[tuple[str, str], _Counts | None] = {}
             for i, commit in enumerate(todo):
                 ctx.progress(i / len(todo), f"Counting the code of {len(todo)} earlier commits, for the trend")
-                data = _past_metrics(source, commit.rev, prefix, rules, counted, ctx)
+                try:
+                    data = _past_metrics(source, commit.rev, prefix, rules, counted, ctx)
+                except _Missing:
+                    continue  # counted at a later read, once its objects are here
                 if data is None:
                     break
                 ws.store.put_snapshot(commit.rev, commit.time, data, PAST)
@@ -122,11 +129,14 @@ def _past_metrics(
     ctx: JobContext,
 ) -> dict[str, Any] | None:
     """The part of ``metrics`` that a commit's files alone give; None when cancelled part way. ``counted``
-    keeps each file version's counts for the next commit."""
+    keeps each file version's counts for the next commit. Raises ``_Missing`` when part of it is not here."""
     totals = {side: {"files": 0, "code": 0, "comment": 0, "blank": 0} for side in ("app", "tests")}
     symbols = 0
     adapters = default_adapters()
-    for path, oid in (source.tree(rev) or {}).items():
+    tree = source.tree(rev)
+    if tree is None:
+        raise _Missing
+    for path, oid in tree.items():
         if ctx.cancelled():
             return None
         rel = path[len(prefix) :]
@@ -134,7 +144,10 @@ def _past_metrics(
             continue
         if (rel, oid) not in counted:
             ad = adapter_for(Path(rel).name, adapters)
-            src = source.blob(oid, blob_limit(rel)) if ad and not rules.ignored(rel) else None
+            wanted = ad is not None and not rules.ignored(rel)
+            src = source.blob(oid, blob_limit(rel)) if wanted else None
+            if wanted and src is None and not source.has(oid):
+                raise _Missing
             counted[rel, oid] = None
             if ad and src is not None:
                 try:
