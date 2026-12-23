@@ -124,12 +124,12 @@ def test_settings_skip_folders_and_keep_commands_cli_only(client: TestClient, se
     assert r.status_code == 400 and r.json()["code"] == "bad_request"
     assert client.get(url).json()["skip"] == ["gen/"]
     assert client.put(url, json={"skip": ["a\nb"]}).status_code == 400
-    for bad in ("!", "\\"):  # lines pathspec refuses: taking one would break every pass and this page
+    for bad in ("!", "\\", "[z-a]"):  # lines pathspec refuses: taking one would break every pass and this page
         r = client.put(url, json={"skip": ["src/", bad]})
         assert r.status_code == 400 and "gitignore pattern" in r.json()["detail"], bad
     assert client.get(url).json()["skip"] == ["gen/"]
     # A skip file edited by hand keeps its good lines and drops the others.
-    (workspace_data_dir(root) / "skip.json").write_text(json.dumps({"skip": ["gen/", "!", 3]}))
+    (workspace_data_dir(root) / "skip.json").write_text(json.dumps({"skip": ["gen/", "!", "[z-a]", 3]}))
     assert client.get(url).json()["skip"] == ["gen/"] and client.get(f"/api/v1/ws/{wid}").status_code == 200
 
     got = client.put(url, json={"skip": []}).json()

@@ -157,7 +157,14 @@ def test_the_timeline_follows_a_symbol_back_past_renames_and_moves(tmp_path: Pat
     r.commit("new sub", {"calc.py": ADD + "\n\n" + SUB})  # a new symbol under the old ID
     wid = str(services.open_workspace(tmp_path)["id"])  # never trusted: the walk runs no project code
     assert services.get_history(wid, "py:ops.py:minus") == {"symbol_id": "py:ops.py:minus", "walked": 0, "items": []}
-    assert _walk(services, wid, 2) == {"commits": 2, "changes": 2, "walked": 2, "forgotten": 0, "cancelled": False}
+    assert _walk(services, wid, 2) == {
+        "trend": 2,
+        "commits": 2,
+        "changes": 2,
+        "walked": 2,
+        "forgotten": 0,
+        "cancelled": False,
+    }
     assert _walk(services, wid)["commits"] == 3
     hist = services.get_history(wid, "py:ops.py:minus")
     assert hist["walked"] == 5

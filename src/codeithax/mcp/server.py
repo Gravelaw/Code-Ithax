@@ -679,7 +679,8 @@ def build_mcp(backend: Backend, tools: Literal["all", "core"] = "all") -> MCPSer
     @tool(
         description="How the project's stats changed over commits: one snapshot per commit, oldest first, with "
         "application and test files and lines, symbols, test counts and coverage shares. A snapshot is taken "
-        "when indexing first sees a commit and again after each test or coverage run."
+        "when indexing first sees a commit and again after each test or coverage run; reading the git history adds "
+        "earlier commits, without anything about tests."
     )
     async def get_stats_trend(*, workspace: str = "", limit: int = 100) -> Any:
         return await backend.call("stats_trend", workspace=workspace, limit=limit)

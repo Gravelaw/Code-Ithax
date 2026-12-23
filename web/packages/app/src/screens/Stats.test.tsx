@@ -445,6 +445,35 @@ describe("project stats", () => {
     );
   });
 
+  it("draws commits counted from the git history without a word on their tests", async () => {
+    const user = userEvent.setup();
+    const none = { test_counts: null, functions: null, tested: null, function_share: null, line_share: null };
+    const old = { ...TREND.items[0], ...none, rev: "0".repeat(40), app: { files: 1, code: 400, comment: 0, blank: 0 } };
+    setup({ items: [old, ...TREND.items], walked: 3 });
+    const block = await screen.findByRole("region", { name: "Trend" });
+    expect(
+      await within(block).findByText(
+        "1 commit from before the first index was counted from the git history, which says nothing of tests.",
+      ),
+    ).toBeTruthy();
+    const lines = within(within(block).getByRole("list", { name: "Trend lines" })).getAllByRole("listitem");
+    expect(lines[0]?.textContent).toBe("Code lines400 to 1,200");
+    expect(lines[2]?.textContent).toBe("Tests found8 to 10"); // unknown, not zero
+    expect(lines[2]?.querySelector("path")?.getAttribute("d")).toBe("M80.0 34.0 L160.0 2.0");
+    await user.click(within(block).getByText("Every snapshot"));
+    const rows = within(within(block).getByRole("table", { name: "Snapshots" })).getAllByRole("row");
+    expect(rows[1]?.textContent).toContain("400100not knownnot knownnot knownnot known");
+    const hint = "Reading the git history, under Hotspots, adds any earlier commits.";
+    expect(within(block).queryByText(hint)).toBeNull();
+    cleanup();
+    setup({ ...TREND, walked: 3 }); // read already, with nothing earlier to count
+    await screen.findByText(/^2 snapshots/);
+    expect(screen.queryByText(hint)).toBeNull();
+    cleanup();
+    setup({ ...TREND, walked: 0 });
+    expect(await screen.findByText(hint)).toBeTruthy();
+  });
+
   it("says when there are no snapshots yet, one only, or the trend fails to load", async () => {
     setup({ items: [] });
     const block = await screen.findByRole("region", { name: "Trend" });

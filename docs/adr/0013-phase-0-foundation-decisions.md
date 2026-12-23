@@ -1197,6 +1197,17 @@ history is slow, so it cannot be redone on every request, and it must not run th
   repository: cheap with pygit2, but with the `git` program (SHA-256 repositories) a few short git calls
   (finding the top folder, the config check, HEAD).
 - Rules out: zstd for snapshots, and a snapshot on every index pass.
+- Addendum (2026-12-23), the commits from before the first index: the trend started at the first index, so
+  on a project with years of history it showed one point. A history read (`history.walk`, ADR-38) now also
+  counts up to 30 of the commits it has been through that were made before the first index, evenly spaced,
+  the oldest included. Each file of the commit's tree that the index would read is parsed from the git object
+  and counted as the index counts it (application, tests, generated files left out); a version seen in one
+  commit is not parsed again for the next. These snapshots are kept in scope `history`, with the commit's own
+  time, and say null for everything about tests, since tests are found and run only in the working folder. A
+  snapshot the index takes of the same commit stands before one from history. A commit some of whose
+  files are not in the clone (a partial clone) is left out until they are. Nothing of the project runs and
+  nothing is checked out. On this repository (378 commits read) it adds about 40 seconds to a first history
+  read of 4 minutes, and nothing to the next. Rules out: checking out old commits to run their tests.
 
 ## ADR-43 Module clusters are Louvain communities of a sub-project's file graph, kept by overlap
 

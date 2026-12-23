@@ -25,6 +25,7 @@ from codeithax.index.ignore import IgnoreRules
 from codeithax.index.indexer import adapter_for, default_adapters
 from codeithax.index.resolver import MODULE_NAMERS, MODULE_SPACES, ModuleIndex
 from codeithax.runner.jobs import JobContext, JobFailed
+from codeithax.services import trend
 from codeithax.services.workspaces import Workspace
 from codeithax.store.repo import now
 
@@ -79,6 +80,7 @@ def walk_history(ws: Workspace, ctx: JobContext, limit: int) -> dict[str, Any]:
         if batch:
             flush()
     return {
+        "trend": trend.fill_past(ws, ctx, line),
         "commits": commits,
         "changes": changes,
         "walked": len(walked) + commits,

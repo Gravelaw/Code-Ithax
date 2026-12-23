@@ -590,7 +590,8 @@ def create_app(services: Services, token: str, port: int, webui: Path = WEBUI) -
     async def stats_trend(ws: str, limit: int = 100) -> dict[str, Any]:
         """Stats snapshots, one per commit, oldest first: application and test totals, symbols, test counts
         and coverage shares, taken when an index pass first sees a commit and after each test or coverage
-        run (STATS-08)."""
+        run (STATS-08). Reading the git history adds commits from before the first index, with null for
+        everything about tests; ``walked`` counts the commits read so far."""
         return await call(services.stats_trend, ws, limit)
 
     @app.get("/api/v1/ws/{ws}/stats/health", response_model=m.ProjectHealthOut)

@@ -2,7 +2,7 @@
 // column after the longest chain that reaches it. Cycles are broken at the edge that closes them,
 // which is then drawn backwards. No layout library: the graph is folders or files, not symbols.
 // Tests, generated files and sample projects are laid out the same way in a band of their own under the
-// code: they use the code but the code does not use them, so they would fill the first column.
+// code: mostly they use the code and it does not use them, so they would fill the first column.
 
 export type ModNode = {
   id: string;
@@ -17,6 +17,9 @@ export type Placed = ModNode & { x: number; y: number; rank: number };
 export type Link = { src: string; dst: string; count: number; kinds: string[]; back: boolean };
 
 export const BOX = { w: 200, h: 48, colGap: 96, rowGap: 16, bandGap: 56 };
+
+/** How far a line's curve reaches out from the boxes it joins. */
+export const BEND = 60;
 
 /** What the band under the code holds. */
 export const ASIDE = "Tests, generated files and fixtures";
@@ -54,10 +57,13 @@ export function layout(nodes: ModNode[], edges: ModEdge[]): Drawn & { asideAt?: 
   const across = merged.filter(
     (l) => isAside.has(l.src) && isAside.has(l.dst) && isAside.get(l.src) !== isAside.get(l.dst),
   );
+  const x = new Map(placed.map((n) => [n.id, n.x]));
+  // A line between two boxes of one column runs in the gap to its right, which the last column has not got.
+  const beside = across.map((l) => (x.get(l.src) === x.get(l.dst) ? (x.get(l.src) ?? 0) + BOX.w + BEND : 0));
   return {
     placed,
     links: [...code.links, ...aside.links, ...across.map((l) => ({ ...l, back: false }))],
-    width: Math.max(code.width, aside.width),
+    width: Math.max(code.width, aside.width, ...beside),
     height: asideAt + aside.height,
     asideAt,
   };

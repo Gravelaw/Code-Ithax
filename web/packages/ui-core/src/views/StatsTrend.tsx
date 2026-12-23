@@ -1,12 +1,12 @@
 import type { components } from "@codeithax/api-client";
 import { useQuery } from "@tanstack/react-query";
 import { must, useApi } from "../api.tsx";
-import { num, pct } from "./words.ts";
+import { num, pct, plural } from "./words.ts";
 
 type Snapshot = components["schemas"]["StatsSnapshotOut"];
 
 /** How many snapshots the block asks for: the latest commits the server kept a snapshot for. */
-export const TREND_LIMIT = 50;
+export const TREND_LIMIT = 200;
 
 type Series = {
   label: string;
@@ -19,8 +19,12 @@ type Series = {
 const SERIES: Series[] = [
   { label: "Code lines", value: (s) => s.app.code, show: num },
   { label: "Symbols", value: (s) => s.symbols, show: num },
-  { label: "Tests found", value: (s) => s.test_counts.discovered, show: num },
-  { label: "Failing tests", value: (s) => s.test_counts.failed + s.test_counts.error, show: num },
+  { label: "Tests found", value: (s) => s.test_counts?.discovered ?? null, show: num },
+  {
+    label: "Failing tests",
+    value: (s) => (s.test_counts ? s.test_counts.failed + s.test_counts.error : null),
+    show: num,
+  },
   { label: "Functions with a test", value: (s) => s.function_share, show: pct },
   { label: "Lines reached", value: (s) => s.line_share, show: pct },
 ];
@@ -71,6 +75,8 @@ export function StatsTrend({ ws, prefix = "" }: { ws: string; prefix?: string })
   const items = trend.data?.items ?? [];
   const first = items[0];
   const last = items.at(-1);
+  // Counted from the git history (ADR-42): the commit's files were read, its tests never looked at.
+  const past = items.filter((s) => !s.test_counts).length;
   return (
     <section className="cx-stats-block" aria-labelledby="cx-trend-title">
       <h2 id="cx-trend-title" className="cx-block-title">
@@ -90,6 +96,14 @@ export function StatsTrend({ ws, prefix = "" }: { ws: string; prefix?: string })
                   items.length >= TREND_LIMIT ? ` (the latest ${TREND_LIMIT})` : ""
                 }.`}
           </p>
+          {past > 0 && (
+            <p className="cx-faint">
+              {`${plural(past, "commit")} from before the first index ${past === 1 ? "was" : "were"} counted from the git history, which says nothing of tests.`}
+            </p>
+          )}
+          {trend.data?.walked === 0 && (
+            <p className="cx-faint">Reading the git history, under Hotspots, adds any earlier commits.</p>
+          )}
           <ul className="cx-trend" aria-label="Trend lines">
             {SERIES.map((series) => {
               const values = items.map(series.value);
@@ -125,7 +139,7 @@ export function StatsTrend({ ws, prefix = "" }: { ws: string; prefix?: string })
               <thead>
                 <tr>
                   <th>Commit</th>
-                  <th>Taken</th>
+                  <th>Date</th>
                   {SERIES.map((series) => (
                     <th key={series.label} className="cx-num">
                       {series.label}
@@ -142,7 +156,7 @@ export function StatsTrend({ ws, prefix = "" }: { ws: string; prefix?: string })
                       const v = series.value(s);
                       return (
                         <td key={series.label} className="cx-num">
-                          {v == null ? "none" : series.show(v)}
+                          {v != null ? series.show(v) : s.test_counts ? "none" : "not known"}
                         </td>
                       );
                     })}
