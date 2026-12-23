@@ -364,6 +364,7 @@ describe("block runs", () => {
     expect(fill(ps, typed ?? {}, true)).toEqual(call);
     expect(spread(ps)).toEqual({});
     expect(spread(ps, ["", "True"])).toEqual({ a: '""', b: '"True"' });
+    expect(spread(ps, ["one\ntwo"])).toEqual({ a: '"one\\ntwo"' }); // a field has one line
     expect(spread(ps, [5])).toBeUndefined(); // a number, for text
     expect(spread(ps, ["x"], { a: "y" })).toBeUndefined(); // given twice
     expect(spread(ps.slice(0, 2), ["x", 1, 2])).toBeUndefined();

@@ -136,6 +136,18 @@ export class A {
 }
 export class B { go() {} }
 export class C extends A { go() {} }
+@Component({ selector: "x" })
+export class D extends A { go() {} }
+export class E<T extends { x: number }> { go() {} }
+export class F {
+  constructor(a: string) {}
+  private static make(id: number) {}
+  @log() static async deco(id: number) {}
+  go() { return F.make(1); }
+}
+export class P { constructor(a: string) {} static mk(x: string) {} go() {} }
+export class G<T extends { x: number }> extends A { go() {} }
+export class S { static go() {} } export class R { constructor(a: string) {} go() {} }
 """
 
 
@@ -164,6 +176,19 @@ def test_typescript_parameters_come_from_the_signature(services: Services, tmp_p
     assert of("A.make") == (get, [])
     assert of("B.go") == ([], [])
     assert of("C.go") == ([], None)
+    assert of("D.go") == ([], None)  # `extends` comes after the braces of its decorator
+    assert of("E.go") == ([], [])  # and here it is only about the type parameter
+    a = [("a*", "positional", "string", None)]
+    assert [of(f"F.{m}")[1] for m in ("make", "deco", "go")] == [[], [], a]
+    assert [of(f"P.{m}")[1] for m in ("mk", "go")] == [[], a]
+    assert of("G.go") == ([], None)
+    assert [of(f"{c}.go")[1] for c in "SR"] == [[], a]  # two on one line
+
+
+def test_javascript_lets_any_argument_be_left_out(services: Services, tmp_path: Path) -> None:
+    wid = _open(services, tmp_path / "j", {"m.js": "export function greet(name, times = 1) {}\n"})
+    out = services.block_params(wid, "js:m.js:greet")
+    assert _short(out["params"]) == [("name", "positional", None, None), ("times", "positional", None, "1")]
 
 
 CPP = """\
@@ -180,6 +205,12 @@ int Box::count(int n) { return n; }
 int Box::count(int n, int m) { return n; }
 struct Two { Two(int a) {} Two(char* b, int c) {} int go() { return 1; } };
 struct Zero { int go() { return 1; } static int count(int n) { return n; } };
+struct Made {
+  Made(double w) {}
+  inline static int a(int n) { return n; }
+  [[nodiscard]] constexpr static int b(int n) { return n; }
+  int c(int static_n) { return static_n; }
+};
 }
 """
 BOX = """\
@@ -221,5 +252,7 @@ def test_cpp_parameters_come_from_the_signature(services: Services, tmp_path: Pa
     [other] = [s for s in store.symbols_in_file("m.cpp") if "int m)" in (s.signature or "")]
     assert _short(services.block_params(wid, other.id)["init"]) == box  # the overload that is not static
     assert of("Zero::count") == (n, [])
+    w = [("w*", "positional", "double", None)]
+    assert [of(f"Made::{m}")[1] for m in "abc"] == [[], [], w]
     assert of("Two::go") == ([], None)  # more than one constructor
     assert of("Zero::go") == ([], None)

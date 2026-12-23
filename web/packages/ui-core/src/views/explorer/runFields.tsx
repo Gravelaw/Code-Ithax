@@ -61,11 +61,12 @@ export function fill(params: Param[], typed: Record<string, string>, python: boo
   return out;
 }
 
-/** A value as it would be typed for a parameter: text without quotes when it reads back as the same text,
- * else JSON. Undefined: nothing typed there gives this value (a number for a text parameter). */
+/** A value as it would be typed for a parameter: text without quotes when it reads back as the same text (a
+ * one-line field drops line breaks), else JSON. Undefined: nothing typed there gives this value (a number for a text parameter). */
 function write(value: unknown, type: string | null): string | undefined {
   const json = JSON.stringify(value);
-  const forms = typeof value === "string" && value && value.trim() === value ? [value, json] : [json];
+  const forms =
+    typeof value === "string" && value && value.trim() === value && !/\p{Cc}/u.test(value) ? [value, json] : [json];
   return forms.find((f) => {
     const read = readValue(f, type);
     return read && JSON.stringify(read.value) === json;

@@ -11,7 +11,7 @@ import re
 from typing import Any
 
 from codeithax.runner.cpp_blocks import named as cpp_named
-from codeithax.services.blocks import _decorator_name, _overload_key, target
+from codeithax.services.blocks import _decorator_name, _overload_key, says_static, target
 from codeithax.services.workspaces import Workspace
 from codeithax.store.repo import SymbolRow
 
@@ -111,8 +111,7 @@ def _from_signature(sym: SymbolRow, name: str = "") -> list[Param] | None:
     parts = _split(sym.signature or "", name or sym.name)
     if parts is None:
         return None
-    one = _cpp_param if sym.lang == "cpp" else _js_param
-    out = [one(p, n) for n, p in enumerate(parts, 1)]
+    out = [_cpp_param(p, n) if sym.lang == "cpp" else _js_param(p, sym.lang) for n, p in enumerate(parts, 1)]
     return [p for p in out if p["name"] != "this"]  # TypeScript's `this` is a type, not an argument
 
 
@@ -170,14 +169,14 @@ def _cut(text: str, mark: str) -> tuple[str, str | None]:
     return text.strip(), None
 
 
-def _js_param(text: str, _n: int) -> Param:
+def _js_param(text: str, lang: str) -> Param:
     rest = text.startswith("...")
     head, default = _cut(text.removeprefix("..."), "=")
     name, type_ = _cut(head, ":")
     name = re.sub(r"^(?:(?:public|private|protected|readonly|override)\s+)+", "", name)  # a constructor's field
     optional = name.endswith("?")
     out = _param(name.rstrip("? "), "rest" if rest else "positional", type_, default)
-    return {**out, "required": False} if optional else out
+    return {**out, "required": False} if optional or lang == "js" else out  # JavaScript lets any be left out
 
 
 def _cpp_param(text: str, n: int) -> Param:
@@ -194,23 +193,39 @@ def _js_init(ws: Workspace, sym: SymbolRow) -> list[Param] | None:
     owner = ws.store.get_symbol(sym.parent_id) if sym.parent_id else None
     if owner is None:
         return None
-    if re.match(r"\s*(?:(?:public|protected|override)\s+)*static\b", _head(ws, sym)):
+    modifiers = r"(?:(?:override|readonly|async)\s+)*\*?\s*"
+    if re.search(rf"\bstatic\s+{modifiers}{re.escape(sym.name)}(?![\w$])", _text(ws, sym)):
         return []
     makers = [s for s in ws.store.children(owner.id) if s.name == "constructor"]
     if len(makers) == 1:
         return _from_signature(makers[0])
     # With no constructor of its own, a class that extends another is made with that one's arguments.
-    head = _head(ws, owner)
-    return [] if not makers and head and not re.search(r"\bextends\b", head) else None
+    head = _class_head(_text(ws, owner), owner.name)
+    return [] if not makers and head is not None and not re.search(r"\bextends\b", head) else None
 
 
-def _head(ws: Workspace, sym: SymbolRow) -> str:
-    """The symbol's text in its file up to its body."""
+def _text(ws: Workspace, sym: SymbolRow) -> str:
+    """The symbol's text in its file."""
     try:
-        lines = (ws.root / sym.path).read_text("utf-8", "replace").splitlines()
+        lines = (ws.root / sym.path).read_bytes().splitlines()[sym.start_line - 1 : sym.end_line]
     except OSError:
         return ""
-    return "\n".join(lines[sym.start_line - 1 : sym.end_line]).split("{")[0]
+    lines[:1] = [line[sym.start_col :] for line in lines[:1]]  # a byte column
+    return b"\n".join(lines).decode("utf-8", "replace")
+
+
+def _class_head(text: str, name: str) -> str | None:
+    """What a class says between its name and its body, without what is in brackets (type parameters, say);
+    None when it cannot be found."""
+    found = re.search(rf"\bclass\s+{re.escape(name)}(?![\w$])", text)
+    if found is None:
+        return None
+    head = ""
+    for _, c, depth in _walk(text, found.end()):
+        if depth == 0 and c == "{":
+            return head
+        head += c if depth == 0 else ""
+    return None
 
 
 def _written(ws: Workspace, sym: SymbolRow) -> list[SymbolRow]:
@@ -241,7 +256,7 @@ def _cpp_init(ws: Workspace, sym: SymbolRow) -> list[Param] | None:
     parts = sym.qualname.split("#")[0].split("::")
     if len(parts) < 2:
         return None
-    if any(re.match(r"\s*static\b", s.signature or "") for s in _written(ws, sym)):
+    if any(says_static(s.signature or "", sym.name) for s in _written(ws, sym)):
         return []
     maker = "::".join([*parts[:-1], parts[-2]])
     found = [s for s in ws.store.symbols_named(parts[-2], "cpp") if s.qualname.split("#")[0] == maker]

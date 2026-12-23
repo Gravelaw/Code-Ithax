@@ -137,8 +137,15 @@ def _overloads(ws: Workspace, sym: SymbolRow, qualname: str) -> tuple[bool, bool
         if s.qualname.split("#")[0] == qualname and s.kind in {"function", "method"}:
             key = _overload_key(s.signature or "", sym.name, s.id)
             keys.add(key)
-            static = static or (key == mine and re.match(r"\s*static\b", s.signature or "") is not None)
+            static = static or (key == mine and says_static(s.signature or "", sym.name))
     return len(keys) > 1, static
+
+
+def says_static(signature: str, name: str) -> bool:
+    """Whether a C++ signature has ``static`` before the function's name, wherever among the other
+    specifiers and attributes (``inline static``, ``[[nodiscard]] static``)."""
+    found = re.search(rf"\b{re.escape(name)}\s*\(", signature)
+    return re.search(r"\bstatic\b", signature[: found.start()] if found else "") is not None
 
 
 def _overload_key(signature: str, name: str, symbol_id: str = "") -> object:
@@ -313,7 +320,7 @@ def run(ws: Workspace, ctx: JobContext, symbol_id: str, given: dict[str, Any], l
         mine = _overload_key(sym.signature or "", sym.name, sym.id)
         cpp = CppBlock(
             ws.root / sym.path, qualname, sym.signature or "", method,
-            declared_static or bool(re.match(r"\s*static\b", sym.signature or "")),
+            declared_static or says_static(sym.signature or "", sym.name),
             args=given.get("args", []), init_args=given.get("init_args", []), namespace=_namespace(ws, sym),
             overloaded=overloaded, qualifiers=mine[1] if isinstance(mine, tuple) else (),
         )  # fmt: skip
