@@ -207,7 +207,7 @@ function server(url: URL, request: Request): Response | Promise<Response> {
     case "/api/v1/ws/w1/errors/e1/prompt":
     case "/api/v1/ws/w1/errors/e2/prompt":
       if (untrusted) return json({ status: 403, code: "untrusted_workspace", detail: "trust this folder first" }, 403);
-      return json({ system: "Explain.", user: path });
+      return json({ system: "Explain.", user: path, suspects: ["py:a:f"] });
     case "/api/v1/ws/w1/errors/e1/answer":
     case "/api/v1/ws/w1/errors/e2/answer":
       return request.json().then((body) => {
@@ -1039,7 +1039,9 @@ describe("AI on the plan the person has in VS Code (ADR-97)", () => {
     await run("explainError");
     expect(fake.quickPicks.map((p) => p.labels)).toEqual([["$(clippy) The stack trace on the clipboard", "KeyError"]]);
     expect(model.sent).toEqual(["Explain.\n\n/api/v1/ws/w1/errors/e1/prompt"]);
-    expect(posted).toEqual([["/api/v1/ws/w1/errors/e1/answer", { answer: "an answer", model: "GPT" }]]);
+    expect(posted).toEqual([
+      ["/api/v1/ws/w1/errors/e1/answer", { answer: "an answer", model: "GPT", suspects: ["py:a:f"] }],
+    ]);
     expect(fake.panels[0]?.webview.html).toContain('data-to="/errors?error=e1"');
   });
 
@@ -1085,6 +1087,9 @@ describe("AI on the plan the person has in VS Code (ADR-97)", () => {
     fake.models = [model];
     untrusted = true;
     expect(await last()).toBe("Code-Ithax: trust this folder first");
+    const said = fake.warnings.length;
+    await last(); // asked for again, it is said again
+    expect(fake.warnings.slice(said)).toEqual(["Code-Ithax: trust this folder first"]);
     untrusted = false;
     model.tokens = 1001;
     expect(await last()).toMatch(/too long for GPT/);

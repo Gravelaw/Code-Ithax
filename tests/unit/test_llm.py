@@ -541,8 +541,13 @@ def test_the_models_a_key_may_use_are_listed_and_a_refusal_never_shows_the_key()
     assert llm_client.models("openai", "k2", httpx.MockTransport(answer)) == ["m-1", "m-2"]
     assert str(seen[1].url) == "https://api.openai.com/v1/models" and seen[1].headers["authorization"] == "Bearer k2"
     every = ["gpt-x", "text-embedding-3-small", "whisper-1", "gpt-x-audio", "dall-e-3", "gpt-3.5-turbo-instruct", "o9"]
+    every += ["ft:gpt-x:acme:image-captions:1", "ft:davinci-002:acme::2"]
     listed = httpx.MockTransport(lambda r: httpx.Response(200, json={"data": [{"id": i} for i in every]}))
-    assert llm_client.models("openai", "k", listed) == ["gpt-x", "o9"]  # not those that cannot write an answer
+    assert llm_client.models("openai", "k", listed) == [
+        "gpt-x",
+        "o9",
+        "ft:gpt-x:acme:image-captions:1",
+    ]  # not those that cannot write an answer
     said = httpx.Response(401, json={"error": {"message": "bad key sk-long-secret-key"}})
     with pytest.raises(llm_client.LlmError) as e:
         llm_client.models("openai", "sk-long-secret-key", httpx.MockTransport(lambda r: said))

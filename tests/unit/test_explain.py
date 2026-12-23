@@ -24,7 +24,7 @@ from codeithax.core.trust import set_trusted
 from codeithax.llm import client as llm_client
 from codeithax.mcp.lean import unpack
 from codeithax.mcp.server import RemoteBackend, build_mcp
-from codeithax.services import blocks, explain
+from codeithax.services import blocks, explain, suspects
 from codeithax.services.core import Services
 from conftest import make_venv
 
@@ -574,7 +574,7 @@ def test_an_approval_is_given_back_when_an_agents_explanation_was_not_saved(
 
 
 def test_the_editors_model_gets_the_prompt_of_a_trusted_folder_and_its_answer_is_kept(
-    tmp_path: Path, services: Services
+    tmp_path: Path, services: Services, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     wid = _open(services, tmp_path)
     root = tmp_path / "py_small"
@@ -586,13 +586,24 @@ def test_the_editors_model_gets_the_prompt_of_a_trusted_folder_and_its_answer_is
         asked = c.get(f"{url}/prompt").json()  # no model set up with codeithax llm
         assert asked["system"] == explain.SYSTEM and sid in asked["user"] and "hunter22" not in asked["user"]
         answer = json.dumps({"hypotheses": [{"title": "Text", "why": "w", "symbol_id": sid}]})
-        got = c.post(f"{url}/answer", json={"answer": f"```json\n{answer}\n```", "model": " GPT\n5 "})
+        shown = asked["suspects"]
+        assert sid in shown
+        sent = {"answer": f"```json\n{answer}\n```", "model": " GPT\n5 ", "suspects": shown}
+        with monkeypatch.context() as ranked:  # ranked otherwise while the model wrote
+            ranked.setattr(suspects, "suspects", lambda *a: {"items": []})
+            got = c.post(f"{url}/answer", json=sent)
         assert got.status_code == 200 and got.json()["hypotheses"] == 1
         item = c.get(f"{url}/hypotheses").json()["items"][0]
         assert (item["title"], item["symbol_id"], item["author"], item["route"], item["status"]) == (
             "Text", sid, "vscode:GPT 5", "subscription", "pending")  # fmt: skip
-        for bad in ({"answer": " ", "model": "m"}, {"answer": answer, "model": " "}):
-            assert c.post(f"{url}/answer", json=bad).status_code == 400
+        for bad in ({"answer": " "}, {"model": " "}):
+            assert c.post(f"{url}/answer", json=sent | bad).status_code == 400
+        # A symbol it was not shown, or that is no longer indexed, is not blamed.
+        gone = json.dumps({"hypotheses": [{"title": "Gone", "symbol_id": "py:no:f"}]})
+        for body in (sent | {"suspects": []}, sent | {"answer": gone, "suspects": ["py:no:f"]}):
+            assert c.post(f"{url}/answer", json=body).status_code == 200
+        blamed = [h["symbol_id"] for h in c.get(f"{url}/hypotheses").json()["items"]]
+        assert sorted(blamed, key=str) == [None, None, sid]
         assert c.get(f"/api/v1/ws/{wid}/errors/missing/prompt").status_code == 404
 
         base = f"/api/v1/ws/{wid}/summaries"

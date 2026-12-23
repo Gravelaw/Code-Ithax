@@ -22,7 +22,7 @@ from fastapi import FastAPI, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
 from fastapi.routing import APIRoute
 from mcp.server.transport_security import TransportSecuritySettings
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 from starlette.routing import Match
 
 from codeithax.api import models as m
@@ -176,6 +176,10 @@ class AgentSaveExplanation(Body):
 class EditorAnswer(Body):
     answer: str
     model: str  # the model that answered, as the editor names it
+
+
+class EditorExplanation(EditorAnswer):
+    suspects: list[str] = Field(max_length=100)  # as the prompt gave them
 
 
 class EditorSummary(EditorAnswer):
@@ -745,16 +749,16 @@ def create_app(services: Services, token: str, port: int, webui: Path = WEBUI) -
         while the model works on another request."""
         return await call(services.explain_error, ws, error_id)
 
-    @app.get("/api/v1/ws/{ws}/errors/{error_id}/prompt", response_model=m.PromptOut)
+    @app.get("/api/v1/ws/{ws}/errors/{error_id}/prompt", response_model=m.ExplanationPromptOut)
     async def explain_prompt(ws: str, error_id: str) -> dict[str, Any]:
         """The text that asks a model to explain an error, for the model of the user's editor (ADR-97);
         needs a trusted workspace, as every request to a model does."""
         return await call(services.explain_prompt, ws, error_id)
 
     @app.post("/api/v1/ws/{ws}/errors/{error_id}/answer", response_model=m.ExplanationOut)
-    async def explain_answer(ws: str, error_id: str, body: EditorAnswer) -> dict[str, Any]:
+    async def explain_answer(ws: str, error_id: str, body: EditorExplanation) -> dict[str, Any]:
         """What the editor's model answered, stored as suggestions (ADR-97)."""
-        return await call(services.explain_answer, ws, error_id, body.answer, body.model)
+        return await call(services.explain_answer, ws, error_id, body.answer, body.model, body.suspects)
 
     @app.get("/api/v1/ws/{ws}/errors/{error_id}/context", response_model=m.ErrorContextOut)
     async def error_context(ws: str, error_id: str) -> dict[str, Any]:

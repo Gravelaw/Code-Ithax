@@ -512,8 +512,9 @@ export function activate(context: vscode.ExtensionContext): void {
     return ask(() => connection.workspace(folder.uri.fsPath));
   }
   /** ask(), saying also what it keeps quiet about: these are answers to something the person asked for. */
-  const askAloud = <T>(work: (client: Server["client"]) => Promise<T>): Promise<T | null> =>
-    ask(async (client) => {
+  const askAloud = <T>(work: (client: Server["client"]) => Promise<T>): Promise<T | null> => {
+    shownError = ""; // ask() says a failure once; asked for again, it is said again
+    return ask(async (client) => {
       try {
         return await work(client);
       } catch (e) {
@@ -522,6 +523,7 @@ export function activate(context: vscode.ExtensionContext): void {
         return null;
       }
     });
+  };
   const answered = (a: Answer): a is { text: string; model: string } => {
     if ("text" in a) return true;
     if (a.problem) void vscode.window.showWarningMessage(`Code-Ithax: ${a.problem}`);
@@ -557,16 +559,19 @@ export function activate(context: vscode.ExtensionContext): void {
       id = traced.id;
     }
     const at = { path: { ws, error_id: id } };
+    let suspects: string[] = [];
     const answer = await askModel("Explaining an error", context.globalState, () =>
-      askAloud(
-        async (client) => (await client.GET("/api/v1/ws/{ws}/errors/{error_id}/prompt", { params: at })).data ?? null,
-      ),
+      askAloud(async (client) => {
+        const prompt = (await client.GET("/api/v1/ws/{ws}/errors/{error_id}/prompt", { params: at })).data ?? null;
+        suspects = prompt?.suspects ?? [];
+        return prompt;
+      }),
     );
     if (!answered(answer)) return;
     const saved = await askAloud((client) =>
       client.POST("/api/v1/ws/{ws}/errors/{error_id}/answer", {
         params: at,
-        body: { answer: answer.text, model: answer.model },
+        body: { answer: answer.text, model: answer.model, suspects },
       }),
     );
     if (saved) panels.show({ ws, to: `/errors?error=${encodeURIComponent(id)}` });
