@@ -3,11 +3,12 @@ import { useQuery } from "@tanstack/react-query";
 import { createContext, type ReactNode, useContext, useEffect, useMemo } from "react";
 import { Button, Tree, TreeItem, TreeItemContent } from "react-aria-components";
 import { must, useApi } from "../../api.tsx";
-import { type CodeSymbol, type FileItem, KIND_TAG } from "../../model.ts";
+import type { CodeSymbol, FileItem } from "../../model.ts";
 import { type Bookmark, BookmarkMark, useBookmarkMarks } from "../bookmarks/BookmarkParts.tsx";
 import { type Mark, type Marks, NoteMark, useNoteMarks } from "../notes/marks.tsx";
 import { type NodeStyle, StyleLabel, useNodeStyles } from "../styles/NodeStyles.tsx";
 import { type Filters, NO_FILTERS, showsSymbol } from "./FocusFilters.tsx";
+import { KindTag } from "./KindTag.tsx";
 
 /** Open notes by symbol and path, for the markers on tree rows (NOTE-05). */
 const MarksContext = createContext<Marks>({
@@ -47,14 +48,14 @@ export function buildTree(files: FileItem[]): Folder {
 
 function Label({
   caret,
-  tag,
+  kind,
   mark,
   style,
   bookmark,
   children,
 }: {
   caret: boolean;
-  tag?: string;
+  kind?: string;
   mark?: Mark;
   style?: NodeStyle;
   bookmark?: Bookmark;
@@ -69,7 +70,7 @@ function Label({
       ) : (
         <span className="cx-tree-caret" />
       )}
-      {tag && <span className="cx-tag">{tag}</span>}
+      {kind && <KindTag kind={kind} className="cx-tag" />}
       <span className="cx-tree-name" title={style?.tooltip ?? undefined}>
         {children}
       </span>
@@ -101,7 +102,7 @@ function SymbolNode({ symbol, children }: { symbol: CodeSymbol; children?: React
       <TreeItemContent>
         <Label
           caret={Boolean(children?.length)}
-          tag={KIND_TAG[symbol.kind] ?? symbol.kind}
+          kind={symbol.kind}
           mark={marks.symbols.get(symbol.id)}
           style={style}
           bookmark={bookmark}

@@ -845,7 +845,7 @@ describe("explorer", () => {
     const inspector = await screen.findByRole("complementary", { name: "Inspector" });
     await user.click(await within(inspector).findByRole("tab", { name: "Relations" }));
     const other = within(inspector).getByRole("region", { name: "Other" });
-    expect(within(other).getByText(/decorated_by \(out\) · medium · parse tree/)).toBeTruthy();
+    expect(within(other).getByText(/decorated_by \(out\) · medium · read from the code/)).toBeTruthy();
   });
 
   it("loads every page of files, following the server's counts", async () => {
@@ -1099,18 +1099,20 @@ describe("explorer", () => {
     await user.click(await within(inspector).findByRole("tab", { name: "Relations" }));
     const calledBy = within(inspector).getByRole("region", { name: "Called by" });
     expect(within(calledBy).getByText("run")).toBeTruthy();
-    expect(within(calledBy).getByText(/low · parse tree/)).toBeTruthy();
+    expect(within(calledBy).getByText(/low · read from the code/)).toBeTruthy();
     expect(within(calledBy).getByText("?")).toBeTruthy();
     expect(within(within(inspector).getByRole("region", { name: "Calls" })).getByText(/high · Jedi/)).toBeTruthy();
     // A low-confidence edge brings the legend, and each edge says what its confidence means.
-    expect(within(inspector).getByText(/\? low: matched by name only/)).toBeTruthy();
+    expect(within(inspector).getByText(/\? low: only the name matches/)).toBeTruthy();
     // This server does not list index.precise, so the legend does not point to the Jedi check.
-    expect(within(inspector).getByText(/\? low: matched by name only/).textContent).not.toContain("Jedi");
+    expect(within(inspector).getByText(/\? low: only the name matches/).textContent).not.toContain("Jedi");
     expect(
       within(calledBy)
-        .getByText(/low · parse tree/)
+        .getByText(/low · read from the code/)
         .getAttribute("title"),
-    ).toBe("Low confidence: matched by name only. Found by: parse tree.");
+    ).toBe(
+      "Low confidence: only the name matches, so it may be another one with the same name. Found by reading the code, without running it.",
+    );
   });
 
   it("marks open notes on tree rows, graph nodes and code lines (NOTE-05)", async () => {
@@ -1774,7 +1776,7 @@ describe("focus graph", () => {
     const user = userEvent.setup();
     setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area&zoom=file", { foldCase: true });
     const graph = await screen.findByRole("figure", { name: /Focus graph/ });
-    const legend = /\? low: matched by name only/;
+    const legend = /\? low: only the name matches/;
     // cli -> run is the only low link, so it brings the legend while main.py is open.
     expect(screen.getByText(legend)).toBeTruthy();
     await user.click(within(graph).getByRole("button", { name: "Collapse main.py (2 symbols)" }));
@@ -1949,7 +1951,7 @@ describe("focus graph", () => {
     // The legend under the graph says what a dashed call means, without hovering.
     expect(screen.getAllByText(/Dashed or marked disputed: a closer check of the call/).length).toBeGreaterThan(0);
     expect(
-      screen.getAllByText(/~ medium: bound in the same file, through self\. or through imports\./).length,
+      screen.getAllByText(/~ medium: the name leads here through this file and its imports\./).length,
     ).toBeGreaterThan(0);
     // Relations names it disputed in words.
     const inspector = screen.getByRole("complementary", { name: "Inspector" });

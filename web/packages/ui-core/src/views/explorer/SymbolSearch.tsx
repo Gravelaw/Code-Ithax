@@ -11,7 +11,8 @@ import {
   ToggleButtonGroup,
 } from "react-aria-components";
 import { must, useApi } from "../../api.tsx";
-import { KIND_TAG, SEARCH_KINDS } from "../../model.ts";
+import { SEARCH_KINDS } from "../../model.ts";
+import { KindTag } from "./KindTag.tsx";
 
 function useDebounced<T>(value: T, ms: number): T {
   const [v, setV] = useState(value);
@@ -124,7 +125,7 @@ export function SymbolSearch(props: {
           >
             {(s) => (
               <ListBoxItem id={s.id} textValue={s.qualname} className="cx-result">
-                <span className="cx-tag">{KIND_TAG[s.kind] ?? s.kind}</span>
+                <KindTag kind={s.kind} className="cx-tag" />
                 <span className="cx-mono">{s.name}</span>
                 <span className="cx-faint">
                   {s.qualname} · {s.path}:{s.start_line}

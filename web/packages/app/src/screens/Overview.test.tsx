@@ -605,7 +605,7 @@ describe("overview", () => {
     cleanup();
     setup({ noDocs: "none" });
     expect((await screen.findByRole("region", { name: "Start here" })).textContent).toContain(
-      "Found in the code, as there is no README.md:",
+      "Found in the code, as no README.md could be read here:",
     );
   });
 

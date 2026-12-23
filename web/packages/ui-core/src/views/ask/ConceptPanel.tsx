@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { must, useApi } from "../../api.tsx";
-import { KIND_TAG } from "../../model.ts";
+import { KindTag } from "../explorer/KindTag.tsx";
 
 type Concept = components["schemas"]["ConceptDetailOut"];
 type Decision = { status: "approved" | "hidden"; meaning: string; aliases: string[] };
@@ -83,7 +83,7 @@ export function ConceptPanel(props: {
           <ul className="cx-rel-list" aria-label="Its code">
             {c.code.map((s) => (
               <li key={s.id} className="cx-edge-row">
-                <span className="cx-tag">{KIND_TAG[s.kind] ?? s.kind}</span>
+                <KindTag kind={s.kind} className="cx-tag" />
                 <Link to="/explorer" search={{ symbol: s.id }} className="cx-link cx-mono">
                   {s.name}
                 </Link>

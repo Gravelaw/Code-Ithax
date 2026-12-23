@@ -107,7 +107,10 @@ function WorkspaceActions({ ws }: { ws: string }) {
       <JobRetry run={reindex} />
       {hello.data?.capabilities?.includes("index.precise") && (
         <>
-          <p className="cx-reading">Jedi checks each Python call and marks the ones it confirms as high confidence.</p>
+          <p className="cx-reading">
+            Jedi, a tool that works out what each Python name refers to, checks each call and marks the ones it confirms
+            as high confidence.
+          </p>
           <Button className="cx-button" onPress={precise.run} isDisabled={precise.running || Boolean(preciseJob)}>
             {precise.running || preciseJob
               ? `Checking calls with Jedi${percent(preciseJob?.progress)}`
