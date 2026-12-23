@@ -207,7 +207,7 @@ function server(url: URL, request: Request): Response | Promise<Response> {
     case "/api/v1/ws/w1/errors/e1/prompt":
     case "/api/v1/ws/w1/errors/e2/prompt":
       if (untrusted) return json({ status: 403, code: "untrusted_workspace", detail: "trust this folder first" }, 403);
-      return json({ system: "Explain.", user: path });
+      return json({ system: "Explain.", user: path, suspects: ["py:a:f"] });
     case "/api/v1/ws/w1/errors/e1/answer":
     case "/api/v1/ws/w1/errors/e2/answer":
       return request.json().then((body) => {
@@ -1020,8 +1020,8 @@ describe("the extension", () => {
 });
 
 describe("AI on the plan the person has in VS Code (ADR-97)", () => {
-  const start = async () => {
-    await serverRuns();
+  const start = async (server = true) => {
+    if (server) await serverRuns();
     const kept = new Map<string, unknown>();
     const globalState = {
       get: (k: string) => kept.get(k),
@@ -1039,8 +1039,17 @@ describe("AI on the plan the person has in VS Code (ADR-97)", () => {
     await run("explainError");
     expect(fake.quickPicks.map((p) => p.labels)).toEqual([["$(clippy) The stack trace on the clipboard", "KeyError"]]);
     expect(model.sent).toEqual(["Explain.\n\n/api/v1/ws/w1/errors/e1/prompt"]);
-    expect(posted).toEqual([["/api/v1/ws/w1/errors/e1/answer", { answer: "an answer", model: "GPT" }]]);
+    expect(posted).toEqual([
+      ["/api/v1/ws/w1/errors/e1/answer", { answer: "an answer", model: "GPT", suspects: ["py:a:f"] }],
+    ]);
     expect(fake.panels[0]?.webview.html).toContain('data-to="/errors?error=e1"');
+  });
+
+  it("says each time that no server is running", async () => {
+    fake.settings["server.start"] = false;
+    const run = await start(false);
+    for (const command of ["explainError", "explainError", "writeSummary", "writeSummary"]) await run(command);
+    expect(fake.warnings).toEqual(Array(4).fill("No Code-Ithax server is running. Start one with: codeithax serve"));
   });
 
   it("traces the clipboard first, and says when it holds no stack trace", async () => {
@@ -1085,6 +1094,9 @@ describe("AI on the plan the person has in VS Code (ADR-97)", () => {
     fake.models = [model];
     untrusted = true;
     expect(await last()).toBe("Code-Ithax: trust this folder first");
+    const said = fake.warnings.length;
+    await last(); // asked for again, it is said again
+    expect(fake.warnings.slice(said)).toEqual(["Code-Ithax: trust this folder first"]);
     untrusted = false;
     model.tokens = 1001;
     expect(await last()).toMatch(/too long for GPT/);
