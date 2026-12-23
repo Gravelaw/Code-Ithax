@@ -7,6 +7,7 @@ import type { CodeSymbol, FileItem } from "../../model.ts";
 import { type Bookmark, BookmarkMark, useBookmarkMarks } from "../bookmarks/BookmarkParts.tsx";
 import { type Mark, type Marks, NoteMark, useNoteMarks } from "../notes/marks.tsx";
 import { type NodeStyle, StyleLabel, useNodeStyles } from "../styles/NodeStyles.tsx";
+import { plural } from "../words.ts";
 import { type Filters, NO_FILTERS, showsSymbol } from "./FocusFilters.tsx";
 import { KindTag } from "./KindTag.tsx";
 
@@ -178,7 +179,7 @@ function FileNode({
                 <TreeItem key="hidden" id={`#hidden:${file.path}`} textValue="Hidden by the filters">
                   <TreeItemContent>
                     <span className="cx-empty">
-                      {hiddenRows} {hiddenRows === 1 ? "symbol is" : "symbols are"} hidden by the Symbols filter.
+                      {plural(hiddenRows, "symbol is", "symbols are")} hidden by the Symbols filter.
                     </span>
                   </TreeItemContent>
                 </TreeItem>,
@@ -269,7 +270,7 @@ export function FileTree(props: {
           <RevealContext.Provider value={want}>
             {hidden > 0 && (
               <p className="cx-faint">
-                {hidden} {hidden === 1 ? "file is" : "files are"} hidden by the Language filter.
+                {plural(hidden, "file is", "files are")} hidden by the Language filter.
                 {selectedHidden && " The selected symbol is among them; it stays in focus."}
               </p>
             )}

@@ -1,4 +1,5 @@
 import { Button, Dialog, DialogTrigger, Popover, Toolbar } from "react-aria-components";
+import { langName, plural } from "../words.ts";
 
 export type Confidence = "low" | "medium" | "high";
 /** `disputed`: also show low-confidence calls a precise indexer checked and could not confirm, which the server
@@ -335,7 +336,7 @@ export function FocusFilters({
         <CheckFilter
           name="Language"
           label="Languages"
-          options={langs.map(([l, n]) => [l, `${l} · ${n} ${n === 1 ? "file" : "files"}`])}
+          options={langs.map(([l, n]) => [l, `${langName(l)} · ${plural(n, "file")}`])}
           picked={langs.map(([l]) => l).filter((l) => !value.hideLangs.includes(l))}
           onPick={(shown) => onChange({ ...value, hideLangs: langs.map(([l]) => l).filter((l) => !shown.includes(l)) })}
         />

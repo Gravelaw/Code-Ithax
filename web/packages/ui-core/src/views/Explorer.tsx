@@ -25,9 +25,8 @@ import { ProjectLevel } from "./explorer/ProjectLevel.tsx";
 import { SymbolCode } from "./explorer/SymbolCode.tsx";
 import { SymbolInspector } from "./explorer/SymbolInspector.tsx";
 import { SymbolSearch } from "./explorer/SymbolSearch.tsx";
-import { pathOf } from "./notes/marks.tsx";
-import "./explorer/explorer.css";
 import { type Place, reveal, useFiles, useFilesSide, useFilesState, useFollow } from "./files/FilesPane.tsx";
+import { pathOf } from "./notes/marks.tsx";
 import { Panes } from "./Panes.tsx";
 import { type ExplorerState, SavedViews, useOpenedView } from "./SavedViews.tsx";
 

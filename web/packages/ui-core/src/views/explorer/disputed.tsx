@@ -2,9 +2,8 @@ import type { components } from "@codeithax/api-client";
 import { useQuery } from "@tanstack/react-query";
 import { createContext, useContext } from "react";
 import { must, useApi } from "../../api.tsx";
+import { num } from "../words.ts";
 import { disputedParam, type Filters } from "./FocusFilters.tsx";
-import "./explorer.css";
-import "../overview/overview.css";
 
 /** Turns on "Show disputed calls". The Explorer provides it; without it a note says the count only. */
 export const ShowDisputed = createContext<(() => void) | undefined>(undefined);
@@ -43,7 +42,7 @@ export function useHiddenCalls(
 export function DisputedNote({ count, direction = "in" }: { count: number; direction?: "in" | "out" }) {
   const show = useContext(ShowDisputed);
   if (count <= 0) return null;
-  const n = count.toLocaleString("en");
+  const n = num(count);
   const what =
     direction === "in"
       ? count === 1

@@ -6,13 +6,13 @@ import { DependencyTable } from "../overview/DependencyTable.tsx";
 import { folderFilesKey } from "../overview/key.ts";
 import { fitLabel } from "../overview/label.ts";
 import { BOX, layout } from "../overview/layout.ts";
-import "../overview/overview.css";
+import { LinkHead, linkPath } from "../overview/links.tsx";
 import { ScrollCanvas } from "../ScrollCanvas.tsx";
+import { plural } from "../words.ts";
 
 const PAD = 24;
 /** As many files as the Overview lists when a folder box opens. */
 const DIRECT_LIMIT = 2000;
-const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 const edgeWidth = (count: number) => Math.min(1 + Math.log2(count), 6);
 
 /** The folder a file is in ("" for the project root). */
@@ -63,31 +63,18 @@ export function ProjectLevel({ ws, path, onOpen }: { ws: string; path: string; o
           <svg width={drawn.width + PAD * 2} height={drawn.height + PAD * 2}>
             <title>{`${drawn.placed.length} files and ${drawn.links.length} dependencies`}</title>
             <defs>
-              <marker
-                id="cx-level-arrow"
-                viewBox="0 0 8 8"
-                refX="7"
-                refY="4"
-                markerUnits="userSpaceOnUse"
-                markerWidth="8"
-                markerHeight="8"
-                orient="auto"
-              >
-                <path d="M0 0 L8 4 L0 8 z" className="cx-mk" />
-              </marker>
+              <LinkHead id="cx-level-arrow" />
             </defs>
             <g transform={`translate(${PAD} ${PAD})`}>
               {drawn.links.map((l) => {
                 const a = at.get(l.src);
                 const b = at.get(l.dst);
                 if (!a || !b) return null;
-                const [x1, y1, x2, y2] = [a.x + BOX.w, a.y + BOX.h / 2, b.x, b.y + BOX.h / 2];
-                const bend = l.back ? BOX.h * 2 : 0;
                 const hot = l.src === path || l.dst === path;
                 return (
                   <path
                     key={`${l.src}>${l.dst}`}
-                    d={`M${x1} ${y1} C${x1 + 60} ${y1 + bend}, ${x2 - 60} ${y2 + bend}, ${x2} ${y2}`}
+                    d={linkPath(a, b, l.back)}
                     className={`cx-mod-edge${hot ? " cx-mod-edge-sel" : ""}`}
                     strokeWidth={edgeWidth(l.count)}
                     markerEnd="url(#cx-level-arrow)"

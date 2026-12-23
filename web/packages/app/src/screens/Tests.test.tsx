@@ -1,9 +1,10 @@
 import { createApiClient } from "@codeithax/api-client";
 import { applyEvent, useLive } from "@codeithax/ui-core/live.ts";
 import type { TestRow } from "@codeithax/ui-core/model.ts";
-import { groupTests, openAtFirst, testName, testStatus, useFolds } from "@codeithax/ui-core/views/Tests.tsx";
+import { groupTests, openAtFirst, useFolds } from "@codeithax/ui-core/views/Tests.tsx";
 import { lineRuns } from "@codeithax/ui-core/views/TestUnreached.tsx";
 import { trustCommandFor } from "@codeithax/ui-core/views/TrustNotice.tsx";
+import { testName, testStatus } from "@codeithax/ui-core/views/testRow.tsx";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory } from "@tanstack/react-router";
 import { act, cleanup, render, renderHook, screen, waitFor, within } from "@testing-library/react";
@@ -453,6 +454,21 @@ describe("Tests screen", () => {
     expect(await screen.findByText("No tests in docs.")).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "All folders" }));
     await waitFor(() => expect(filesShown()).toHaveLength(3));
+  });
+
+  it("reads a typed folder with slashes around it, and says no test is flaky in that folder only", async () => {
+    const user = userEvent.setup();
+    setup(undefined, {
+      tests: [row("tests/a.py::t1"), row("lib/c.py::t3")],
+      flaky: [row("lib/c.py::t3").id],
+      path: "/tests?in=/tests/",
+    });
+    await waitFor(() => expect(filesShown()).toEqual(["tests/a.py"]));
+    expect(screen.getByText("In tests")).toBeTruthy();
+    await user.click(screen.getByRole("radio", { name: /^Flaky/ }));
+    expect(
+      await screen.findByText("No flaky tests in tests: none has passed and failed on the same code."),
+    ).toBeTruthy();
   });
 
   it("starts another workspace with no file folded by hand", () => {

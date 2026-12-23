@@ -5,7 +5,6 @@ import { useEffect, useRef, useState } from "react";
 import { Button } from "react-aria-components";
 import { must, useApi } from "../api.tsx";
 import { useWorkspace } from "../workspace.ts";
-import "./notes/notes.css";
 import { ErrorPath } from "./errors/ErrorPath.tsx";
 import { Hypotheses } from "./errors/Hypotheses.tsx";
 import { errorMeaning } from "./errors/meaning.ts";
@@ -16,6 +15,7 @@ export type { Suspects };
 
 import { Panes } from "./Panes.tsx";
 import { When } from "./time.tsx";
+import { langName, plural } from "./words.ts";
 
 export type TracedError = components["schemas"]["ErrorOut"];
 type Page = components["schemas"]["ErrorsOut"];
@@ -33,7 +33,6 @@ const SIGNAL: Record<string, string> = {
 const route = getRouteApi("/errors");
 const PAGE = 100;
 
-const LANG: Record<string, string> = { python: "Python", javascript: "JavaScript", cpp: "C++" };
 const SOURCE: Record<string, string> = {
   paste: "pasted",
   mcp: "from an agent",
@@ -293,7 +292,7 @@ function ErrorHeadline({ ws, id }: { ws: string; id: string }) {
             , first <When iso={e.first_seen} />
           </>
         )}
-        {` · ${LANG[e.lang ?? ""] ?? e.lang ?? "unknown language"} · ${SOURCE[e.source] ?? e.source}`}
+        {` · ${e.lang ? langName(e.lang) : "unknown language"} · ${SOURCE[e.source] ?? e.source}`}
         {e.test_id ? ` · in ${testName(e.test_id)}` : ""}
       </p>
     </header>
@@ -387,7 +386,7 @@ export function ErrorsScreen() {
       pickedReady={!headlineLoads}
       title="Errors"
       side={side}
-      meta={list.data ? `${total} ${total === 1 ? "error" : "errors"}` : undefined}
+      meta={list.data ? `${plural(total, "error")}` : undefined}
       inspector={
         ws ? (
           shown ? (

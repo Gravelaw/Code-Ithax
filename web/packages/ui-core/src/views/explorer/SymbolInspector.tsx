@@ -7,12 +7,11 @@ import { must, useApi } from "../../api.tsx";
 import { type Edge, RELATIONS, type SymbolDetail } from "../../model.ts";
 import { useTrail } from "../../trail.ts";
 import { BookmarkButton } from "../bookmarks/BookmarkParts.tsx";
-import { SymbolFlows } from "../Flows.tsx";
 import { type Mark, NoteMark, useNoteMarks } from "../notes/marks.tsx";
 import { SymbolNotes, useNotes } from "../notes/NoteParts.tsx";
 import { StyleLabel, StylePanel, useNodeStyles } from "../styles/NodeStyles.tsx";
 import { highlight, langOf } from "../syntax.ts";
-import { StatusDot, testName } from "../Tests.tsx";
+import { StatusDot, testName } from "../testRow.tsx";
 import { noTestsText, useTestsFound } from "../testsFound.ts";
 import { CallSuggestions } from "./CallSuggestions.tsx";
 import { CallTree } from "./CallTree.tsx";
@@ -27,6 +26,7 @@ import { References } from "./References.tsx";
 import { RunPanel } from "./RunPanel.tsx";
 import { runnable } from "./runnable.ts";
 import { SourceLine, useDefinition } from "./SourceNames.tsx";
+import { SymbolFlows } from "./SymbolFlows.tsx";
 
 function EdgeRow({ edge, showKind, onSelect }: { edge: Edge; showKind: boolean; onSelect: (id: string) => void }) {
   return (

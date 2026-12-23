@@ -2,6 +2,7 @@ import { ApiError } from "@codeithax/api-client";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { must, useApi } from "../api.tsx";
+import { all, type QueryName } from "../queries.ts";
 import { untrustedCommand } from "./TrustNotice.tsx";
 
 const ENDED = ["done", "failed", "cancelled"];
@@ -12,7 +13,7 @@ export function useJobRun(
   ws: string,
   start: () => Promise<unknown>,
   what: string,
-  refresh: string[] = ["files"],
+  refresh: QueryName[] = ["files"],
   onStarted?: (job: string) => void,
 ) {
   const api = useApi();
@@ -35,8 +36,7 @@ export function useJobRun(
       const res = await api.GET("/api/v1/ws/{ws}/jobs/{job_id}", { params: { path: { ws, job_id: run?.job ?? "" } } });
       const data = must(res.data) as JobState;
       // What the job changed is read again once it ends.
-      if (ENDED.includes(data.state))
-        await Promise.all(refresh.map((key) => client.invalidateQueries({ queryKey: [key] })));
+      if (ENDED.includes(data.state)) await Promise.all(refresh.map((key) => client.invalidateQueries(all(key, ws))));
       return data;
     },
   });

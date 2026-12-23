@@ -1,8 +1,9 @@
 import type { components } from "@codeithax/api-client";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { ToggleButton, ToggleButtonGroup } from "react-aria-components";
 import { must, useApi } from "../../api.tsx";
+import { Segmented } from "../Segmented.tsx";
+import { plural } from "../words.ts";
 import { DisputedNote, useHiddenCalls } from "./disputed.tsx";
 import { ConfidenceLegend, Evidence } from "./Evidence.tsx";
 import { disputedParam, type Filters, showsSymbol } from "./FocusFilters.tsx";
@@ -117,21 +118,15 @@ export function CallTree({
   const { kept: branches, hidden } = pruneCalls(tree.data ? buildCallTree(tree.data) : [], filters);
   return (
     <div className="cx-calltree-panel">
-      <ToggleButtonGroup
-        aria-label="Direction"
-        className="cx-segmented"
-        selectionMode="single"
-        disallowEmptySelection
-        selectedKeys={[dir]}
-        onSelectionChange={(keys) => setDir([...keys][0] as "in" | "out")}
-      >
-        <ToggleButton id="in" className="cx-seg-item">
-          Callers
-        </ToggleButton>
-        <ToggleButton id="out" className="cx-seg-item">
-          Callees
-        </ToggleButton>
-      </ToggleButtonGroup>
+      <Segmented<"in" | "out">
+        label="Direction"
+        value={dir}
+        options={[
+          ["in", "Callers"],
+          ["out", "Callees"],
+        ]}
+        onChange={setDir}
+      />
       <div className="cx-calltree-controls">
         <label className="cx-field-label">
           Depth{" "}
@@ -168,7 +163,7 @@ export function CallTree({
           <Rows branches={branches} onSelect={onSelect} />
           {hidden > 0 && (
             <p className="cx-faint">
-              {hidden} {hidden === 1 ? "call is" : "calls are"} hidden by the Symbols, Language or Tests filter.
+              {plural(hidden, "call is", "calls are")} hidden by the Symbols, Language or Tests filter.
             </p>
           )}
           <DisputedNote count={unconfirmed} direction={dir} />

@@ -1,19 +1,19 @@
 import type { components } from "@codeithax/api-client";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { ToggleButton, ToggleButtonGroup } from "react-aria-components";
+import { ToggleButton } from "react-aria-components";
 import { must, useApi } from "../../api.tsx";
+import { type Bookmark, BookmarkMark, bookmarkWords, useBookmarkMarks } from "../bookmarks/BookmarkParts.tsx";
 import { GraphExport } from "../GraphExport.tsx";
+import { type Mark, markWords, NoteMark, useNoteMarks } from "../notes/marks.tsx";
+import { ScrollCanvas } from "../ScrollCanvas.tsx";
+import { Segmented } from "../Segmented.tsx";
+import { accent, StyleLabel, useNodeStyles } from "../styles/NodeStyles.tsx";
+import { plural } from "../words.ts";
 import { DisputedNote, useHiddenCalls } from "./disputed.tsx";
 import { CONFIDENCE_MARK, ConfidenceLegend, Evidence, RESOLVER_WORDS } from "./Evidence.tsx";
 import { disputedParam, type Filters, kindsParam, listNarrowed, showsSymbol } from "./FocusFilters.tsx";
 import { type Anchor, boxKey, classKey, collapse, layout, SIZE } from "./focus/layout.ts";
-import "../overview/overview.css";
-import "./focus/focus.css";
-import { type Bookmark, BookmarkMark, bookmarkWords, useBookmarkMarks } from "../bookmarks/BookmarkParts.tsx";
-import { type Mark, markWords, NoteMark, useNoteMarks } from "../notes/marks.tsx";
-import { ScrollCanvas } from "../ScrollCanvas.tsx";
-import { accent, StyleLabel, useNodeStyles } from "../styles/NodeStyles.tsx";
 
 type Focus = components["schemas"]["FocusGraphOut"];
 type Hops = "1" | "2" | "3";
@@ -98,30 +98,6 @@ const MARKER: Record<string, string | undefined> = {
   inherits: "cx-mk-triangle",
   imports: "cx-mk-open-arrow",
 };
-
-export function Segmented<T extends string>(props: {
-  label: string;
-  value: T;
-  options: [T, string][];
-  onChange: (v: T) => void;
-}) {
-  return (
-    <ToggleButtonGroup
-      aria-label={props.label}
-      className="cx-segmented"
-      selectionMode="single"
-      disallowEmptySelection
-      selectedKeys={[props.value]}
-      onSelectionChange={(keys) => props.onChange([...keys][0] as T)}
-    >
-      {props.options.map(([v, text]) => (
-        <ToggleButton key={v} id={v} className="cx-seg-item">
-          {text}
-        </ToggleButton>
-      ))}
-    </ToggleButtonGroup>
-  );
-}
 
 /** The neighbourhood of one symbol (VIEW-02): what reaches it on the left, what it reaches on the
  * right, each symbol inside its file's box, with a table of the same edges. Clicking a symbol
@@ -315,7 +291,7 @@ export function FocusGraph({
                         type="button"
                         className="cx-fold"
                         aria-expanded={!b.folded}
-                        aria-label={`${b.folded ? "Expand" : "Collapse"} ${b.path} (${b.nodes.length} ${b.nodes.length === 1 ? "symbol" : "symbols"})`}
+                        aria-label={`${b.folded ? "Expand" : "Collapse"} ${b.path} (${plural(b.nodes.length, "symbol")})`}
                         onClick={() => toggle(boxKey(b))}
                       >
                         {b.folded ? "+" : "−"}
@@ -327,7 +303,7 @@ export function FocusGraph({
               {(view?.classes ?? [])
                 .filter((k) => !view?.boxes.some((b) => b.folded && b.column === k.column && b.path === k.path))
                 .map((k) => {
-                  const n = `${k.nodes.length} ${k.nodes.length === 1 ? "symbol" : "symbols"}`;
+                  const n = `${plural(k.nodes.length, "symbol")}`;
                   return (
                     <g key={classKey(k)}>
                       <rect

@@ -5,7 +5,6 @@ import type { SymbolDetail } from "../model.ts";
 import { SourceLine } from "./explorer/SourceNames.tsx";
 import { SyntaxText } from "./Syntax.tsx";
 import { highlight, langOf } from "./syntax.ts";
-import "./reading.css";
 
 /** Linked tests whose coverage is read for the marks; a symbol with more shows the first ones. */
 export const COVERAGE_TESTS = 20;

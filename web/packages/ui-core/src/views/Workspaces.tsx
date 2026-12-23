@@ -8,23 +8,11 @@ import type { Workspace } from "../model.ts";
 import { useChosenWorkspace, useWorkspace } from "../workspace.ts";
 import { Panes } from "./Panes.tsx";
 import { ago } from "./time.tsx";
-import "./workspaces.css";
+import { langName, num } from "./words.ts";
 
 const route = getRouteApi("/workspaces");
 
 export type WorkspaceDetail = components["schemas"]["WorkspaceDetailOut"];
-
-const LANG: Record<string, string> = {
-  py: "Python",
-  python: "Python",
-  js: "JavaScript",
-  ts: "TypeScript",
-  cpp: "C++",
-  c: "C",
-  ipynb: "notebooks",
-};
-/** A language code in words. */
-export const langName = (lang: string): string => LANG[lang] ?? lang;
 
 /** A size on disk in words. */
 export function bytes(n: number): string {
@@ -152,8 +140,8 @@ export function WorkspacesScreen() {
                   </Button>
                   <span className="cx-faint cx-ws-root">{w.root}</span>
                 </td>
-                <td className="cx-num">{(w.counts.files ?? 0).toLocaleString()}</td>
-                <td className="cx-num">{(w.counts.symbols ?? 0).toLocaleString()}</td>
+                <td className="cx-num">{num(w.counts.files ?? 0)}</td>
+                <td className="cx-num">{num(w.counts.symbols ?? 0)}</td>
                 <td>{WATCH[w.watch] ?? w.watch}</td>
                 <td>{w.trusted ? "Yes" : "No"}</td>
                 <td>{w.id === open?.id && <span className="cx-tag">Open now</span>}</td>
@@ -272,9 +260,9 @@ function WorkspaceDetails({
         <>
           <dl className="cx-kv">
             <dt>Files</dt>
-            <dd>{(d.counts.files ?? 0).toLocaleString()}</dd>
+            <dd>{num(d.counts.files ?? 0)}</dd>
             <dt>Symbols</dt>
-            <dd>{(d.counts.symbols ?? 0).toLocaleString()}</dd>
+            <dd>{num(d.counts.symbols ?? 0)}</dd>
             <dt>Mode</dt>
             <dd>{modeWords(d.precise)}</dd>
             <dt>Index on disk</dt>
@@ -284,7 +272,7 @@ function WorkspaceDetails({
             <dt>Languages</dt>
             <dd>
               {d.languages.length
-                ? d.languages.map((l) => `${langName(l.lang)} (${l.files.toLocaleString()})`).join(", ")
+                ? d.languages.map((l) => `${langName(l.lang)} (${num(l.files)})`).join(", ")
                 : "None indexed"}
             </dd>
           </dl>

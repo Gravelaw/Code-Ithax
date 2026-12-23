@@ -5,16 +5,15 @@ import { useState } from "react";
 import { Button } from "react-aria-components";
 import { must, useApi } from "../api.tsx";
 import { useWorkspace } from "../workspace.ts";
-import "./changes.css";
-import { parentLabel } from "./explorer/focus/layout.ts";
-import { GraphChanges } from "./GraphChanges.tsx";
-import "./notes/notes.css";
 import { useAddress } from "./address.ts";
+import { parentLabel } from "./explorer/focus/layout.ts";
 import { FolderChip } from "./FolderChip.tsx";
 import { useFilesSide, useFollow } from "./files/FilesPane.tsx";
+import { GraphChanges } from "./GraphChanges.tsx";
 import { Panes } from "./Panes.tsx";
 import { SyntaxText } from "./Syntax.tsx";
 import { highlight, langOf } from "./syntax.ts";
+import { plural } from "./words.ts";
 
 type Change = components["schemas"]["UncommittedChangeOut"];
 export type Uncommitted = components["schemas"]["UncommittedOut"];
@@ -266,11 +265,7 @@ export function ChangesScreen() {
       picked={selected}
       title="Changes"
       side={side}
-      meta={
-        c
-          ? `${c.total} ${c.total === 1 ? "symbol" : "symbols"} in ${c.files} ${c.files === 1 ? "file" : "files"}`
-          : undefined
-      }
+      meta={c ? `${plural(c.total, "symbol")} in ${plural(c.files, "file")}` : undefined}
       inspector={
         ws && selected ? (
           <SymbolChange

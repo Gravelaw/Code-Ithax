@@ -25,6 +25,7 @@ import { Button, Menu, MenuItem, MenuTrigger, Popover } from "react-aria-compone
 import { Approvals } from "./Approvals.tsx";
 import { CommandPalette } from "./CommandPalette.tsx";
 import "./shell.css";
+import { num, plural } from "@codeithax/ui-core/views/words.ts";
 
 type NavItem = { to: NonNullable<LinkProps["to"]>; label: string; count?: Counted };
 
@@ -81,7 +82,7 @@ export const TRAIL_SHOWN = 3;
 type Counted = "errors" | "tests" | "notes";
 const COUNT_TITLE: Record<Counted, (n: number) => string> = {
   errors: (n) => `${n} traced ${n === 1 ? "error" : "errors"}`,
-  tests: (n) => `${n} ${n === 1 ? "test" : "tests"} found`,
+  tests: (n) => `${plural(n, "test")} found`,
   notes: (n) => `${n} open ${n === 1 ? "note" : "notes"}`,
 };
 
@@ -284,7 +285,7 @@ function NavGroup({
         {n.label}
         {n.count && count !== undefined && count > 0 && (
           <span className="cx-nav-count" title={COUNT_TITLE[n.count](count)}>
-            {count.toLocaleString()}
+            {num(count)}
           </span>
         )}
       </Link>
@@ -363,7 +364,7 @@ function MenuBar({ counts }: { counts: Record<Counted, number | undefined> }) {
                   {n.label}
                   {n.count && count !== undefined && count > 0 && (
                     <span className="cx-nav-count" title={COUNT_TITLE[n.count](count)}>
-                      {count.toLocaleString()}
+                      {num(count)}
                     </span>
                   )}
                 </Link>

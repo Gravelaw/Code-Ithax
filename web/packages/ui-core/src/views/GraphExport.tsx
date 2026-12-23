@@ -1,8 +1,10 @@
 import type { components } from "@codeithax/api-client";
 import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
-import { Button, ToggleButton, ToggleButtonGroup } from "react-aria-components";
+import { Button, ToggleButton } from "react-aria-components";
 import { must, useApi } from "../api.tsx";
+import { Segmented } from "./Segmented.tsx";
+import { plural } from "./words.ts";
 
 type Format = "json" | "graphml" | "dot" | "mermaid";
 type Out = components["schemas"]["GraphExportOut"];
@@ -44,8 +46,7 @@ function save(out: Out) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-const counts = (o: Out) =>
-  `${o.nodes} ${o.nodes === 1 ? "node" : "nodes"} and ${o.edges} ${o.edges === 1 ? "edge" : "edges"}`;
+const counts = (o: Out) => `${plural(o.nodes, "node")} and ${plural(o.edges, "edge")}`;
 
 /** Export the graph a view shows (WS-03, ADR-67): Download it as Mermaid, DOT, GraphML or JSON, or
  * Copy its text, from `GET /graph/export` with the view's own query. The server's graph is exported:
@@ -79,20 +80,7 @@ export function GraphExport({ ws, query }: { ws: string; query: ExportQuery }) {
       </ToggleButton>
       {open && (
         <fieldset className="cx-export" aria-label="Export the graph">
-          <ToggleButtonGroup
-            aria-label="Export format"
-            className="cx-segmented"
-            selectionMode="single"
-            disallowEmptySelection
-            selectedKeys={[format]}
-            onSelectionChange={(keys) => setFormat([...keys][0] as Format)}
-          >
-            {FORMATS.map(([v, text]) => (
-              <ToggleButton key={v} id={v} className="cx-seg-item">
-                {text}
-              </ToggleButton>
-            ))}
-          </ToggleButtonGroup>
+          <Segmented<Format> label="Export format" value={format} options={FORMATS} onChange={setFormat} />
           <Button className="cx-button" isDisabled={get.isPending} onPress={() => get.mutate({ how: "save" })}>
             Download
           </Button>

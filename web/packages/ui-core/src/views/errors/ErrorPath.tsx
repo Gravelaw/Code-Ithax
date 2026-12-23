@@ -5,11 +5,9 @@ import { ToggleButton } from "react-aria-components";
 import { must, useApi } from "../../api.tsx";
 import { RESOLVER_WORDS } from "../explorer/Evidence.tsx";
 import { edgePath } from "../explorer/FocusGraph.tsx";
-import "../explorer/focus/focus.css";
 import { SIZE } from "../explorer/focus/layout.ts";
-import "../overview/overview.css";
-import "./errors.css";
 import { ScrollCanvas } from "../ScrollCanvas.tsx";
+import { plural } from "../words.ts";
 import { type ErrorGraph, layoutPath, pathSteps, stepLine } from "./pathLayout.ts";
 import { useSuspects } from "./suspects.ts";
 
@@ -101,7 +99,7 @@ export function ErrorPath(props: { ws: string; id: string; suspects: number; onO
       {g && g.path.length > 0 && (
         <>
           <p className="cx-faint">
-            {`${steps.length} ${steps.length === 1 ? "step" : "steps"} from where the trace enters the project to the raise${around ? ", with what calls, uses and tests each one" : ""}.`}
+            {`${plural(steps.length, "step")} from where the trace enters the project to the raise${around ? ", with what calls, uses and tests each one" : ""}.`}
             {edges.some((e) => !e.indexed) && " Dash-dotted calls are seen only in the trace, not in the index."}
             {drawn?.breaks.some((b) => b.y !== null) &&
               " A break marks frames left out between two steps: a library, or code not in the index."}

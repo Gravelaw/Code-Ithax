@@ -1,5 +1,6 @@
 import { Outlet, useLocation, useNavigate } from "@tanstack/react-router";
-import { ToggleButton, ToggleButtonGroup } from "react-aria-components";
+import { ToggleButton } from "react-aria-components";
+import { Segmented } from "../views/Segmented.tsx";
 
 /** The screens a panel offers (VSC-06): the graph with its call tree and inspector, beside the code of each
  * use (Split, ADPT-06), the tests with the Test map, and the project's stats. */
@@ -17,24 +18,12 @@ export function PanelRoot({ following, onFollow }: { following: boolean; onFollo
   return (
     <div className="cx-panel">
       <div className="cx-panel-bar">
-        <ToggleButtonGroup
-          aria-label="Screen"
-          className="cx-segmented"
-          selectionMode="single"
-          disallowEmptySelection
-          selectedKeys={current ? [current] : []}
-          onSelectionChange={(keys) => {
-            const to = [...keys][0];
-            if (to === "/explorer") void navigate({ to, search: { view: "split" } });
-            else if (typeof to === "string") void navigate({ to });
-          }}
-        >
-          {SCREENS.map(([path, label]) => (
-            <ToggleButton key={path} id={path} className="cx-seg-item">
-              {label}
-            </ToggleButton>
-          ))}
-        </ToggleButtonGroup>
+        <Segmented
+          label="Screen"
+          value={current}
+          options={SCREENS}
+          onChange={(to) => void navigate(to === "/explorer" ? { to, search: { view: "split" } } : { to })}
+        />
         <ToggleButton className="cx-button" isSelected={following} onChange={onFollow}>
           Follow cursor
         </ToggleButton>

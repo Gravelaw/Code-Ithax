@@ -3,6 +3,7 @@ import { must, useApi } from "../../api.tsx";
 import { JobRetry } from "../JobRetry.tsx";
 import { useJobRun } from "../jobs.ts";
 import { TrustNotice } from "../TrustNotice.tsx";
+import { plural } from "../words.ts";
 
 // The files a language server is asked about (precise/lsp.py SUFFIXES), and the servers it looks for.
 const SERVERS: [string[], string][] = [
@@ -16,8 +17,6 @@ export function serverFor(path: string): string | undefined {
   const lower = path.toLowerCase();
   return SERVERS.find(([suffixes]) => suffixes.some((s) => lower.endsWith(s)))?.[1];
 }
-
-const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
 /** What a finished `lsp` job did for one symbol (LspReport in index/upgrade.py). */
 export function lspWords(done: Record<string, unknown>): string {
