@@ -1,4 +1,4 @@
-import { applyEvent } from "@codeithax/ui-core/live.ts";
+import { applyEvent, endedInPoll } from "@codeithax/ui-core/live.ts";
 import { useSaid } from "@codeithax/ui-core/said.ts";
 import { QueryClient } from "@tanstack/react-query";
 import { act } from "@testing-library/react";
@@ -19,6 +19,7 @@ export function aloudAtEnd(id: string, type: string, end: string, result?: objec
     } as never);
   act(() => {
     useSaid.setState({ words: "", count: 0 });
+    endedInPoll.delete(id); // these events are news, not a replay
     send("job.created", { started_by: "user" });
     send(`job.${end}`, { result });
   });

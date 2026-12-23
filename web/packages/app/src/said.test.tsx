@@ -1,4 +1,4 @@
-import { applyEvent, endWords, useLive } from "@codeithax/ui-core/live.ts";
+import { applyEvent, endWords, polledJob, useLive } from "@codeithax/ui-core/live.ts";
 import { useSaid } from "@codeithax/ui-core/said.ts";
 import { Announcer, said } from "@codeithax/ui-core/views/Announcer.tsx";
 import { QueryClient, QueryClientProvider, useMutation } from "@tanstack/react-query";
@@ -74,6 +74,28 @@ describe("what is said aloud when something is done (NFR-11, WCAG 4.1.3)", () =>
     job("job.created", "j2", { type: "tests.run", started_by: "user" });
     job("job.done", "j2", { type: "tests.run", result: { counts: { passed: 1204, failed: 2, skipped: 0, error: 1 } } });
     expect(status().textContent).toBe("Running tests: finished, 1,204 passed, 2 failed, 1 with an error");
+  });
+
+  it("says an end once when it came by poll and the event stream, back again, replays it", () => {
+    show();
+    const client = new QueryClient();
+    useLive.setState({ status: "reconnecting" });
+    act(() => polledJob(client, "w1", "p1", { type: "tests.run", state: "running" }));
+    act(() => polledJob(client, "w1", "p1", { type: "tests.run", state: "done" }));
+    expect(status().textContent).toBe("Running tests: finished");
+    useLive.setState({ status: "live" });
+    for (const type of ["job.created", "job.done"])
+      act(() =>
+        applyEvent(client, {
+          seq: 1,
+          at: "",
+          type,
+          workspace: "w1",
+          data: { id: "p1", type: "tests.run", started_by: "user" },
+        }),
+      );
+    expect(useSaid.getState().count).toBe(1);
+    useLive.setState({ status: "connecting" });
   });
 
   it("has words for each end", () => {

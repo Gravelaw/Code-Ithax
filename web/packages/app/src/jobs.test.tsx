@@ -32,8 +32,9 @@ it("reads again what an ended job changed in its own workspace, and leaves the o
 });
 
 it("leaves an end to the view that shows it, also when the job ends before its start is answered (NFR-11)", async () => {
+  let state = "failed";
   const fetch = (async () =>
-    new Response(JSON.stringify({ id: "q1", state: "failed", result: { error: "no server" } }), {
+    new Response(JSON.stringify({ state, result: { error: "no server" } }), {
       status: 200,
       headers: { "content-type": "application/json" },
     })) as unknown as typeof globalThis.fetch;
@@ -68,9 +69,14 @@ it("leaves an end to the view that shows it, also when the job ends before its s
   expect(words()).toBe("");
   answer({ job_id: "q1" });
   await waitFor(() => expect(words()).toBe("Checking calls with a language server: failed"));
-  // The view went: nothing shows its job's end any more.
+  // The view went while its job ran: nothing shows the end any more.
+  state = "running";
+  act(() => result.current.run());
+  await waitFor(() => expect(result.current.id).toBeUndefined());
+  answer({ job_id: "q2" });
+  await waitFor(() => expect(result.current.id).toBe("q2"));
   unmount();
   useSaid.setState({ words: "", count: 0 });
-  act(() => fails("q1"));
+  act(() => fails("q2"));
   expect(words()).toBe("Checking calls with a language server: failed");
 });
