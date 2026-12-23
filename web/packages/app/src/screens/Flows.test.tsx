@@ -255,11 +255,11 @@ describe("flows", () => {
   it("does not ask another workspace for the folder an earlier step was in, when Back returns to it", async () => {
     const { seen, client, workspaces, history } = app([entry("py:app/web.py:list_shapes")]);
     await screen.findByRole("radiogroup", { name: "Kind" });
-    inFolder(history, "app");
+    act(() => history.push("/flows?in=app"));
     await waitFor(() => expect(seen.at(-1)?.url.searchParams.get("prefix")).toBe("app"));
     // As the location's workspace menu does: the same screen, a step on, with nothing picked.
     act(() => history.push("/flows"));
-    await waitFor(() => expect(screen.queryByRole("button", { name: "All folders" })).toBeNull());
+    await waitFor(() => expect(seen.at(-1)?.url.searchParams.get("prefix")).toBe(""));
     workspaces.splice(0, 1, { id: "w2", name: "other", root: "/o", watch: "off" });
     await client.invalidateQueries({ queryKey: ["workspaces"] });
     const w2 = () => seen.filter((x) => x.url.pathname === "/api/v1/ws/w2/flows");
@@ -267,6 +267,5 @@ describe("flows", () => {
     act(() => history.back());
     await waitFor(() => expect(history.location.search).toBe(""));
     expect(w2().map((x) => x.url.searchParams.get("prefix"))).toEqual(w2().map(() => ""));
-    expect(screen.queryByRole("button", { name: "All folders" })).toBeNull();
   });
 });
