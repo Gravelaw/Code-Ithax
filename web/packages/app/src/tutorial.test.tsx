@@ -56,6 +56,10 @@ afterEach(() => {
 
 const card = () => screen.findByRole("complementary", { name: "Tutorial" });
 const press = async (name: string) => userEvent.click(within(await card()).getByRole("button", { name }));
+const startFromHelp = async () => {
+  await userEvent.click(await screen.findByRole("button", { name: "Help" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Start the short tutorial" }));
+};
 
 it("is offered once, and a No is kept", async () => {
   const { asked } = renderApp();
@@ -103,12 +107,15 @@ it("sees each step done in the app, says what is shown then, and ends with a not
 });
 
 it("waits while another project is shown, and leads back", async () => {
-  renderApp();
+  const { history } = renderApp();
   await press("Start the tutorial");
   await waitFor(async () => expect((await card()).textContent).toContain("Step 1 of 5"));
   act(() => useChosenWorkspace.getState().choose("w1"));
+  await act(() => history.push("/explorer?symbol=py%3Abilling.py%3Apay"));
   expect((await card()).textContent).toContain("The tutorial is on the sample project");
   await press("Go back to it");
+  await waitFor(() => expect(history.location.search).toBe("")); // tinyshop has no billing.py
+  expect(history.location.pathname).toBe("/explorer");
   expect((await card()).textContent).toContain("Step 1 of 5");
   await press("End the tutorial");
   expect(screen.queryByRole("complementary", { name: "Tutorial" })).toBeNull();
@@ -117,7 +124,27 @@ it("waits while another project is shown, and leads back", async () => {
 it("starts from Help after it was declined, and says why when it cannot", async () => {
   renderApp({ sample: 404 });
   await press("No thanks");
-  await userEvent.click(screen.getByRole("button", { name: "Help" }));
-  await userEvent.click(await screen.findByRole("button", { name: "Start the short tutorial" }));
+  await startFromHelp();
   expect((await screen.findByRole("alert")).textContent).toContain("Could not open the sample project");
+  await press("Close");
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+it("leaves no error behind after a No", async () => {
+  renderApp({ sample: 404 });
+  await press("Start the tutorial");
+  await screen.findByRole("alert");
+  await press("No thanks");
+  expect(screen.queryByRole("complementary", { name: "Tutorial" })).toBeNull();
+});
+
+it.each([
+  ["a step", 1, "Step 2 of 5"],
+  ["the last card", STEPS.length, "That’s the tutorial"],
+])("says on %s that it could not start again", async (_, step, shown) => {
+  useTutorial.setState({ state: "on", ws: "s1", step });
+  renderApp({ open: [SHOP], sample: 404 });
+  await startFromHelp();
+  expect((await screen.findByRole("alert")).textContent).toContain("Could not open the sample project");
+  expect((await card()).textContent).toContain(shown);
 });

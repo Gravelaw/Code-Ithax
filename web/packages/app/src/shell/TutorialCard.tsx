@@ -23,7 +23,7 @@ export function useStartTutorial() {
       navigate({ to: "/explorer", search: {} });
     },
   });
-  return { start: () => open.mutate(), starting: open.isPending, error: open.error };
+  return { start: () => open.mutate(), starting: open.isPending, error: open.error, dismiss: open.reset };
 }
 
 /** The tutorial, in a corner of the app: offered once to someone new, then a step at a time. It never covers the
@@ -42,6 +42,7 @@ export function TutorialCard({
 }) {
   const t = useTutorial();
   const choose = useChosenWorkspace((s) => s.choose);
+  const navigate = useNavigate();
   const { path, symbol, entry } = useRouterState({
     select: ({ location: l }) => {
       const s = l.search as { symbol?: string; entry?: string };
@@ -72,7 +73,27 @@ export function TutorialCard({
     </p>
   );
 
-  if (t.state === "off") return failed ? <aside className="cx-tutorial">{failed}</aside> : null;
+  const end = () => {
+    tutorial.dismiss();
+    t.end();
+  };
+  const back = () => {
+    if (t.ws) choose(t.ws);
+    // Without what the other project had open, which the sample does not have (as the workspace menu does).
+    navigate(path === "/workspaces" ? { to: "/explorer" } : { to: ".", search: {} });
+  };
+
+  if (t.state === "off")
+    return failed ? (
+      <aside className="cx-tutorial" aria-label="Tutorial">
+        {failed}
+        <div className="cx-tutorial-actions">
+          <Button className="cx-button" onPress={tutorial.dismiss}>
+            Close
+          </Button>
+        </div>
+      </aside>
+    ) : null;
   if (t.state === "new")
     return (
       <aside className="cx-tutorial" aria-label="Tutorial">
@@ -83,7 +104,7 @@ export function TutorialCard({
           <Button className="cx-button cx-primary" isDisabled={tutorial.starting} onPress={tutorial.start}>
             Start the tutorial
           </Button>
-          <Button className="cx-button cx-ghost" onPress={t.end}>
+          <Button className="cx-button cx-ghost" onPress={end}>
             No thanks
           </Button>
         </div>
@@ -97,7 +118,7 @@ export function TutorialCard({
         {failed}
         <div className="cx-tutorial-actions">
           {open?.some((w) => w.id === t.ws) ? (
-            <Button className="cx-button" onPress={() => choose(t.ws)}>
+            <Button className="cx-button" onPress={back}>
               Go back to it
             </Button>
           ) : (
@@ -105,7 +126,7 @@ export function TutorialCard({
               Start it again
             </Button>
           )}
-          <Button className="cx-button cx-ghost" onPress={t.end}>
+          <Button className="cx-button cx-ghost" onPress={end}>
             End the tutorial
           </Button>
         </div>
@@ -120,13 +141,14 @@ export function TutorialCard({
         <p>
           Map, function, what uses it, the program’s path, a note: reading any project goes like this. To open your own,
           go to{" "}
-          <Link to="/workspaces" onClick={t.end}>
+          <Link to="/workspaces" onClick={end}>
             Workspaces
           </Link>
           . The ? beside a title explains the words on that screen.
         </p>
+        {failed}
         <div className="cx-tutorial-actions">
-          <Button className="cx-button cx-primary" onPress={t.end}>
+          <Button className="cx-button cx-primary" onPress={end}>
             Finish
           </Button>
         </div>
@@ -144,6 +166,7 @@ export function TutorialCard({
         {t.done && <strong>Done. </strong>}
         {t.done ? step.seen : step.ask}
       </p>
+      {failed}
       <div className="cx-tutorial-actions">
         {t.done ? (
           <Button className="cx-button cx-primary" onPress={t.next}>
@@ -154,7 +177,7 @@ export function TutorialCard({
             Take me there
           </Link>
         )}
-        <Button className="cx-button cx-ghost" onPress={t.end}>
+        <Button className="cx-button cx-ghost" onPress={end}>
           End the tutorial
         </Button>
       </div>
