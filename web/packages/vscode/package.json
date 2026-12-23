@@ -67,6 +67,16 @@
         "category": "Code-Ithax"
       },
       {
+        "command": "codeithax.ai.explainError",
+        "title": "Explain an error with Copilot or another VS Code model",
+        "category": "Code-Ithax"
+      },
+      {
+        "command": "codeithax.ai.writeSummary",
+        "title": "Write a README draft with Copilot or another VS Code model",
+        "category": "Code-Ithax"
+      },
+      {
         "command": "codeithax.show.graph",
         "title": "Show in graph",
         "category": "Code-Ithax"

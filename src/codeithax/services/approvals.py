@@ -60,7 +60,8 @@ def _same(stored: dict[str, Any], request: dict[str, Any], tool: str = "run_test
     same symbol (the tests the user saw are the ones that run), else the same arguments; a request stored
     before requests named their symbol has none. For any other tool, exactly the same arguments."""
     if tool != "run_tests":
-        return stored == request
+        # As text: Python takes 1, 1.0 and True for equal, and the user saw only one of them.
+        return json.dumps(stored, sort_keys=True) == json.dumps(request, sort_keys=True)
     if request.get("symbol_id"):
         keys = ("symbol_id", "with_coverage")
         return all(stored.get(k) == request.get(k) for k in keys)

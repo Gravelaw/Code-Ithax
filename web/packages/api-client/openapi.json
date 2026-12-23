@@ -1826,6 +1826,22 @@
         ],
         "type": "object"
       },
+      "EditorAnswer": {
+        "additionalProperties": false,
+        "properties": {
+          "answer": {
+            "type": "string"
+          },
+          "model": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "answer",
+          "model"
+        ],
+        "type": "object"
+      },
       "EditorCommand": {
         "properties": {
           "command": {
@@ -1886,6 +1902,41 @@
           "launched",
           "path",
           "line"
+        ],
+        "type": "object"
+      },
+      "EditorSummary": {
+        "additionalProperties": false,
+        "properties": {
+          "answer": {
+            "type": "string"
+          },
+          "doc_hash": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "model": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "source_hash": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "answer",
+          "model",
+          "path",
+          "source_hash",
+          "doc_hash"
         ],
         "type": "object"
       },
@@ -2538,6 +2589,21 @@
         },
         "required": [
           "job_id"
+        ],
+        "type": "object"
+      },
+      "ExplanationOut": {
+        "properties": {
+          "batch": {
+            "type": "string"
+          },
+          "hypotheses": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "batch",
+          "hypotheses"
         ],
         "type": "object"
       },
@@ -5427,6 +5493,22 @@
         ],
         "type": "object"
       },
+      "PromptOut": {
+        "description": "What to send to the editor's own model, word for word (ADR-97).",
+        "properties": {
+          "system": {
+            "type": "string"
+          },
+          "user": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "system",
+          "user"
+        ],
+        "type": "object"
+      },
       "QueryIn": {
         "additionalProperties": false,
         "properties": {
@@ -6351,6 +6433,40 @@
           "source",
           "target",
           "links"
+        ],
+        "type": "object"
+      },
+      "SummaryPromptOut": {
+        "properties": {
+          "doc_hash": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "path": {
+            "type": "string"
+          },
+          "source_hash": {
+            "type": "string"
+          },
+          "system": {
+            "type": "string"
+          },
+          "user": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "system",
+          "user",
+          "path",
+          "source_hash",
+          "doc_hash"
         ],
         "type": "object"
       },
@@ -9919,6 +10035,63 @@
         "summary": "Agent Save Explanation"
       }
     },
+    "/api/v1/ws/{ws}/errors/{error_id}/answer": {
+      "post": {
+        "description": "What the editor's model answered, stored as suggestions (ADR-97).",
+        "operationId": "explain_answer_api_v1_ws__ws__errors__error_id__answer_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ws",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "error_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EditorAnswer"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExplanationOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Explain Answer"
+      }
+    },
     "/api/v1/ws/{ws}/errors/{error_id}/context": {
       "get": {
         "description": "What an explanation of an error is written from (ADR-96): the redacted error, its path, the top\nsuspects with their code and latest change, and how to answer; for an agent that explains it.",
@@ -10206,6 +10379,53 @@
           }
         },
         "summary": "Check Hypothesis"
+      }
+    },
+    "/api/v1/ws/{ws}/errors/{error_id}/prompt": {
+      "get": {
+        "description": "The text that asks a model to explain an error, for the model of the user's editor (ADR-97);\nneeds a trusted workspace, as every request to a model does.",
+        "operationId": "explain_prompt_api_v1_ws__ws__errors__error_id__prompt_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ws",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "error_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PromptOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Explain Prompt"
       }
     },
     "/api/v1/ws/{ws}/errors/{error_id}/suspects": {
@@ -13320,6 +13540,55 @@
         "summary": "Agent Save Summary"
       }
     },
+    "/api/v1/ws/{ws}/summaries/answer": {
+      "post": {
+        "description": "The summary the editor's model wrote, kept as a draft for review (ADR-97).",
+        "operationId": "summary_answer_api_v1_ws__ws__summaries_answer_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ws",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EditorSummary"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SummaryOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Summary Answer"
+      }
+    },
     "/api/v1/ws/{ws}/summaries/context": {
       "get": {
         "description": "What a summary of a folder (or the project, path '') is written from, read from the index:\noutline, most used symbols, links, tests, stats and the README it would replace (DOC-02).",
@@ -13366,6 +13635,54 @@
           }
         },
         "summary": "Summary Context"
+      }
+    },
+    "/api/v1/ws/{ws}/summaries/prompt": {
+      "get": {
+        "description": "The text that asks a model for a summary of a folder (path '' for the project), for the model of\nthe user's editor (ADR-97); needs a trusted workspace.",
+        "operationId": "summary_prompt_api_v1_ws__ws__summaries_prompt_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ws",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "path",
+            "required": false,
+            "schema": {
+              "default": "",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SummaryPromptOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Summary Prompt"
       }
     },
     "/api/v1/ws/{ws}/summaries/{summary_id}": {

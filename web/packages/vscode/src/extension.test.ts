@@ -8,10 +8,12 @@ import {
   type CodeLens,
   EventEmitter,
   FakeEditor,
+  FakeModel,
   type FakePanel,
   FakeThread,
   fake,
   type Hover,
+  LanguageModelError,
   MarkdownString,
   Position,
   Range,
@@ -193,6 +195,32 @@ function server(url: URL, request: Request): Response | Promise<Response> {
     case "/api/v1/ws/w1/jobs/j2":
       onJobPoll?.();
       return json({ state: runState });
+    case "/api/v1/ws/w1/errors":
+      if (request.method === "GET")
+        return json({ total: 1, items: [{ id: "e1", error_type: "KeyError", message: "'x'" }] });
+      return request.json().then((body) => {
+        posted.push(["trace", body]);
+        if ((body as { trace: string }).trace === "hello")
+          return json({ status: 400, code: "bad_request", detail: "no traceback in the text" }, 400);
+        return json({ id: "e2" }, 201);
+      });
+    case "/api/v1/ws/w1/errors/e1/prompt":
+    case "/api/v1/ws/w1/errors/e2/prompt":
+      if (untrusted) return json({ status: 403, code: "untrusted_workspace", detail: "trust this folder first" }, 403);
+      return json({ system: "Explain.", user: path });
+    case "/api/v1/ws/w1/errors/e1/answer":
+    case "/api/v1/ws/w1/errors/e2/answer":
+      return request.json().then((body) => {
+        posted.push([path, body]);
+        return json({ batch: "b1", hypotheses: 1 });
+      });
+    case "/api/v1/ws/w1/summaries/prompt":
+      return json({ system: "Write.", user: "facts", path: q.get("path"), source_hash: "s1", doc_hash: null });
+    case "/api/v1/ws/w1/summaries/answer":
+      return request.json().then((body) => {
+        posted.push([path, body]);
+        return json({ id: "sum1" });
+      });
     case "/api/v1/ws/w1/definition":
       expect([q.get("path"), q.get("line"), q.get("column")]).toEqual(["pkg/a.py", "9", "6"]);
       return json({
@@ -211,6 +239,7 @@ function server(url: URL, request: Request): Response | Promise<Response> {
 }
 
 let runtime: string;
+let posted: [string, unknown][] = [];
 let refuseOpen = false;
 let ran: string[] = [];
 let firstWs = "w1";
@@ -232,6 +261,7 @@ beforeEach(async () => {
   untrusted = false;
   notes = [note("n1", "area", "open", { tags: ["units"] })];
   noteCalls = [];
+  posted = [];
   refuseNotes = false;
   staleRunAt = null;
   deselected = [];
@@ -986,5 +1016,99 @@ describe("the extension", () => {
     activate({ subscriptions: [] } as never);
     await fake.lensProvider?.provideCodeLenses?.(doc("/proj/pkg/m.py"));
     expect(fake.warnings).toEqual(["No Code-Ithax server is running. Start one with: codeithax serve"]);
+  });
+});
+
+describe("AI on the plan the person has in VS Code (ADR-97)", () => {
+  const start = async () => {
+    await serverRuns();
+    const kept = new Map<string, unknown>();
+    const globalState = {
+      get: (k: string) => kept.get(k),
+      update: async (k: string, v: unknown) => void kept.set(k, v),
+    };
+    activate({ subscriptions: [], globalState, extensionUri: Uri.file("/ext") } as never);
+    return (name: string) => fake.commands.get(`codeithax.ai.${name}`)?.() as unknown as Promise<void>;
+  };
+
+  it("explains the picked error with the only model, and opens it with the causes", async () => {
+    const run = await start();
+    const model = new FakeModel("m1", "GPT");
+    fake.models = [model];
+    fake.pickAt = 1;
+    await run("explainError");
+    expect(fake.quickPicks.map((p) => p.labels)).toEqual([["$(clippy) The stack trace on the clipboard", "KeyError"]]);
+    expect(model.sent).toEqual(["Explain.\n\n/api/v1/ws/w1/errors/e1/prompt"]);
+    expect(posted).toEqual([["/api/v1/ws/w1/errors/e1/answer", { answer: "an answer", model: "GPT" }]]);
+    expect(fake.panels[0]?.webview.html).toContain('data-to="/errors?error=e1"');
+  });
+
+  it("traces the clipboard first, and says when it holds no stack trace", async () => {
+    const run = await start();
+    fake.models = [new FakeModel("m1", "GPT")];
+    fake.clipboard = "hello";
+    await run("explainError");
+    expect(fake.warnings).toEqual(["Code-Ithax: no traceback in the text"]);
+    expect(posted.map(([what]) => what)).toEqual(["trace"]);
+    fake.clipboard = "Traceback ...";
+    await run("explainError");
+    expect(posted.at(-1)?.[0]).toBe("/api/v1/ws/w1/errors/e2/answer");
+  });
+
+  it("writes a draft of the folder typed, asking which model and putting the last one first", async () => {
+    const run = await start();
+    fake.models = [new FakeModel("m1", "GPT"), new FakeModel("m2", "Claude")];
+    fake.typed = " src/api ";
+    fake.pickAt = 1;
+    await run("writeSummary");
+    const body = { path: "src/api", source_hash: "s1", doc_hash: null, answer: "an answer", model: "Claude" };
+    expect(posted).toEqual([["/api/v1/ws/w1/summaries/answer", body]]);
+    expect(fake.panels[0]?.webview.html).toContain('data-to="/summaries?summary=sum1"');
+    fake.pickAt = undefined; // closed: nothing is sent
+    await run("writeSummary");
+    expect(fake.quickPicks.at(-1)?.labels).toEqual(["Claude", "GPT"]);
+    fake.typed = undefined;
+    await run("writeSummary");
+    expect(fake.quickPicks).toHaveLength(2);
+    expect(posted).toHaveLength(1);
+  });
+
+  it("saves nothing without a model, trust, consent or room, or once stopped, and says why", async () => {
+    const run = await start();
+    const last = async () => {
+      await run("explainError");
+      return fake.warnings.at(-1);
+    };
+    fake.pickAt = 1;
+    expect(await last()).toMatch(/no AI model to use. Sign in to GitHub Copilot/);
+    const model = new FakeModel("m1", "GPT");
+    fake.models = [model];
+    untrusted = true;
+    expect(await last()).toBe("Code-Ithax: trust this folder first");
+    untrusted = false;
+    model.tokens = 1001;
+    expect(await last()).toMatch(/too long for GPT/);
+    expect(model.sent).toEqual([]); // none of these reached the model
+    model.tokens = 10;
+    const fails = (e: Error) => {
+      model.answer = () => {
+        throw e;
+      };
+    };
+    fails(new LanguageModelError("no", "NoPermissions"));
+    expect(await last()).toMatch(/was not allowed to use GPT/);
+    fails(new LanguageModelError("Quota exceeded.", "Blocked"));
+    expect(await last()).toMatch(/limit may be used up. Quota exceeded\.$/);
+    fails(new Error("offline"));
+    expect(await last()).toBe("Code-Ithax: GPT did not answer. offline");
+    const before = fake.warnings.length;
+    model.answer = () => {
+      if (fake.progress) fake.progress.token.isCancellationRequested = true;
+      return ["half"];
+    };
+    await run("explainError");
+    expect(fake.warnings).toHaveLength(before); // the person stopped it: nothing to say
+    expect(posted).toEqual([]);
+    expect(fake.panels).toEqual([]);
   });
 });
