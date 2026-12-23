@@ -12,6 +12,12 @@ function More({ shown, count }: { shown: number; count: number }) {
   return count > shown ? <p className="cx-faint">and {num(count - shown)} more</p> : null;
 }
 
+/** What is wrong with the files that have problems: "1 not read, 2 read with parse errors". */
+function problemWords(failed: number, inPart: number): string {
+  const parts = [failed > 0 && `${num(failed)} not read at all`, inPart > 0 && `${num(inPart)} read with parse errors`];
+  return parts.filter(Boolean).join(", ");
+}
+
 /** A list of functions, each opening in the Explorer; nothing when it is empty. */
 function SymbolLinks(props: { id: string; title: string; items: components["schemas"]["SymbolOut"][]; count: number }) {
   const { id, title, items, count } = props;
@@ -96,10 +102,12 @@ function WorkspaceHealth({ ws, prefix = "" }: { ws: string; prefix?: string }) {
               )}
             </div>
             <div className="cx-kpi">
-              <span className="cx-kpi-label">Unreadable files</span>
+              <span className="cx-kpi-label">Files with problems</span>
               <span className="cx-kpi-value">{num(h.unreadable.count)}</span>
               <span className="cx-faint">
-                {h.unreadable.count === 0 ? `none ${where}` : `${num(h.unreadable.failed)} could not be indexed`}
+                {h.unreadable.count === 0
+                  ? `none ${where}`
+                  : problemWords(h.unreadable.failed, h.unreadable.count - h.unreadable.failed)}
               </span>
             </div>
             <div className="cx-kpi">
@@ -133,7 +141,7 @@ function WorkspaceHealth({ ws, prefix = "" }: { ws: string; prefix?: string }) {
           {h.unreadable.items.length > 0 && (
             <section aria-labelledby="cx-unreadable-title">
               <h3 id="cx-unreadable-title" className="cx-rel-head">
-                Unreadable files
+                Files with problems
               </h3>
               <ul className="cx-rel-list" aria-labelledby="cx-unreadable-title">
                 {h.unreadable.items.map((f) => (
@@ -141,7 +149,7 @@ function WorkspaceHealth({ ws, prefix = "" }: { ws: string; prefix?: string }) {
                     <span className="cx-mono">{f.path}</span>{" "}
                     <span className="cx-faint">
                       {f.state === "failed"
-                        ? "could not be indexed"
+                        ? "could not be read at all"
                         : `read with ${plural(f.parse_errors, "parse error", "parse errors")}`}
                     </span>
                   </li>

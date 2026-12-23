@@ -8,7 +8,14 @@ import { afterEach, describe, expect, it } from "vitest";
 import { App } from "../App.tsx";
 
 function setup(
-  opts: { clustersFail?: boolean; marks?: boolean; busy?: boolean; at?: string; noDocs?: "readme" | "none" } = {},
+  opts: {
+    clustersFail?: boolean;
+    marks?: boolean;
+    busy?: boolean;
+    at?: string;
+    noDocs?: "readme" | "none";
+    noCode?: boolean;
+  } = {},
 ) {
   const requests: URL[] = [];
   const patches: unknown[] = [];
@@ -206,6 +213,8 @@ function setup(
           edges: [{ src: "cluster:c1", dst: "cluster:gone", kind: "calls", count: 4 }],
           truncated: true,
         };
+      if (url.pathname === "/api/v1/ws/w1/graph/modules" && opts.noCode)
+        return { path_prefix: "", level: "folder", nodes: [], edges: [], truncated: false };
       if (url.pathname === "/api/v1/ws/w1/graph/modules")
         return url.searchParams.get("level") === "file"
           ? {
@@ -521,6 +530,16 @@ describe("overview", () => {
     expect(level()).toBe("150%");
   });
 
+  it("says that the project holds no code it can read; a folder in it, only that it has none", async () => {
+    setup({ noCode: true });
+    expect(await screen.findByRole("region", { name: "No code found" })).toBeTruthy();
+    expect(screen.queryByText("No code files here.")).toBeNull();
+    cleanup();
+    setup({ noCode: true, at: "/overview?path=docs" });
+    expect(await screen.findByText("No code files here.")).toBeTruthy();
+    expect(screen.queryByRole("region", { name: "No code found" })).toBeNull();
+  });
+
   it("says when every box here is hidden, and Show all brings them back", async () => {
     const user = userEvent.setup();
     setup();
@@ -528,7 +547,7 @@ describe("overview", () => {
     for (const name of [".", "app/api", "app/core"])
       await user.click(screen.getByRole("button", { name: `Hide ${name}` }));
     expect(screen.getByText("Every box here is hidden: choose Show all to bring them back.")).toBeTruthy();
-    expect(screen.queryByText("Nothing indexed under this path.")).toBeNull();
+    expect(screen.queryByText("No code files here.")).toBeNull();
     await user.click(screen.getByRole("button", { name: "Show all" }));
     expect(await screen.findByRole("button", { name: "app/core 2 files · 9 symbols" })).toBeTruthy();
   });

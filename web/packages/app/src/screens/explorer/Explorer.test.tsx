@@ -9,14 +9,10 @@ import { changeWords, HISTORY_LIMIT, localDate } from "@codeithax/ui-core/views/
 import { showCommand } from "@codeithax/ui-core/views/explorer/OpenInEditor.tsx";
 import { References } from "@codeithax/ui-core/views/explorer/References.tsx";
 import { IDENT } from "@codeithax/ui-core/views/explorer/SourceNames.tsx";
-import {
-  breakable,
-  SUMMARY_SHOWN,
-  splitDocstring,
-  withCode,
-} from "@codeithax/ui-core/views/explorer/SymbolInspector.tsx";
+import { breakable, SUMMARY_SHOWN, splitDocstring } from "@codeithax/ui-core/views/explorer/SymbolInspector.tsx";
 import { resetFilesPane } from "@codeithax/ui-core/views/files/FilesPane.tsx";
 import { countMarks } from "@codeithax/ui-core/views/notes/marks.tsx";
+import { withCode } from "@codeithax/ui-core/views/withCode.tsx";
 import { focusManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory } from "@tanstack/react-router";
 import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
@@ -42,6 +38,7 @@ const sym = (name: string, kind = "function") => ({
 });
 
 type Options = {
+  noCode?: boolean; // no file the index reads
   client?: QueryClient;
   workspaces?: { id: string; name: string; root: string }[];
   definition?: Record<string, unknown>;
@@ -50,7 +47,7 @@ type Options = {
   stale?: boolean;
   symbolStatus?: number;
   extraEdge?: boolean;
-  outline?: "empty" | 404 | 500;
+  outline?: "empty" | "module" | 404 | 500;
   editorCommand?: string[];
   editorOpen?: 422;
   editorLinks?: 404 | 500;
@@ -142,6 +139,7 @@ function setup(path = "/explorer", opts: Options = {}) {
         case "/api/v1/ws":
           return opts.workspaces ?? [{ id: "w1", name: "shapes", root: "/src/shapes" }];
         case "/api/v1/ws/w1/files": {
+          if (opts.noCode) return { counts: { fresh: 0, stale: 0, failed: 0, skipped: 0 }, items: [] };
           // Three files over two pages: the client must follow the server's counts, not page size.
           const all = [
             { path: "app/area.py", lang: "py", status: "fresh" },
@@ -433,6 +431,26 @@ function setup(path = "/explorer", opts: Options = {}) {
           };
         case "/api/v1/ws/w1/outline":
           if (opts.outline === "empty") return { path: "app/area.py", items: [] };
+          // As the server answers for a Python file: everything stands in its module.
+          if (opts.outline === "module")
+            return {
+              path: "web/area.ts",
+              items: [
+                {
+                  ...sym("area_module", "module"),
+                  children: [
+                    {
+                      ...sym("Shape", "class"),
+                      children: [
+                        { ...sym("width", "method"), children: [] },
+                        { ...sym("height", "method"), children: [] },
+                      ],
+                    },
+                    { ...sym("total_area"), children: [] },
+                  ],
+                },
+              ],
+            };
           return {
             path: "app/area.py",
             items: [
@@ -442,11 +460,12 @@ function setup(path = "/explorer", opts: Options = {}) {
                   opts.notes === "members"
                     ? {
                         ...sym("area", "method"),
+                        children: [],
                         id: "py:app/area.py:Shape.area",
                         start_line: 4,
                         parent_id: sym("Shape").id,
                       }
-                    : { ...sym("area", "method"), parent_id: sym("Shape").id },
+                    : { ...sym("area", "method"), children: [], parent_id: sym("Shape").id },
                 ],
               },
               { ...sym("total_area"), children: [] },
@@ -730,6 +749,14 @@ describe("explorer", () => {
     expect(screen.queryByRole("region", { name: "Where to start" })).toBeNull();
   });
 
+  it("lists and counts what is in a file at every level, a class's methods too, without its module", async () => {
+    setup("/explorer?in=web%2Farea.ts", { outline: "module" });
+    const file = await screen.findByRole("region", { name: "File web/area.ts" });
+    expect(await within(file).findByText(/^TypeScript · 4 symbols/)).toBeTruthy();
+    for (const name of ["Shape", "width", "height", "total_area"])
+      expect(within(file).getByRole("button", { name })).toBeTruthy();
+  });
+
   it("summarises a folder or file picked in the tree, with its files and symbols, until a symbol is picked", async () => {
     const user = userEvent.setup();
     const history = createMemoryHistory({ initialEntries: ["/explorer"] });
@@ -744,6 +771,7 @@ describe("explorer", () => {
     await user.click(within(folder).getByRole("button", { name: "area.ts" }));
     const file = await screen.findByRole("region", { name: "File web/area.ts" });
     expect(within(file).getByText(/^TypeScript · 3 symbols/)).toBeTruthy();
+    expect(within(file).getByRole("button", { name: "area" })).toBeTruthy(); // a class's method too
     expect(within(tree).getByText("area.ts").closest('[role="row"]')?.getAttribute("aria-selected")).toBe("true");
     // Show in Overview opens the file's folder there.
     await user.click(within(file).getByRole("button", { name: "Show in Overview" }));
@@ -823,6 +851,22 @@ describe("explorer", () => {
     await screen.findByRole("region", { name: "Folder web" });
   });
 
+  it("says that a file or folder in the address is no longer in the index, and shows no empty folder for it", async () => {
+    setup("/explorer?in=web%2Fold.ts");
+    const said = await screen.findByText(/is not in the index\. It may have been renamed/);
+    expect(said.textContent).toMatch(/^web\/old\.ts is not/);
+    expect(screen.queryByRole("region", { name: /^(Folder|File|Where to start|No code)/ })).toBeNull();
+    // While the files are being read it may only not be there yet.
+    act(() =>
+      useLive.setState({ jobs: { i1: { id: "i1", workspace: "w1", type: "index", state: "running" } } } as never),
+    );
+    onTestFinished(() => useLive.setState({ jobs: {} }));
+    expect(await screen.findByText("Reading the files of this folder.")).toBeTruthy();
+    expect(screen.queryByText(/is not in the index/)).toBeNull();
+    // Files does not open for it either.
+    expect(within(await screen.findByRole("treegrid", { name: "Files" })).queryByText("area.ts")).toBeNull();
+  });
+
   it("leaves a folder the person folded alone when the files are read again", async () => {
     const user = userEvent.setup();
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -840,6 +884,22 @@ describe("explorer", () => {
     });
     expect(await screen.findByRole("region", { name: "Folder web" })).toBeTruthy();
     expect(within(tree).queryByText("area.ts")).toBeNull();
+  });
+
+  it("says that a folder holds no code it can read, and what to do, in place of where to start", async () => {
+    setup("/explorer", { noCode: true });
+    const none = await screen.findByRole("region", { name: "No code found" });
+    expect(none.textContent).toContain("reads Python, JavaScript, TypeScript, C and C++ files and Jupyter notebooks");
+    expect(within(none).getByRole("link", { name: "Workspaces" })).toBeTruthy();
+    expect(screen.queryByRole("region", { name: "Where to start" })).toBeNull();
+    expect(screen.getByText("No code files to show here.")).toBeTruthy();
+    // While the files are being read, that is all there is to say.
+    act(() =>
+      useLive.setState({ jobs: { i1: { id: "i1", workspace: "w1", type: "index", state: "running" } } } as never),
+    );
+    onTestFinished(() => useLive.setState({ jobs: {} }));
+    expect(await screen.findByText("Reading the files of this folder.")).toBeTruthy();
+    expect(screen.queryByRole("region", { name: "No code found" })).toBeNull();
   });
 
   it("drops the picked folder when another workspace opens, though it has the same folder", async () => {

@@ -487,7 +487,7 @@ describe("block runs", () => {
       value: null,
       error: {
         phase: "call",
-        type: "KeyError",
+        type: "builtins.KeyError",
         message: "'x'",
         traceback: "KeyError: 'x'\n",
         error_id: "e9",
@@ -498,6 +498,7 @@ describe("block runs", () => {
     const { user, panel } = await runTab();
     await user.click(within(panel).getByRole("button", { name: "Run" }));
     expect(await within(panel).findByText(/Seen before:/)).toBeTruthy();
+    expect(within(panel).getByText("Raised KeyError during the call: 'x'")).toBeTruthy();
     await user.click(within(panel).getByRole("link", { name: "open it on Errors" }));
     await waitFor(() => expect(history.location.pathname).toBe("/errors"));
     expect(new URLSearchParams(history.location.search).get("error")).toBe("e9");

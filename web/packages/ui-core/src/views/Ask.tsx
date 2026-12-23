@@ -7,6 +7,7 @@ import { ConceptList, useConcepts } from "./ask/ConceptList.tsx";
 import { ConceptPanel } from "./ask/ConceptPanel.tsx";
 import { Found, ReadingPath } from "./ask/ReadingPath.tsx";
 import { Panes } from "./Panes.tsx";
+import { askAbout } from "./words.ts";
 
 const route = getRouteApi("/ask");
 
@@ -77,8 +78,8 @@ export function AskScreen() {
         <p className="cx-ask-examples">
           <span className="cx-faint">Try:</span>
           {examples.map((c) => (
-            <button key={c.term} type="button" className="cx-link" onClick={() => ask(`How does ${c.term} work?`)}>
-              How does {c.term} work?
+            <button key={c.term} type="button" className="cx-link" onClick={() => ask(askAbout(c.term))}>
+              {askAbout(c.term)}
             </button>
           ))}
           <Link to="/flows" className="cx-link">

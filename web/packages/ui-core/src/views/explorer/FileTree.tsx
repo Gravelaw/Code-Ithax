@@ -298,7 +298,7 @@ export function FileTree(props: {
                 <p className="cx-empty">
                   {hidden > 0
                     ? "No files match these filters. Clear filters to see them all."
-                    : "No indexed files yet."}
+                    : "No code files to show here."}
                 </p>
               )}
             >

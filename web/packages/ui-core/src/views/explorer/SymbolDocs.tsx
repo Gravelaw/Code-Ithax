@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { must, useApi } from "../../api.tsx";
+import { withCode } from "../withCode.tsx";
 import { num, plural } from "../words.ts";
-import { withCode } from "./SymbolInspector.tsx";
 
 /** What the project's own documents say of a symbol (`GET /symbol/docs`, DOC-08): the passages that name it,
  * folded above its code. Nothing is shown when none does. */

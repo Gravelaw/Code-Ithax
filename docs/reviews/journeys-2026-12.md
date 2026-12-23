@@ -17,16 +17,16 @@ Status: **fixed** names the change; **open** is still to do. J numbers follow th
 | J3 | Beginner | Bookmark takes the reader away from the code they are reading. | fixed: it stays |
 | J4 | Junior | A failing test does not lead to its traced error, and an error does not say that its test passes again. | fixed: a link from the test, "its test passes now" on the error |
 | J5 | Senior | Impact says "Tests a caller · test_x" of test_x itself. | fixed: "Reaches the changed code" |
-| J6 | Junior | The Run tab says "Raised builtins.KeyError while the call: 'NOPE'". | open |
-| J7 | Staff | Project stats: "Unreadable files 3 · 0 could not be indexed", a language at "0%" and tests that took "0 ms". | open |
-| J8 | Beginner | Ask suggests "How does views work?", shows raw backticks, and tags a method "fn". | open |
-| J9 | Junior | A test file that cannot be read says only "ImportError while importing test module"; the cause is further down, in lines cut off at the right. | open |
-| J10 | Junior | When Find tests finds none, the screen says the same as before it looked. | open |
-| J11 | Beginner | A folder with no code in a language the app reads explains nothing on the Explorer, Overview and Files. | open |
-| J12 | Beginner | A folder without git gets an error on Changes, and controls that cannot work. | open |
-| J13 | Beginner | A file's page counts "2 symbols" for a class with six methods, and a folder's name selects it without opening it. | part fixed: the folder opens; count open |
-| J14 | Beginner | "4 calls it makes could not be followed", in the warning colour, for ordinary list and string methods. | open |
-| J15 | Mid-level | Flows lists the entry points of tests and fixtures before the project's own. | open |
+| J6 | Junior | The Run tab says "Raised builtins.KeyError while the call: 'NOPE'". | fixed: "Raised KeyError during the call: 'NOPE'" |
+| J7 | Staff | Project stats: "Unreadable files 3 · 0 could not be indexed", a language at "0%" and tests that took "0 ms". | fixed: "Files with problems", with how many were not read and how many have parse errors; "<1%"; "<1 ms" |
+| J8 | Beginner | Ask suggests "How does views work?", shows raw backticks, and tags a method "fn". | fixed: "How does this code use views?", names shown as code, "method" |
+| J9 | Junior | A test file that cannot be read says only "ImportError while importing test module"; the cause is further down, in lines cut off at the right. | fixed: pytest's own reason under the file's name; long lines wrap |
+| J10 | Junior | When Find tests finds none, the screen says the same as before it looked. | fixed: it says that it looked, and for which tools' tests |
+| J11 | Beginner | A folder with no code in a language the app reads explains nothing on the Explorer, Overview and Files. | fixed: each says what the app reads and what to do |
+| J12 | Beginner | A folder without git gets an error on Changes, and controls that cannot work. | fixed: it says what git is needed for, with Refresh alone (`not_git`) |
+| J13 | Beginner | A file's page counts "2 symbols" for a class with six methods, and a folder's name selects it without opening it. | fixed: the folder opens; every level is listed and counted |
+| J14 | Beginner | "4 calls it makes could not be followed", in the warning colour, for ordinary list and string methods. | fixed: plain colour, and why they are not listed |
+| J15 | Mid-level | Flows lists the entry points of tests and fixtures before the project's own. | fixed: the project's own first |
 
 ## Design
 
@@ -41,5 +41,5 @@ Status: **fixed** names the change; **open** is still to do. J numbers follow th
 | J22 | The Overview calls the project's root folder ".", and its hint is cut off. | open |
 | J23 | The focus graph cuts long names without "…", and labels groups `<module>`. | open |
 | J24 | Reading and Split explain coverage colours when nothing is measured. | open |
-| J25 | `SymbolDocs.tsx` and `SymbolInspector.tsx` import each other. | open |
+| J25 | `SymbolDocs.tsx` and `SymbolInspector.tsx` import each other. | fixed: `withCode.tsx` |
 | J26 | Impact's diff field is not in the code font. | open |
