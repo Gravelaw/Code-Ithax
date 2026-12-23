@@ -232,6 +232,9 @@ function Children({ ws, folder, expanded, filters }: Rows) {
 
 /** Folders, files and their symbols (VIEW-03). Symbols load when a file opens. The Language filter
  * hides files (and folders left empty), the Symbols filter hides outline rows (VIEW-05). */
+/** How many times the tree was drawn, for tests: a hover elsewhere must not draw its rows again (NFR-04). */
+export const treeDraws = { count: 0 };
+
 export function FileTree(props: {
   ws: string;
   files: FileItem[];
@@ -247,6 +250,7 @@ export function FileTree(props: {
   reveal?: string;
   onExpand?: (id: string) => void;
 }) {
+  treeDraws.count++;
   const filters = props.filters ?? NO_FILTERS;
   const marks = useNoteMarks(props.ws, filters.hideLangs);
   const styles = useNodeStyles(props.ws);

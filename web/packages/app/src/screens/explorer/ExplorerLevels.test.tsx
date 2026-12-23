@@ -8,8 +8,9 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory } from "@tanstack/react-router";
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, onTestFinished } from "vitest";
 import { App } from "../../App.tsx";
+import { withMotion } from "../../frames.ts";
 import { filter } from "./filterBar.ts";
 import { openTab } from "./inspectorTabs.ts";
 
@@ -525,6 +526,26 @@ describe("Explorer code view and inspector sections", () => {
     expect(screen.getByRole("region", { name: "Project level" })).toBeTruthy(); // no ask: the level stays
     history.push(`/explorer?symbol=${encodeURIComponent(ID)}&zoom=file`);
     expect(await screen.findByRole("region", { name: "Focus" })).toBeTruthy();
+  });
+
+  it("glides the card that was clicked to the middle, and no symbol opened another way (ADR-98)", async () => {
+    const user = userEvent.setup();
+    const { slides } = withMotion();
+    const rect = Element.prototype.getBoundingClientRect;
+    Element.prototype.getBoundingClientRect = function (this: Element) {
+      if (this.matches(".cx-callcard-root")) return new DOMRect(600, 200, 200, 60);
+      if (this.matches(".cx-callcard")) return new DOMRect(300, 340, 200, 60);
+      return rect.call(this);
+    };
+    onTestFinished(() => {
+      Element.prototype.getBoundingClientRect = rect;
+    });
+    setup(`/explorer?symbol=${encodeURIComponent(ID)}`);
+    const card = await screen.findByRole("button", { name: /checkout_view/ });
+    const middle = () => slides.filter((s) => s.el.matches(".cx-callcard-root")).map((s) => s.frames[0]?.transform);
+    expect(middle()).toEqual([]); // opened by a link
+    await user.click(card);
+    await waitFor(() => expect(middle()).toEqual(["translate(-300px, 140px)"]));
   });
 
   it("starts each symbol's card lists short again", async () => {

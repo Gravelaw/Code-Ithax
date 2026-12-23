@@ -524,10 +524,11 @@ graph lane (concepts, guided exploring), keep their own lists.
 
 **Motion lane** (owner, 2026-12-23: fluid transitions in the app and the graphs, without more cognitive load):
 
-1. Done (this PR): motion tokens, the design system's Motion rules (ADR-98), screens, panes, menus, tabs and loading
+1. Done (#401): motion tokens, the design system's Motion rules (ADR-98), screens, panes, menus, tabs and loading
    words, and Reduce motion in Settings (NFR-15, NFR-16).
-2. Next: the graphs (VIEW-01, VIEW-02): opening a folder and going back, focusing another symbol, folding boxes, and
-   zoom that keeps the point under the pointer in place.
+2. Done (this PR): the graphs (VIEW-01, VIEW-02): opening a folder and going back, focusing another symbol, hiding and
+   folding boxes, call cards, and zoom that keeps the point under the pointer in place;
+   and the Files pane is no longer drawn again on every hover (NFR-04).
 
 ## Repository layout
 

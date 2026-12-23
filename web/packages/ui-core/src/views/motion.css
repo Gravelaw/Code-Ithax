@@ -94,6 +94,32 @@ details[open] > :not(summary),
 .cx-overview-controls[role="toolbar"] {
   animation: cx-fade var(--duration-base) var(--ease-enter);
 }
+/* The Explorer's zoom levels. The symbol in the middle stays solid: it glides in from where its card was. */
+.cx-focus,
+.cx-cardlist,
+.cx-level > :not(.cx-callcards) {
+  animation: cx-fade var(--duration-base) var(--ease-enter);
+}
+.cx-callcard-root {
+  position: relative;
+  z-index: 1;
+}
+/* Lines light up at once, and the others step back softly. */
+.cx-lively .cx-mod-edge {
+  transition:
+    opacity var(--duration-fast) var(--ease-enter),
+    stroke var(--duration-fast) var(--ease-enter);
+}
+/* The picture of a drawing that was left (overview/passage.ts). */
+.cx-ghost {
+  position: fixed;
+  z-index: 2;
+  box-sizing: border-box;
+  max-height: none;
+  overflow: hidden;
+  transform-origin: 0 0;
+  pointer-events: none;
+}
 /* An agent's request waits on the person, in a corner they may not be looking at. */
 .cx-approvals {
   animation: cx-rise var(--duration-move) var(--ease-enter);

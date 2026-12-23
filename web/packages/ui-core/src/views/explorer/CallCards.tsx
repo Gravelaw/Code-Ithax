@@ -1,11 +1,12 @@
 import type { components } from "@codeithax/api-client";
 import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { must, useApi } from "../../api.tsx";
 import type { Edge } from "../../model.ts";
 import { testName } from "../testRow.tsx";
 import { noTestsText, useTestsFound } from "../testsFound.ts";
 import { num } from "../words.ts";
+import { carry, useCarried } from "./carry.ts";
 import { DisputedNote, hiddenCalls } from "./disputed.tsx";
 import { ConfidenceLegend, Evidence } from "./Evidence.tsx";
 import { disputedParam, type Filters, passes, showsSymbol } from "./FocusFilters.tsx";
@@ -61,7 +62,15 @@ function Card({ edge: e, onSelect }: { edge: Edge; onSelect: (id: string) => voi
   return (
     <li>
       {/* Named by what it shows (2.5.3): kind, name, file, line, arguments and confidence. */}
-      <button type="button" className="cx-callcard" disabled={!e.other_id} onClick={() => onSelect(e.other_id)}>
+      <button
+        type="button"
+        className="cx-callcard"
+        disabled={!e.other_id}
+        onClick={(click) => {
+          carry(e.other_id, click.currentTarget);
+          onSelect(e.other_id);
+        }}
+      >
         <span className="cx-callcard-name">
           <KindTag kind={e.other_kind} /> <span className="cx-mono">{e.other_name}</span>
         </span>{" "}
@@ -163,6 +172,8 @@ export function CallCards({
   // run: "Covered by 0" beside "Tests 2").
   const linked = useLinkedTests(ws, id);
   const found = useTestsFound(ws);
+  const middle = useRef<HTMLDivElement>(null);
+  useCarried(detail.data?.id, middle);
   if (detail.isError) return <p className="cx-empty">Could not load this symbol. {detail.error.message}</p>;
   const s = detail.data;
   if (!s) return <p className="cx-faint cx-wait">Loading.</p>;
@@ -202,7 +213,7 @@ export function CallCards({
           onSelect={onSelect}
         />
         <div className="cx-callcards-mid">
-          <div className="cx-callcard cx-callcard-root" aria-current="true">
+          <div ref={middle} className="cx-callcard cx-callcard-root" aria-current="true">
             <span className="cx-callcard-name">
               <KindTag kind={s.kind} /> <strong className="cx-mono">{s.qualname}</strong>
             </span>

@@ -75,13 +75,18 @@ Motion answers one question: where did that go, or where did this come from? Whe
 | A menu, popover, palette or section opens | It fades in, a menu from its button | `duration-base`, `ease-enter`; leaving `duration-fast`, `ease-exit` |
 | A pane folds or opens | The panes slide to their new places | `duration-move`, `ease-move` |
 | An agent request arrives | It rises into its corner | `duration-move`, `ease-enter` |
-| Boxes of a graph change place | They glide there with their lines | `duration-graph`, `ease-move` |
+| Boxes of a graph change place | They glide there with their lines; a new one fades in at the end | `duration-graph`, `ease-move` |
+| A box of the Overview opens, or Back | The new drawing grows out of the box; going back, the drawing shrinks into it | `duration-graph`, `ease-move` |
+| A call card is clicked | It glides to the middle, where that symbol is shown | `duration-graph`, `ease-move` |
+| A drawing is zoomed | It grows or shrinks around the pointer, or around the middle for a button | `duration-base` |
 | Something loads | Nothing for `delay-wait` (300ms), then the words fade in | `delay-wait`, `duration-fast` |
 
 Rules:
 
 - **Keys are instant.** After a key press only a graph's boxes move. People press keys often and fast, and a move would lag behind them.
 - **Only `opacity`, colour and `transform` change** (with `clip-path` for what a folding pane uncovers, and a graph's own drawing), so the page is laid out once, not on every frame.
+- **The old picture stays until the new one is here,** so a pane is never empty between two symbols.
+- **Few parts move.** A graph with more than 400 parts goes to its new places at once, and one with more than 300 boxes zooms at once: nobody follows so many, and frames would be lost.
 - **Nothing waits for motion.** A click during a move works, and the newest change wins.
 - **Never:** loops, spinners, bounce, one row after another, or a graph laid out again because the pointer moved over it. Live numbers change without moving. Use `ProgressBar` with counts for longer jobs.
 - **Reduced motion** (the system's, VS Code's, or Settings, Appearance) sets every duration to 0 in one place, `ui-core/src/base.css`. So every duration and easing in a stylesheet is a token; `tokens/usage.test.ts` checks it. CSS motion lives in `views/motion.css`, the rest in `ui-core/src/motion.ts`.
