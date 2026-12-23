@@ -14,6 +14,7 @@ import {
   Link,
   type LinkProps,
   Outlet,
+  type RouterHistory,
   useLocation,
   useNavigate,
   useRouter,
@@ -197,9 +198,30 @@ function Location({ ws, workspaces, trail }: { ws: Workspace; workspaces: Worksp
   );
 }
 
+const FURTHEST = "codeithax.furthest";
+
+/** Whether there is a step to go forward to. A browser does not say, so the furthest step reached is kept for
+ * the tab (a reload keeps the steps too): a new page drops the steps after it, Back and Forward keep them. */
+function useCanGoForward(history: RouterHistory): boolean {
+  const [furthest, setFurthest] = useState(() =>
+    Math.max(history.location.state.__TSR_index, Number(sessionStorage.getItem(FURTHEST))),
+  );
+  useEffect(
+    () =>
+      history.subscribe(({ location, action }) => {
+        if (action.type !== "PUSH") return;
+        sessionStorage.setItem(FURTHEST, String(location.state.__TSR_index));
+        setFurthest(location.state.__TSR_index);
+      }),
+    [history],
+  );
+  return history.location.state.__TSR_index < furthest;
+}
+
 /** The page's title, which names a browser tab and a history entry: the open symbol, then the screen. */
 export function pageTitle(pathname: string, symbol: unknown): string {
-  const screen = pathname === "/read" ? "Reading" : NAV.find((n) => pathname.startsWith(n.to))?.label;
+  const known = pathname === "/read" ? "Reading" : NAV.find((n) => pathname.startsWith(n.to))?.label;
+  const screen = known ?? (pathname === "/" ? undefined : "Page not found");
   const open = typeof symbol === "string" && symbol ? symbolName(symbol) : undefined;
   return [open, screen, "Code-Ithax"].filter(Boolean).join(" · ");
 }
@@ -387,6 +409,7 @@ export function Shell() {
   // Read on every navigation (the location key changes), so Back turns on once there is a step to undo.
   useRouterState({ select: (s) => s.location.state.key });
   const canGoBack = router.history.canGoBack();
+  const canGoForward = useCanGoForward(router.history);
   const trail = useTrail((t) => (ws ? t.trails[ws.id] : undefined)) ?? [];
   const counts: Record<Counted, number | undefined> = {
     errors: useCount(ws?.id, "errors"),
@@ -460,6 +483,7 @@ export function Shell() {
             className="cx-icon-button"
             aria-label="Forward"
             title="Forward"
+            disabled={!canGoForward}
             onClick={() => router.history.forward()}
           >
             →

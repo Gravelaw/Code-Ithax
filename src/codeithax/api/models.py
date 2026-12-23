@@ -641,6 +641,8 @@ class OverviewView(BaseModel):
 
 
 class ViewIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     name: str  # 1 to 80 characters
     screen: Literal["explorer", "overview"]
     state: ExplorerView | OverviewView

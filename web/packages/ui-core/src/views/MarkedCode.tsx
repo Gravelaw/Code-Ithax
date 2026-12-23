@@ -72,8 +72,18 @@ export function useLineMarks(ws: string, id: string, s: SymbolDetail | undefined
     }
   });
   const file = s ? unreached.data?.items.find((f) => f.path === s.path) : undefined;
-  const missed = new Set((file?.missing ?? []).filter((l) => s && l >= s.start_line && l <= s.end_line));
+  // Linked tests that were never measured may well run these lines, so nothing is called not covered yet.
+  const unmeasured = measured.length === 0 && (tests.data === undefined || tests.data.length > 0);
+  const missed = new Set(
+    unmeasured ? [] : (file?.missing ?? []).filter((l) => s && l >= s.start_line && l <= s.end_line),
+  );
   return { tests, measured, marks: lineMarks(covered, failing, missed) };
+}
+
+/** A wrapped line goes on two characters past its own indentation, so the code keeps its shape. */
+function hang(text: string) {
+  const at = (text.match(/^\s*/)?.[0] ?? "").replaceAll("\t", "    ").length + 2; // tab-size 4 in reading.css
+  return { paddingLeft: `${at}ch`, textIndent: `-${at}ch` };
 }
 
 /** Numbered source lines with a coverage mark beside each, and whatever `aside` puts after a line. */
@@ -122,7 +132,9 @@ export function MarkedLines({
             <span className="cx-reading-no" aria-hidden="true">
               {line}
             </span>
-            <code className="cx-reading-text">{text ? <SyntaxText toks={toks[i]} /> : " "}</code>
+            <code className="cx-reading-text" style={scroll ? undefined : hang(text)}>
+              {text ? <SyntaxText toks={toks[i]} /> : " "}
+            </code>
             {aside?.(line)}
           </li>
         );

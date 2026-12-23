@@ -18,7 +18,9 @@ const rewriteOrigin = (req: Outgoing) => {
 
 export default defineConfig({
   plugins: [react()],
-  build: { outDir, emptyOutDir: true, sourcemap: false },
+  // One stylesheet for every screen: they share rules, so the order they load in must not depend on the
+  // screens opened so far. The first script is the shell and the libraries every screen needs, 630 kB.
+  build: { outDir, emptyOutDir: true, sourcemap: false, cssCodeSplit: false, chunkSizeWarningLimit: 700 },
   server: {
     port: devPort,
     strictPort: true,

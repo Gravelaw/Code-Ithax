@@ -24,6 +24,7 @@ import "./tests.css";
 const PAGE = 1000; // the server's largest page
 const route = getRouteApi("/tests");
 type Show = "all" | "failed" | "flaky" | "broken" | "none";
+type View = "list" | "map" | "gaps" | "unreached";
 type Tone = "pass" | "fail" | "warn" | "neutral";
 
 /** A test's last result as a word and a dot tone; a test that cannot be collected is broken. */
@@ -100,6 +101,29 @@ export function groupTests(
   return [...byFile]
     .map(([file, rows]) => ({ file, tests: rows.sort((a, b) => (a.line ?? 0) - (b.line ?? 0)) }))
     .sort((a, b) => Number(brokenFile(a.tests)) - Number(brokenFile(b.tests)) || a.file.localeCompare(b.file));
+}
+
+/** How many tests are drawn before the rest of the files start folded, and how many of one file's tests are
+ * drawn before "Show more": a project's thousands of tests at once make every click slow (NFR-15). */
+export const DRAWN = 100;
+
+/** The files that start open: failing ones and the picked test's, then the others in order while the tests
+ * drawn stay within DRAWN. The rest start folded, with their counts. */
+export function openAtFirst(groups: { file: string; tests: TestRow[] }[], selected?: string): Set<string> {
+  const open = new Set<string>();
+  let drawn = 0;
+  const add = (g: { file: string; tests: TestRow[] }) => {
+    open.add(g.file);
+    drawn += Math.min(g.tests.length, DRAWN);
+  };
+  for (const g of groups) if (g.tests.some((t) => t.id === selected)) add(g);
+  for (const g of groups) if (!open.has(g.file) && drawn < DRAWN && g.tests.some(failing)) add(g);
+  for (const g of groups) {
+    if (open.has(g.file)) continue;
+    if (drawn > 0 && drawn + g.tests.length > DRAWN) break;
+    add(g);
+  }
+  return open;
 }
 
 export function StatusDot({ test }: { test: TestRow }) {
@@ -408,7 +432,10 @@ export function TestsScreen() {
   const api = useApi();
   const { workspace } = useWorkspace();
   const ws = workspace?.id;
-  const [show, setShow] = useState<Show | "gaps" | "unreached" | "map">("all");
+  const [show, setShow] = useState<Show>("all");
+  const [view, setView] = useState<View>("list");
+  // Files the person folded or unfolded; the others follow openAtFirst.
+  const [folds, setFolds] = useState<Record<string, boolean>>({});
   const [name, setName] = useState("");
   const navigate = useNavigate();
   const selected = route.useSearch().test;
@@ -431,11 +458,12 @@ export function TestsScreen() {
   const rows = tests.data ?? [];
   const flakyQuery = useFlakyTests(ws);
   const flaky = flakyQuery.data ?? new Set<string>();
-  // Until the flaky list is read, the Flaky view cannot say that no test is flaky.
-  const flakyUnknown = show === "flaky" && !flakyQuery.data;
-  // Coverage gaps and unreached lines replace the list of tests (TEST-07).
-  const listed = show !== "gaps" && show !== "unreached" && show !== "map";
+  // The map, coverage gaps and unreached lines replace the list of tests (TEST-07).
+  const listed = view === "list";
+  // Until the flaky list is read, the Flaky filter cannot say that no test is flaky.
+  const flakyUnknown = listed && show === "flaky" && !flakyQuery.data;
   const groups = listed ? groupTests(rows, show, flaky, name) : [];
+  const first = openAtFirst(groups, selected);
   // Each view's count, on its tab (the name filter does not change them).
   const counts = Object.fromEntries(
     (["all", "failed", "flaky", "broken", "none"] as const).map((v) => [
@@ -469,52 +497,64 @@ export function TestsScreen() {
     >
       {ws && <TestActions ws={ws} tests={rows} />}
       <ToggleButtonGroup
-        aria-label="Show"
+        aria-label="View"
         className="cx-segmented"
         selectionMode="single"
         disallowEmptySelection
-        selectedKeys={[show]}
-        onSelectionChange={(keys) => setShow([...keys][0] as Show | "gaps" | "unreached" | "map")}
+        selectedKeys={[view]}
+        onSelectionChange={(keys) => setView([...keys][0] as View)}
       >
         {(
           [
-            ["all", "All"],
-            ["failed", "Failed"],
-            ["flaky", "Flaky"],
-            ["broken", "Broken"],
-            ["none", "Not run"],
+            ["list", "List"],
+            ["map", "Map"],
+            ["gaps", "Coverage gaps"],
+            ["unreached", "Unreached lines"],
           ] as const
         ).map(([id, label]) => (
           <ToggleButton key={id} id={id} className="cx-seg-item">
             {label}
-            {tests.data && (id !== "flaky" || flakyQuery.data) && (
-              <span className="cx-seg-count">{` ${counts[id]}`}</span>
-            )}
           </ToggleButton>
         ))}
-        <ToggleButton id="map" className="cx-seg-item">
-          Map
-        </ToggleButton>
-        <ToggleButton id="gaps" className="cx-seg-item">
-          Coverage gaps
-        </ToggleButton>
-        <ToggleButton id="unreached" className="cx-seg-item">
-          Unreached lines
-        </ToggleButton>
       </ToggleButtonGroup>
       {listed && rows.length > 0 && (
-        <SearchField
-          aria-label="Filter tests by name"
-          className="cx-field cx-tests-filter"
-          value={name}
-          onChange={setName}
-        >
-          <Input className="cx-input" placeholder="Filter by test or file name" />
-        </SearchField>
+        <div className="cx-tests-filters">
+          <SearchField
+            aria-label="Filter tests by name"
+            className="cx-field cx-tests-filter"
+            value={name}
+            onChange={setName}
+          >
+            <Input className="cx-input" placeholder="Filter by test or file name" />
+          </SearchField>
+          <ToggleButtonGroup
+            aria-label="Show"
+            className="cx-segmented"
+            selectionMode="single"
+            disallowEmptySelection
+            selectedKeys={[show]}
+            onSelectionChange={(keys) => setShow([...keys][0] as Show)}
+          >
+            {(
+              [
+                ["all", "All"],
+                ["failed", "Failed"],
+                ["flaky", "Flaky"],
+                ["broken", "Broken"],
+                ["none", "Not run"],
+              ] as const
+            ).map(([id, label]) => (
+              <ToggleButton key={id} id={id} className="cx-seg-item">
+                {label}
+                {(id !== "flaky" || flakyQuery.data) && <span className="cx-seg-count">{` ${counts[id]}`}</span>}
+              </ToggleButton>
+            ))}
+          </ToggleButtonGroup>
+        </div>
       )}
-      {ws && show === "gaps" && <TestGaps ws={ws} />}
-      {ws && show === "unreached" && <TestUnreached ws={ws} />}
-      {ws && show === "map" && <TestMap ws={ws} live={rows} selected={selected} onSelect={setSelected} />}
+      {ws && view === "gaps" && <TestGaps ws={ws} />}
+      {ws && view === "unreached" && <TestUnreached ws={ws} />}
+      {ws && view === "map" && <TestMap ws={ws} live={rows} selected={selected} onSelect={setSelected} />}
       {tests.isError && <p className="cx-empty">Could not load the tests. {tests.error.message}</p>}
       {tests.data && rows.length === 0 && listed && (
         <p className="cx-empty">No tests found yet. Find tests to look for them with the project's own Python.</p>
@@ -534,17 +574,35 @@ export function TestsScreen() {
               : "No tests match. Show all to see every test."}
         </p>
       )}
-      {groups.map((g) => (
-        <TestFile
-          key={g.file}
-          file={g.file}
-          tests={g.tests}
-          flaky={flaky}
-          selected={selected}
-          onSelect={setSelected}
-          onOpen={(symbol) => navigate({ to: "/explorer", search: { symbol } })}
-        />
-      ))}
+      {groups.length > 0 && (
+        <table className="cx-table cx-tests-table" aria-label="Tests by file">
+          <thead>
+            <tr>
+              <th>Test</th>
+              <th>Result</th>
+              <th>Covers</th>
+              <th className="cx-num">Time</th>
+              <th>Last run</th>
+            </tr>
+          </thead>
+          {groups.map((g) => {
+            const open = folds[g.file] ?? first.has(g.file);
+            return (
+              <TestFile
+                key={g.file}
+                file={g.file}
+                tests={g.tests}
+                open={open}
+                onFold={() => setFolds((f) => ({ ...f, [g.file]: !open }))}
+                flaky={flaky}
+                selected={selected}
+                onSelect={setSelected}
+                onOpen={(symbol) => navigate({ to: "/explorer", search: { symbol } })}
+              />
+            );
+          })}
+        </table>
+      )}
     </Panes>
   );
 }
@@ -569,59 +627,69 @@ function Covers({ test, onOpen }: { test: TestRow; onOpen: (symbol: string) => v
   );
 }
 
-/** One file's tests as a table (Screens.md "Tests"): name, result, what it covers, time and when it last ran. A file that
+/** One file's part of the table (Screens.md "Tests"): a row that folds it, with how many tests it has and how
+ * many failed, then a row for each test: name, result, what it covers, time and when it last ran. A file that
  * could not be collected is one row with its collect error. */
 function TestFile(props: {
   file: string;
   tests: TestRow[];
+  open: boolean;
+  onFold: () => void;
   flaky: Set<string>;
   selected?: string;
   onSelect: (id: string) => void;
   onOpen: (symbol: string) => void;
 }) {
-  const { file, tests, flaky, selected, onSelect, onOpen } = props;
+  const { file, tests, open, onFold, flaky, selected, onSelect, onOpen } = props;
+  const [limit, setLimit] = useState(DRAWN);
+  const failed = tests.filter((t) => failing(t) && !broken(t)).length;
+  // A picked test is never among the rows left out.
+  const shown = Math.max(limit, tests.findIndex((t) => t.id === selected) + 1);
   return (
-    <section className="cx-tests-file" aria-label={file}>
-      <table className="cx-table cx-tests-table">
-        <caption className="cx-rel-head">
-          <span className="cx-mono">{file}</span> <span className="cx-faint">{tests.length}</span>
-        </caption>
-        <thead>
-          <tr>
-            <th>Test</th>
-            <th>Result</th>
-            <th>Covers</th>
-            <th className="cx-num">Time</th>
-            <th>Last run</th>
+    <tbody aria-label={file}>
+      <tr className="cx-tests-file">
+        <th colSpan={5} scope="rowgroup">
+          <button type="button" className="cx-tests-fold" aria-expanded={open} onClick={onFold}>
+            <span aria-hidden="true">{open ? "▾" : "▸"}</span> <span className="cx-mono">{file}</span>{" "}
+            <span className="cx-faint">{tests.length}</span>
+            {failed > 0 && <span className="cx-tests-failed">{` ${failed} failed`}</span>}
+          </button>
+        </th>
+      </tr>
+      {open &&
+        tests.slice(0, shown).map((t) => (
+          <tr key={t.id} className={t.id === selected ? "cx-tests-chosen" : undefined}>
+            <td>
+              <button
+                type="button"
+                className="cx-link cx-mono"
+                aria-current={t.id === selected ? "true" : undefined}
+                onClick={() => onSelect(t.id)}
+              >
+                {testName(t).name}
+                {flaky.has(t.id) && <span className="cx-tag">Flaky</span>}
+              </button>
+              {broken(t) && t.collect_error && (
+                <div className="cx-faint cx-tests-error">{t.collect_error.split("\n")[0]}</div>
+              )}
+            </td>
+            <td>
+              <StatusDot test={t} />
+            </td>
+            <td>{!broken(t) && <Covers test={t} onOpen={onOpen} />}</td>
+            <td className="cx-num">{duration(t.last_duration_ms)}</td>
+            <td className="cx-faint">{t.last_run_at ? <When iso={t.last_run_at} /> : ""}</td>
           </tr>
-        </thead>
-        <tbody>
-          {tests.map((t) => (
-            <tr key={t.id} className={t.id === selected ? "cx-tests-chosen" : undefined}>
-              <td>
-                <button
-                  type="button"
-                  className="cx-link cx-mono"
-                  aria-current={t.id === selected ? "true" : undefined}
-                  onClick={() => onSelect(t.id)}
-                >
-                  {testName(t).name}
-                  {flaky.has(t.id) && <span className="cx-tag">Flaky</span>}
-                </button>
-                {broken(t) && t.collect_error && (
-                  <div className="cx-faint cx-tests-error">{t.collect_error.split("\n")[0]}</div>
-                )}
-              </td>
-              <td>
-                <StatusDot test={t} />
-              </td>
-              <td>{!broken(t) && <Covers test={t} onOpen={onOpen} />}</td>
-              <td className="cx-num">{duration(t.last_duration_ms)}</td>
-              <td className="cx-faint">{t.last_run_at ? <When iso={t.last_run_at} /> : ""}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </section>
+        ))}
+      {open && tests.length > shown && (
+        <tr>
+          <td colSpan={5}>
+            <button type="button" className="cx-link" onClick={() => setLimit(shown + DRAWN)}>
+              {`Show ${Math.min(DRAWN, tests.length - shown)} more of ${tests.length} tests`}
+            </button>
+          </td>
+        </tr>
+      )}
+    </tbody>
   );
 }

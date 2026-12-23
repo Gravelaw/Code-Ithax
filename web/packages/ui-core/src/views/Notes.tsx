@@ -6,7 +6,7 @@ import { Button, Input, SearchField, ToggleButton, ToggleButtonGroup } from "rea
 import { must, useApi } from "../api.tsx";
 import { useWorkspace } from "../workspace.ts";
 import { useClearPlace, useFilesSide, useFollow } from "./files/FilesPane.tsx";
-import { ANCHOR, type Note, type NoteFilters, NoteView, symbolName, useNotes } from "./notes/NoteParts.tsx";
+import { ANCHOR, type Note, type NoteFilters, NoteView, plainLine, symbolName, useNotes } from "./notes/NoteParts.tsx";
 import "./notes/notes.css";
 import { Panes } from "./Panes.tsx";
 import { When } from "./time.tsx";
@@ -49,7 +49,7 @@ function placeOf(n: Note): string {
 function NoteCard({ n }: { n: Note }) {
   return (
     <>
-      <span className="cx-note-line">{n.body.split("\n")[0]}</span>
+      <span className="cx-note-line">{plainLine(n.body)}</span>
       <span className="cx-note-meta cx-faint">
         {n.anchor_symbol && <span className="cx-mono">{symbolName(n.anchor_symbol)}</span>}
         <span className="cx-mono">{placeOf(n)}</span>

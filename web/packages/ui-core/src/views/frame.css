@@ -114,6 +114,7 @@
 .cx-meta,
 .cx-empty {
   color: var(--text-muted);
+  overflow-wrap: anywhere; /* a message can name a long symbol or path */
 }
 /* Shared text styles. */
 .cx-tag {

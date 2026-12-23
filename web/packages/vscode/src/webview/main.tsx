@@ -7,7 +7,7 @@ import { ApiContext, EventsContext } from "@codeithax/ui-core/api.tsx";
 import { useLiveEvents } from "@codeithax/ui-core/live.ts";
 import { onHostMessage } from "@codeithax/ui-core/panel/follow.ts";
 import { PanelRoot } from "@codeithax/ui-core/panel/PanelRoot.tsx";
-import { makeRouteTree } from "@codeithax/ui-core/routes.tsx";
+import { FALLBACKS, makeRouteTree } from "@codeithax/ui-core/routes.tsx";
 import { applyTheme } from "@codeithax/ui-core/theme.ts";
 import { useChosenWorkspace, useWorkspace } from "@codeithax/ui-core/workspace.ts";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -49,6 +49,7 @@ function Root() {
 
 const router = createRouter({
   routeTree: makeRouteTree(Root),
+  ...FALLBACKS,
   history: createMemoryHistory({ initialEntries: [start?.to || "/explorer"] }),
 });
 

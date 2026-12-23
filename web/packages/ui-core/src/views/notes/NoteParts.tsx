@@ -39,9 +39,23 @@ export function parseTags(text: string): string[] {
   ];
 }
 
-/** The name a symbol id ends with (`py:app/a.py:Shape.area` gives `Shape.area`). */
+/** The name a symbol id ends with (`py:app/a.py:Shape.area` gives `Shape.area`); a file's own code
+ * (`py:app/a.py:<module>`) goes by the file's name. */
 export function symbolName(id: string): string {
-  return id.split(":").slice(2).join(":") || id;
+  const [, path = "", ...name] = id.split(":");
+  const own = name.join(":");
+  return own === "<module>" ? (path.split("/").at(-1) ?? path) : own || id;
+}
+
+/** A note's first line in a list, without the Markdown marks around its words (`__` is left: in notes on code
+ * it is `__init__` more often than bold). */
+export function plainLine(body: string): string {
+  return (body.trim().split("\n")[0] ?? "")
+    .replace(/^\s*(#{1,6}|[-*+>]|\d+[.)])\s+/, "")
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/(\*\*|~~)(?=\S)(.+?)(?<=\S)\1/g, "$2")
+    .replace(/(?<![\w*])\*(?=\S)([^*]+?)(?<=\S)\*(?![\w*])/g, "$1")
+    .replace(/`([^`]+)`/g, "$1");
 }
 
 /** Notes, newest first, narrowed by symbol, status, anchor state, author, tag and folder (`GET /notes`). */

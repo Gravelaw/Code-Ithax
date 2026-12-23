@@ -1,11 +1,12 @@
 import { createApiClient } from "@codeithax/api-client";
 import { applyTheme, useLayout, useTheme } from "@codeithax/ui-core/theme.ts";
 import { recentOf, TRAIL_KEPT, tailOf, useTrail } from "@codeithax/ui-core/trail.ts";
+import { ScreenError } from "@codeithax/ui-core/views/Fallback.tsx";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { createMemoryHistory } from "@tanstack/react-router";
+import { createMemoryHistory, createRootRoute, createRouter, RouterProvider } from "@tanstack/react-router";
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "./App.tsx";
 import { pageTitle } from "./shell/Shell.tsx";
 
@@ -24,11 +25,13 @@ function renderApp(routes: Routes, path = "/", held: Record<string, Promise<void
     return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
   }) as unknown as typeof globalThis.fetch;
   const api = createApiClient({ baseUrl: "http://127.0.0.1:1", fetch });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+    <QueryClientProvider client={client}>
       <App api={api} history={createMemoryHistory({ initialEntries: [path] })} />
     </QueryClientProvider>,
   );
+  return { client };
 }
 
 const SERVER: Routes = {
@@ -42,6 +45,7 @@ afterEach(() => {
   useLayout.getState().setNav("side");
   useTrail.setState({ trails: {}, shown: {} });
   localStorage.clear();
+  sessionStorage.clear();
 });
 
 describe("shell", () => {
@@ -474,7 +478,9 @@ describe("shell chrome", () => {
         .map((l) => l.textContent),
     ).toEqual(["compute_total", "checkout_view"]);
     // A deep link has nothing of the app's to go back to.
+    const forward = screen.getByRole("button", { name: "Forward" }) as HTMLButtonElement;
     expect((screen.getByRole("button", { name: "Back" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(forward.disabled).toBe(true);
     const status = screen.getByRole("contentinfo");
     expect(within(status).getByText("Filters")).toBeTruthy();
     await user.click(screen.getByRole("link", { name: /^Tests/ }));
@@ -482,10 +488,60 @@ describe("shell chrome", () => {
     // F moves to the filter bar on the Explorer only, so the hint goes elsewhere.
     expect(within(status).queryByText("Filters")).toBeNull();
     expect((screen.getByRole("button", { name: "Back" }) as HTMLButtonElement).disabled).toBe(false);
+    expect(forward.disabled).toBe(true);
     await user.click(screen.getByRole("button", { name: "Back" }));
     await waitFor(() => expect(location.textContent).toBe("billing/billing/invoice.py/compute_total"));
-    await user.click(screen.getByRole("button", { name: "Forward" }));
+    expect(forward.disabled).toBe(false);
+    await user.click(forward);
     await waitFor(() => expect(location.textContent).toBe("billing/Tests"));
+    expect(forward.disabled).toBe(true);
+    // A new page from the middle drops the steps after it.
+    await user.click(screen.getByRole("button", { name: "Back" }));
+    await waitFor(() => expect(forward.disabled).toBe(false));
+    await user.click(screen.getByRole("link", { name: "Impact" }));
+    await waitFor(() => expect(location.textContent).toBe("billing/Impact"));
+    expect(forward.disabled).toBe(true);
+  });
+
+  it("says an address has no screen, with the way back in", async () => {
+    const user = userEvent.setup();
+    renderApp(CHROME, "/nowhere");
+    expect(await screen.findByRole("heading", { level: 1, name: "Page not found" })).toBeTruthy();
+    expect(screen.getByRole("main").textContent).toContain("There is no screen at /nowhere.");
+    expect(document.title).toBe("Page not found · Code-Ithax");
+    await user.click(screen.getByRole("link", { name: "Go to the Explorer" }));
+    expect(await screen.findByRole("heading", { level: 1, name: "Explorer" })).toBeTruthy();
+  });
+
+  it("keeps the app around a screen that failed, says why, and draws it on another try", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(console, "error").mockImplementation(() => {}); // React reports what the error page caught
+    // A workspace with no counts: the Workspaces screen reads them and fails, as on a broken answer.
+    const routes: Routes = { ...CHROME, "/api/v1/ws": [200, [{ id: "w1", name: "billing", root: "/src/billing" }]] };
+    const { client } = renderApp(routes, "/workspaces");
+    expect(await screen.findByRole("heading", { level: 1, name: "This screen could not be shown" })).toBeTruthy();
+    expect(screen.getByRole("alert").textContent).toMatch(/^Something went wrong/);
+    expect(screen.getByRole("navigation", { name: "Screens" })).toBeTruthy();
+    routes["/api/v1/ws"] = [200, []];
+    await client.invalidateQueries({ queryKey: ["workspaces"] });
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByRole("heading", { level: 1, name: "Workspaces" })).toBeTruthy();
+    vi.restoreAllMocks();
+  });
+
+  it("asks for a reload, not another try, when a screen's code could not be loaded", async () => {
+    const lost = new TypeError("Failed to fetch dynamically imported module: http://127.0.0.1:1/assets/Notes-x.js");
+    const root = createRootRoute({
+      component: () => <ScreenError error={lost} reset={() => {}} />,
+    });
+    render(
+      <RouterProvider
+        router={createRouter({ routeTree: root, history: createMemoryHistory({ initialEntries: ["/"] }) }) as never}
+      />,
+    );
+    expect((await screen.findByRole("alert")).textContent).toMatch(/^Its code could not be loaded/);
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Reload the page" })).toBeTruthy();
   });
 });
 

@@ -31,7 +31,7 @@ const SCREENS = [
 /** The screens with a list and an inspector, and a row to pick in each. */
 const PICKS = {
   flows: '[aria-label="Entry points"] button',
-  tests: ".cx-tests-table button",
+  tests: ".cx-tests-table td button",
   notes: ".cx-note-card",
   bookmarks: '[aria-label="Bookmarks"] .cx-edge-row',
   jobs: '[aria-label="Ended jobs"] button',

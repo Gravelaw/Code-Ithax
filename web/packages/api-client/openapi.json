@@ -33,6 +33,7 @@
         "type": "object"
       },
       "AgentAddNote": {
+        "additionalProperties": false,
         "properties": {
           "approval_id": {
             "anyOf": [
@@ -116,6 +117,7 @@
         "type": "object"
       },
       "AgentRunBlock": {
+        "additionalProperties": false,
         "properties": {
           "approval_id": {
             "anyOf": [
@@ -223,6 +225,7 @@
         "type": "object"
       },
       "AgentRunTests": {
+        "additionalProperties": false,
         "properties": {
           "approval_id": {
             "anyOf": [
@@ -265,6 +268,7 @@
         "type": "object"
       },
       "AgentSaveSummary": {
+        "additionalProperties": false,
         "properties": {
           "approval_id": {
             "anyOf": [
@@ -409,6 +413,7 @@
         "type": "object"
       },
       "BlockCaseIn": {
+        "additionalProperties": false,
         "properties": {
           "inputs": {
             "additionalProperties": true,
@@ -471,6 +476,7 @@
         "type": "object"
       },
       "BlockExport": {
+        "additionalProperties": false,
         "properties": {
           "job_id": {
             "anyOf": [
@@ -529,6 +535,7 @@
         "type": "object"
       },
       "BlockRun": {
+        "additionalProperties": false,
         "properties": {
           "case_id": {
             "anyOf": [
@@ -581,6 +588,7 @@
         "type": "object"
       },
       "BookmarkIn": {
+        "additionalProperties": false,
         "properties": {
           "category": {
             "default": "",
@@ -649,6 +657,7 @@
         "type": "object"
       },
       "BookmarkPatch": {
+        "additionalProperties": false,
         "properties": {
           "category": {
             "anyOf": [
@@ -1009,6 +1018,7 @@
         "type": "object"
       },
       "ClusterPatch": {
+        "additionalProperties": false,
         "properties": {
           "name": {
             "anyOf": [
@@ -1170,6 +1180,7 @@
         "type": "object"
       },
       "ConceptIn": {
+        "additionalProperties": false,
         "properties": {
           "aliases": {
             "anyOf": [
@@ -1999,6 +2010,7 @@
         "type": "object"
       },
       "ErrorIn": {
+        "additionalProperties": false,
         "properties": {
           "source": {
             "default": "paste",
@@ -3428,6 +3440,7 @@
         "type": "object"
       },
       "ImpactIn": {
+        "additionalProperties": false,
         "properties": {
           "depth": {
             "default": 3,
@@ -4203,6 +4216,7 @@
         "type": "object"
       },
       "NodeStyleIn": {
+        "additionalProperties": false,
         "properties": {
           "color": {
             "anyOf": [
@@ -4300,6 +4314,7 @@
         "type": "object"
       },
       "NoteIn": {
+        "additionalProperties": false,
         "properties": {
           "author": {
             "default": "",
@@ -4417,6 +4432,7 @@
         "type": "object"
       },
       "NotePatch": {
+        "additionalProperties": false,
         "properties": {
           "body": {
             "anyOf": [
@@ -4544,6 +4560,7 @@
         "type": "object"
       },
       "OpenWorkspace": {
+        "additionalProperties": false,
         "properties": {
           "root": {
             "type": "string"
@@ -4932,6 +4949,7 @@
         "type": "object"
       },
       "QueryIn": {
+        "additionalProperties": false,
         "properties": {
           "limit": {
             "default": 100,
@@ -5003,6 +5021,7 @@
         "type": "object"
       },
       "RunTests": {
+        "additionalProperties": false,
         "properties": {
           "test_ids": {
             "anyOf": [
@@ -5021,6 +5040,7 @@
         "type": "object"
       },
       "SharingIn": {
+        "additionalProperties": false,
         "properties": {
           "enabled": {
             "type": "boolean"
@@ -7378,6 +7398,7 @@
         "type": "object"
       },
       "ViewIn": {
+        "additionalProperties": false,
         "properties": {
           "name": {
             "type": "string"

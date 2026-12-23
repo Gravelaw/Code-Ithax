@@ -924,3 +924,28 @@ def test_start_here_over_rest(client: TestClient, services: Services, tmp_path: 
     }
     bad = client.get(f"/api/v1/ws/{wid}/start-here", params={"path": "../up"})
     assert bad.status_code == 400
+
+
+def test_a_body_with_an_unknown_field_is_refused(client: TestClient, services: Services, tmp_path: Path) -> None:
+    (tmp_path / "a.py").write_text("def f():\n    return 1\n")
+    wid = _open_and_index(client, services, tmp_path)
+    before = len(client.get(f"/api/v1/ws/{wid}/jobs").json())
+    # `ids` for `test_ids`: ignored, it would measure every test.
+    r = client.post(f"/api/v1/ws/{wid}/tests/coverage", json={"ids": ["pytest:t.py::test_a"]})
+    assert r.status_code == 422
+    assert "ids" in r.text
+    assert len(client.get(f"/api/v1/ws/{wid}/jobs").json()) == before
+
+
+def test_every_request_body_refuses_unknown_fields(services: Services) -> None:
+    api = create_app(services, TOKEN, PORT).openapi()
+    loose = []
+    for path, ops in api["paths"].items():
+        for method, op in ops.items():
+            schema = op.get("requestBody", {}).get("content", {}).get("application/json", {}).get("schema", {})
+            for ref in [schema, *schema.get("anyOf", [])]:
+                if "$ref" in ref:
+                    model = api["components"]["schemas"][ref["$ref"].rsplit("/", 1)[-1]]
+                    if model.get("additionalProperties") is not False:
+                        loose.append(f"{method} {path}")
+    assert loose == []
