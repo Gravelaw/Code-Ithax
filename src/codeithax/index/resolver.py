@@ -457,6 +457,8 @@ def _decide(
 
 
 Bindings = dict[int, dict[str, tuple[str, str | None]]]
+# What a name stands for: its symbol, whether it is project code, the module it goes through, and the files read.
+Answer = tuple[int | None, bool, str, set[int]]
 
 # The module tables of a store, kept between passes while its file layout stays the same (Store.layout_gen):
 # building one reads every module of a language, which a saved file should not pay for (NFR-02).
@@ -556,36 +558,17 @@ def resolve_imports(
     release: list[int] = []
     deps: list[tuple[int, int]] = []
     receivers: list[tuple[dict[str, Any], int | None]] = []
-    for ref in pending:
-        if ref["lang"] == "cpp" and ref["kind"] == int(EdgeKind.IMPORTS):
-            includes = includes or IncludeIndex(store.module_symbols("cpp"), cpp)
-            found, project = includes.find(ref["file_id"], ref["name"])
-            # A file that includes itself (an include guard makes that harmless) gets no edge.
-            _decide(ref, None if found == ref["src"] else found, project, bound, external, release)
-            continue
-        if ref["lang"] not in MODULE_NAMERS:
-            continue
-        space = MODULE_SPACES[ref["lang"]]
-        modules = indexes.get(space)
-        if modules is None:
-            modules = indexes[space] = module_index(store, space)
-            if js is not None and not modules.python:  # bare specifiers the project maps to its own files
-                remap = _js_remap(js, modules)
-                if isinstance(bindings, _LazyBindings):
-                    bindings.on_load = remap
-                else:
-                    for fid in modules.path_of:
-                        if fid in bindings:
-                            remap(fid, bindings[fid])
-        file_bindings = bindings.get(ref["file_id"], {})
-        name, qualifier = ref["name"], ref["qualifier"]
+    answers: dict[tuple[int, bool, str | None, str], Answer] = {}
+
+    def answer(file_id: int, imports: bool, qualifier: str | None, name: str, modules: ModuleIndex) -> Answer:
+        file_bindings = bindings.get(file_id, {})
         target: int | None
         local: bool
         read: set[int] = set()  # files whose content this answer depends on
         via = ""  # the module the ref goes through, if any
-        if ref["kind"] == int(EdgeKind.IMPORTS):
+        if imports:
             if js is not None and not modules.python:
-                importer = modules.path_of.get(ref["file_id"], "")
+                importer = modules.path_of.get(file_id, "")
                 if qualifier:
                     qualifier = js.resolve(importer, qualifier, modules.by_name)
                 else:
@@ -620,11 +603,39 @@ def resolve_imports(
             else:
                 target = modules.find(mod)
                 local = target is not None
-        elif modules.python and not qualifier and ref["kind"] != int(EdgeKind.IMPORTS) and not name.startswith("_"):
+        elif modules.python and not name.startswith("_"):
             # a name no import binds by name: perhaps one a `from m import *` brought in
             target, local = _through_stars(cached, modules, bindings, file_bindings, name, read), True
         else:
             target, local = None, True  # no import binding: not this tier's ref
+        return target, local, via, read
+
+    for ref in pending:
+        if ref["lang"] == "cpp" and ref["kind"] == int(EdgeKind.IMPORTS):
+            includes = includes or IncludeIndex(store.module_symbols("cpp"), cpp)
+            found, project = includes.find(ref["file_id"], ref["name"])
+            # A file that includes itself (an include guard makes that harmless) gets no edge.
+            _decide(ref, None if found == ref["src"] else found, project, bound, external, release)
+            continue
+        if ref["lang"] not in MODULE_NAMERS:
+            continue
+        space = MODULE_SPACES[ref["lang"]]
+        modules = indexes.get(space)
+        if modules is None:
+            modules = indexes[space] = module_index(store, space)
+            if js is not None and not modules.python:  # bare specifiers the project maps to its own files
+                remap = _js_remap(js, modules)
+                if isinstance(bindings, _LazyBindings):
+                    bindings.on_load = remap
+                else:
+                    for fid in modules.path_of:
+                        if fid in bindings:
+                            remap(fid, bindings[fid])
+        # A file says one name many times, and always means the same by it.
+        said = (ref["file_id"], ref["kind"] == int(EdgeKind.IMPORTS), ref["qualifier"], ref["name"])
+        if said not in answers:
+            answers[said] = answer(*said, modules)
+        target, local, via, read = answers[said]
         if target is not None and target == ref["src"]:
             target, local = None, False  # an import naming the referring symbol itself: nothing to bind
         elif target is None and not local and modules.sibling(ref["file_id"], via):

@@ -377,6 +377,8 @@ def _spelled(qual: str) -> str:
                 AND (SELECT COUNT(*) FROM ({_unmatched(qual, "IS NOT NULL")})) = 1)"""
 
 
+# The refs nothing has answered yet, but imports: the WHERE of the index refs_open, which queries name with INDEXED BY.
+_IS_OPEN = f"r.dst IS NULL AND r.how IS NULL AND r.kind<>{int(EdgeKind.IMPORTS)}"
 # The symbols a name ``r`` (its ``name_sid``, and the ``lang`` of the file using it) could mean.
 _SAME_LANGUAGE = f"""FROM idx.symbols s JOIN idx.files sf ON sf.id=s.file_id
                     WHERE s.name_sid=r.name_sid
@@ -1415,11 +1417,22 @@ class Store:
         resolved = 0
         with self.tx() as c:
             rows = c.execute(
-                # Each name is looked up once per language, not once per ref: a large project keeps 100,000
-                # refs to builtins and libraries open, of a few thousand names (NFR-02).
-                f"""WITH open_refs AS MATERIALIZED (
-                        SELECT r.id, r.name_sid, f.lang FROM idx.refs r JOIN idx.files f ON f.id=r.file_id
-                        WHERE r.dst IS NULL AND r.how IS NULL AND r.kind<>? AND f.is_generated = 0),
+                # A large project keeps 150,000 refs open, of a few thousand names: to builtins and libraries, and
+                # to names that many symbols have (NFR-02). So the names are read first, one seek in the index
+                # for each, and refs only of those that one symbol of a language has (of C++ ones any: which of
+                # its declarations count is told below). Each is then looked up once per language.
+                f"""WITH RECURSIVE open_names(id) AS (
+                        SELECT MIN(r.name_sid) FROM idx.refs r INDEXED BY refs_open WHERE {_IS_OPEN}
+                        UNION ALL SELECT (SELECT MIN(r.name_sid) FROM idx.refs r INDEXED BY refs_open
+                                          WHERE {_IS_OPEN} AND r.name_sid>o.id)
+                        FROM open_names o WHERE o.id IS NOT NULL),
+                    open_refs AS MATERIALIZED (
+                        SELECT r.id, r.name_sid, f.lang FROM open_names o CROSS JOIN idx.refs r INDEXED BY refs_open
+                        CROSS JOIN idx.files f
+                        WHERE {_IS_OPEN} AND r.name_sid=o.id AND f.id=r.file_id AND f.is_generated=0 AND EXISTS (
+                            SELECT 1 FROM idx.symbols s JOIN idx.files sf ON sf.id=s.file_id WHERE s.name_sid=o.id
+                            GROUP BY CASE sf.lang WHEN 'ts' THEN 'js' ELSE sf.lang END
+                            HAVING COUNT(*)=1 OR sf.lang='cpp')),
                     names AS MATERIALIZED (
                         SELECT r.name_sid, r.lang, (SELECT MIN(s.sid) {_SAME_LANGUAGE}) AS target
                         FROM (SELECT DISTINCT name_sid, lang FROM open_refs) r
@@ -1427,8 +1440,7 @@ class Store:
                     SELECT r.id, r.file_id, r.src, r.kind, r.line, r.args, f.content_hash, n.target
                     FROM names n JOIN open_refs o ON o.name_sid=n.name_sid AND o.lang=n.lang
                          JOIN idx.refs r ON r.id=o.id JOIN idx.files f ON f.id=r.file_id
-                    WHERE n.target IS NOT r.src ORDER BY r.id""",
-                (int(EdgeKind.IMPORTS),),
+                    WHERE n.target IS NOT r.src ORDER BY r.id"""
             ).fetchall()
             for ref_id, file_id, src, kind, line, args, fhash, target in rows:
                 c.execute("UPDATE idx.refs SET dst=?, how='name' WHERE id=?", (target, ref_id))
@@ -1491,8 +1503,7 @@ class Store:
         only: Resolver | None = None,
     ) -> None:
         """Make the evidence of ``kind`` edges (of resolver ``only``, else all of it) exactly ``want``."""
-        have: dict[tuple[int, int, int, int, int], int] = {}
-        cols = "SELECT ev.rowid, e.src, e.dst, ev.resolver, ev.confidence, ev.file_id"
+        cols = "SELECT e.src, e.dst, ev.resolver, ev.confidence, COALESCE(ev.file_id, 0)"
         # Through the partial indexes (schema_index.sql), which hold only these rows; INDEXED BY fails
         # loudly if one is missing, and its WHERE must be matched by a literal, hence the constants.
         if only is Resolver.RUNTIME:
@@ -1503,10 +1514,15 @@ class Store:
                       WHERE ev.edge_id=e.id AND e.kind={int(kind)}"""
         else:
             raise ValueError(f"no index for syncing {kind.name} edges of {only}")
-        for rowid, src, dst, resolver, conf, file_id in c.execute(sql):  # 90,000 in a large project: kept plain
-            have[(src, dst, resolver, conf, file_id or 0)] = rowid
-        c.executemany("DELETE FROM idx.edge_evidence WHERE rowid=?", [(r,) for k, r in have.items() if k not in want])
-        for src, dst, resolver, conf, file_id in want - have.keys():
+        rows = c.cursor()
+        rows.row_factory = None  # plain tuples: 100,000 in a large project
+        have: set[tuple[int, int, int, int, int]] = set(rows.execute(sql))
+        c.executemany(
+            """DELETE FROM idx.edge_evidence WHERE edge_id=(SELECT id FROM idx.edges WHERE src=? AND dst=? AND kind=?)
+               AND resolver=? AND confidence=? AND COALESCE(file_id, 0)=?""",
+            [(src, dst, int(kind), resolver, conf, file_id) for src, dst, resolver, conf, file_id in have - want],
+        )
+        for src, dst, resolver, conf, file_id in want - have:
             self._add_evidence(c, src, dst, kind, Resolver(resolver), Confidence(conf), file_id, None, None, None)
 
     @staticmethod

@@ -11,10 +11,12 @@ from typing import Any
 
 import pytest
 
+from codeithax.core.models import EdgeKind
 from codeithax.index import indexer
 from codeithax.index.indexer import default_adapters, index_workspace
 from codeithax.store import repo
 from codeithax.store.repo import Store
+from codeithax.store.test_links import wanted_links
 
 
 def _project(root: Path, n: int) -> Path:
@@ -294,7 +296,7 @@ def test_indexed_paths_under_a_file_or_folder(tmp_path: Path) -> None:
 
 
 def test_link_sync_reads_only_its_own_rows(tmp_path: Path) -> None:
-    from codeithax.core.models import EdgeKind, Resolver
+    from codeithax.core.models import Resolver
 
     store = Store(tmp_path / "data")
     index_workspace(_project(tmp_path / "p", 3), store)
@@ -307,4 +309,53 @@ def test_link_sync_reads_only_its_own_rows(tmp_path: Path) -> None:
         for name in ("edges_tests", "edges_covers", "edge_evidence_runtime"):
             plans.append(c.execute("SELECT sql FROM idx.sqlite_master WHERE name=?", (name,)).fetchone()[0])
     assert all("WHERE" in p for p in plans)  # partial: they hold only those rows
+    store.close()
+
+
+def test_a_save_leaves_unchanged_test_links_alone(tmp_path: Path) -> None:
+    """A large project has 100,000 of them: writing them all again on each pass takes seconds (NFR-02)."""
+    root = _project(tmp_path / "p", 3)
+    (root / "test_m.py").write_text("from pkg.m2 import f2_0\n\n\ndef test_f():\n    assert f2_0(1)\n")
+    store = Store(tmp_path / "data")
+    index_workspace(root, store)
+    sql = """SELECT ev.rowid, e.src, e.dst, ev.confidence FROM idx.edge_evidence ev JOIN idx.edges e ON e.id=ev.edge_id
+             WHERE e.kind=9 ORDER BY 1"""
+    with store.tx() as c:
+        before = [tuple(r) for r in c.execute(sql)]
+        want = wanted_links(c)
+        writes = c.total_changes
+        store._sync_edges(c, EdgeKind.TESTS, want)
+        assert c.total_changes == writes
+        gone = min(want)
+        store._sync_edges(c, EdgeKind.TESTS, want - {gone})
+        after = [tuple(r) for r in c.execute(sql)]
+    assert len(before) >= 3  # f2_0, and the two it calls
+    assert [r for r in before if (r[1], r[2]) != gone[:2]] == after  # that one alone went
+    store.close()
+
+
+def test_an_open_name_waits_for_the_one_symbol_of_its_language(tmp_path: Path) -> None:
+    """Only names that one symbol of a language has are looked up; JavaScript and TypeScript count as one."""
+    root = tmp_path / "p"
+    root.mkdir()
+    (root / "use.py").write_text("def go(x):\n    x.solve()\n    x.shared()\n")
+    (root / "use.js").write_text("function run(x) {\n  x.shared();\n  x.twice();\n}\n")
+    (root / "a.py").write_text("class A:\n    def shared(self): ...\n    def solve(self): ...\n")
+    (root / "a.js").write_text("class B {\n  shared() {}\n  twice() {}\n}\n")
+    (root / "b.ts").write_text("class C {\n  twice() {}\n}\n")
+    store = Store(tmp_path / "data")
+
+    def found() -> set[tuple[str, str]]:
+        rows = store._read("SELECT src, dst FROM idx.v_edges WHERE kind='calls'")
+        return {(r[0], r[1]) for r in rows}
+
+    index_workspace(root, store)
+    py = {("py:use.py:go", "py:a.py:A.solve"), ("py:use.py:go", "py:a.py:A.shared")}
+    assert found() == py | {("js:use.js:run", "js:a.js:B.shared")}  # `twice` has two
+    _age(root)
+    (root / "b.ts").write_text("class C {}\n")
+    (root / "c.py").write_text("class D:\n    def solve(self): ...\n")
+    index_workspace(root, store)
+    assert ("js:use.js:run", "js:a.js:B.twice") in found()  # one is left
+    assert ("py:use.py:go", "py:a.py:A.solve") not in found()  # two have it now
     store.close()

@@ -14,7 +14,7 @@ from pathlib import Path
 
 from codeithax.core.models import CODE_TABLES
 
-INDEX_SCHEMA_VERSION = 57
+INDEX_SCHEMA_VERSION = 58
 # 2: imports table (Python import resolution); 3: files.mtime_ns, files.error;
 # 4: files.content_hash is the hash of the facts held, even for failed and skipped files; imports.id
 # 5: no table change. Since #16 the Python adapter extracts definitions and calls inside
@@ -123,6 +123,7 @@ INDEX_SCHEMA_VERSION = 57
 #     JavaScript adapters read which router serves which, so their files are read again.
 # 57: no table change. `mount(path=, app=)`, `use("/a", [users])` and `@imported.get("")` are read, and no handler is a
 #     module; Python and JavaScript files are read again.
+# 58: indexes refs_open and refs_lookup: a save reads the open refs of a few names only, not all of them (NFR-02).
 STATE_SCHEMA_VERSION = 20  # 2: index on test_runs(test_id), for each test's last result
 # 3: index on coverage_links(symbol_id), for the tests that cover one symbol (/tests/for)
 # 4: observed_calls, the calls seen during test runs (ADR-35)
