@@ -226,8 +226,9 @@ def login(
         with account.locked():
             old = account.load().get("refresh_token")
             account.save(record)
-        if old and before.get("client_id") != client_id:
-            _revoke(client, str(before.get("client_id")), old)  # best effort: that account was asked to go
+        other = before.get("client_id") != client_id
+        if old and other and not _revoke(client, str(before.get("client_id")), old):
+            say("OpenAI did not confirm that the other account is signed out: disconnect Code-Ithax in its settings.")
     return record
 
 

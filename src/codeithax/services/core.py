@@ -1707,9 +1707,8 @@ class Services:
         """The model's answer, or None when the job was cancelled (also when the cancel came with the answer)."""
         ctx.progress(0.0, f"asking {cfg.model}")
         try:
-            if cfg.route == "subscription":  # read when it is used: it lasts an hour and jobs can wait
-                key = chatgpt.access_token()
-            answer = llm_client.complete(cfg, key, system, user, ctx.cancelled)
+            get_key = chatgpt.access_token if cfg.route == "subscription" else None
+            answer = llm_client.complete(cfg, key, system, user, ctx.cancelled, get_key=get_key)
         except llm_client.LlmCancelled:
             return None
         except (llm_client.LlmError, CodeIthaxError) as e:

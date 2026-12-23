@@ -165,6 +165,14 @@ describe("suggested call targets (TRACE-09, ADR-78)", () => {
     await waitFor(() => expect(new URLSearchParams(history.location.search).get("symbol")).toBe("py:app/geo.py:scale"));
   });
 
+  it("says when the ChatGPT plan is used, and where to manage it (ADR-95)", async () => {
+    app({ llm: { ...LLM, route: "subscription", provider: "chatgpt", signed_in: true } });
+    const { inspector } = await relations();
+    const section = await within(inspector).findByRole("region", { name: "Suggested call targets" });
+    expect(section.textContent).toContain("to OpenAI, on your ChatGPT plan. The answers are guesses");
+    expect(within(section).getByRole("link", { name: "Manage usage" })).toBeTruthy();
+  });
+
   it("asks for trust before sending code from an untrusted folder", async () => {
     app({ llm: LLM, start: "untrusted" });
     const { user, inspector } = await relations();

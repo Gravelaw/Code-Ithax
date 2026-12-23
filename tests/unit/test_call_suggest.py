@@ -126,7 +126,7 @@ def test_picks_are_stored_as_suggestions_and_never_change_an_edge(
         {"call": 2, "target": "py:lib/u.py:util", "why": " a plain function call " + "w" * 2000},
     ]}  # fmt: skip
     monkeypatch.setattr(
-        llm_client, "complete", lambda cfg, key, system, user, stop: sent.append(user) or json.dumps(answer)
+        llm_client, "complete", lambda cfg, key, system, user, stop, **kw: sent.append(user) or json.dumps(answer)
     )
     events: list[tuple[str, Any]] = []
     publish = services.bus.publish

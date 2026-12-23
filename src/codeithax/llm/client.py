@@ -14,6 +14,7 @@ from typing import Any
 
 import httpx
 
+from codeithax.core.errors import CodeIthaxError
 from codeithax.core.llm_config import LlmConfig
 from codeithax.core.logging import redact
 
@@ -98,29 +99,31 @@ def text_of(cfg: LlmConfig, data: Any) -> str:
     return text
 
 
-def _reason(err: Any) -> str:
-    """An error object's message, or what its code means for the user."""
-    if not isinstance(err, dict):
-        return str(err)[:300]
-    known = _KNOWN_ERRORS.get(str(err.get("code")))
-    return known or str(err.get("message") or err.get("detail") or err.get("code") or "no reason given")[:300]
+def _reason(err: Any, key: str | None) -> str:
+    """An error object's message, or what its code means for the user. A provider may quote the key it was
+    sent: it is taken out of the whole message before that is cut, so no piece of it is left."""
+    msg = err
+    if isinstance(err, dict):
+        known = _KNOWN_ERRORS.get(str(err.get("code")))
+        msg = known or err.get("message") or err.get("detail") or err.get("code") or "no reason given"
+    text = str(msg)
+    return redact(text.replace(key, "[redacted]") if key else text)[:300]
 
 
 def _why(r: httpx.Response, key: str | None) -> str:
-    """Why the provider refused. It may quote the key it was sent, which is taken out."""
     try:
         data = r.json()
-        msg = _reason(data.get("error") or data if isinstance(data, dict) else data)
     except ValueError:
-        msg = r.text[:300]
-    msg = redact(msg.replace(key, "[redacted]") if key else msg)
-    return f"HTTP {r.status_code}: {msg}"
+        data = r.text
+    return f"HTTP {r.status_code}: {_reason(data.get('error') or data if isinstance(data, dict) else data, key)}"
 
 
-def _events(lines: Iterable[str]) -> Iterator[dict[str, Any]]:
-    """The JSON events of a server-sent event stream."""
+def _events(lines: Iterable[str], deadline: float) -> Iterator[dict[str, Any]]:
+    """The JSON events of a server-sent event stream, read until ``deadline`` even when it only keeps alive."""
     data: list[str] = []
     for line in lines:
+        if time.monotonic() > deadline:
+            raise LlmError("the answer took too long")
         if line.startswith("data:"):
             data.append(line[5:].removeprefix(" "))
         elif not line and data:
@@ -135,13 +138,11 @@ def _events(lines: Iterable[str]) -> Iterator[dict[str, Any]]:
                 yield event
 
 
-def streamed_text(lines: Iterable[str], deadline: float) -> str:
+def streamed_text(lines: Iterable[str], deadline: float, key: str | None = None) -> str:
     """The text of a streamed Responses answer. Only ``response.completed`` ends one: a stream that stops
     before it, or says it failed or was cut short, is an error, never half an answer."""
     parts: list[str] = []
-    for event in _events(lines):
-        if time.monotonic() > deadline:
-            raise LlmError("the answer took too long")
+    for event in _events(lines, deadline):
         kind, response = event.get("type"), event.get("response") or {}
         if kind == "response.output_text.delta":
             parts.append(str(event.get("delta", "")))
@@ -151,11 +152,11 @@ def streamed_text(lines: Iterable[str], deadline: float) -> str:
                 raise LlmError("the answer was empty")
             return text
         elif kind == "response.failed":
-            raise LlmError(_reason(response.get("error") or {}))
+            raise LlmError(_reason(response.get("error") or {}, key))
         elif kind == "response.incomplete":
             raise LlmError(f"the answer was cut short: {(response.get('incomplete_details') or {}).get('reason')}")
         elif kind == "error":
-            raise LlmError(_reason(event.get("error") or event))
+            raise LlmError(_reason(event.get("error") or event, key))
     raise LlmError("the answer stopped before it was complete")
 
 
@@ -167,11 +168,12 @@ def complete(
     cancelled: Callable[[], bool] = lambda: False,
     timeout_s: float | None = None,
     transport: httpx.BaseTransport | None = None,
+    get_key: Callable[[], str] | None = None,
 ) -> str:
     """Send one completion and return its text. ``cancelled`` is checked while it waits: a cancel closes
     the connection and raises ``LlmCancelled``. A local server is reached directly, never through a
-    proxy from the environment."""
-    headers, body = request(cfg, key, system, user)
+    proxy from the environment. ``get_key`` gives the key when the request is sent, on the thread that waits
+    for the answer: a cancel does not wait for it, and a renewal under way still ends and is saved."""
     wait = read_timeout(cfg) if timeout_s is None else timeout_s
     timeout = httpx.Timeout(wait, connect=30.0)
     client = httpx.Client(timeout=timeout, trust_env=cfg.route != "local", transport=transport)
@@ -179,12 +181,14 @@ def complete(
 
     def send() -> None:
         try:
+            sent = box["key"] = get_key() if get_key else key
+            headers, body = request(cfg, sent, system, user)
             if cfg.route == "subscription":
                 with client.stream("POST", cfg.endpoint(), headers=headers, json=body) as r:
                     if not r.is_success:
                         r.read()
-                        raise LlmError(_why(r, key))
-                    box["text"] = streamed_text(r.iter_lines(), time.monotonic() + STREAM_S)
+                        raise LlmError(_why(r, sent))
+                    box["text"] = streamed_text(r.iter_lines(), time.monotonic() + STREAM_S, sent)
                 return
             box["response"] = client.post(cfg.endpoint(), headers=headers, json=body)
         except Exception as e:  # handed to the waiting thread
@@ -201,14 +205,14 @@ def complete(
         client.close()
     if "error" in box:
         e = box["error"]
-        if isinstance(e, LlmError):
+        if isinstance(e, (LlmError, CodeIthaxError)):
             raise e
         raise LlmError(f"the request failed: {type(e).__name__}") from e
     if "text" in box:
         return str(box["text"])
     r: httpx.Response = box["response"]
     if not r.is_success:
-        raise LlmError(_why(r, key))
+        raise LlmError(_why(r, box["key"]))
     try:
         return text_of(cfg, r.json())
     except ValueError as e:

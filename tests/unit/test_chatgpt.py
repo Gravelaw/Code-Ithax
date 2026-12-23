@@ -98,8 +98,8 @@ class OpenAI:
             out["id_token"] = jwt.encode(claims, self.signer, algorithm="RS256", headers={"kid": "k1"})
         return httpx.Response(200, json=out)
 
-    def login(self, **kw: Any) -> dict[str, Any]:
-        return chatgpt.login(lambda _: None, open_browser=self.browse, wait_s=10, transport=self.transport, **kw)
+    def login(self, say: Callable[[str], Any] = lambda _: None, **kw: Any) -> dict[str, Any]:
+        return chatgpt.login(say, open_browser=self.browse, wait_s=10, transport=self.transport, **kw)
 
 
 @pytest.fixture
@@ -160,7 +160,7 @@ def test_a_forged_or_wrong_answer_saves_nothing(openai: OpenAI) -> None:
         chatgpt.login(lambda _: None, open_browser=lambda _: None, wait_s=0.1, transport=openai.transport)
 
 
-def test_another_account_is_refused_unless_asked_for(openai: OpenAI) -> None:
+def test_another_account_is_refused_unless_asked_for(openai: OpenAI, monkeypatch: pytest.MonkeyPatch) -> None:
     openai.login()
     openai.claims = {"sub": "user-2"}
     with pytest.raises(llm_client.LlmError, match="--new-account"):
@@ -170,7 +170,11 @@ def test_another_account_is_refused_unless_asked_for(openai: OpenAI) -> None:
         openai.login()
     assert account.load()["subject"] == "user-1" and account.load()["access_token"] == "access-1"
     openai.extra, openai.issued = {}, "oaiapp_2"
-    openai.login(new_account=True)
+    openai.revoke_status = 503
+    monkeypatch.setattr(chatgpt.time, "sleep", lambda _: None)
+    said: list[str] = []
+    openai.login(said.append, new_account=True)
+    assert "did not confirm that the other account is signed out" in said[-1]
     assert (account.load()["subject"], account.load()["client_id"]) == ("user-2", "oaiapp_2")
     assert openai.forms[-1] == {"token": "refresh-1", "token_type_hint": "refresh_token", "client_id": "oaiapp_1"}
 
@@ -269,10 +273,46 @@ def test_the_plan_answers_as_a_stream_and_only_a_complete_one_counts() -> None:
     for reply, said in refused:
         with pytest.raises(llm_client.LlmError, match=said):
             ask(reply)
-    done = llm_client._events(["data: [DONE]", "", 'data: {"type":', 'data: "x"}', ""])
+    done = llm_client._events(["data: [DONE]", "", 'data: {"type":', 'data: "x"}', ""], time.monotonic() + 9)
     assert list(done) == [{"type": "x"}]
     with pytest.raises(llm_client.LlmError, match="too long"):
-        llm_client.streamed_text(["data: {}", ""], time.monotonic() - 1)
+        llm_client.streamed_text([": keepalive"], time.monotonic() - 1)  # no event at all
+
+
+@pytest.mark.parametrize("key", ["eyJ" + "a" * 500 + ".eyJ" + "b" * 500 + "." + "c" * 300, "plain" + "k" * 60])
+def test_no_piece_of_a_quoted_key_is_left_in_an_error(key: str) -> None:
+    says = "x" * 270 + " refused: " + key  # the key crosses the length a message is cut to
+    plan = llm_config.check(SUBSCRIPTION)
+    hosted = llm_config.check({"route": "api_key", "provider": "openai", "model": "m"})
+    replies = [
+        (plan, httpx.Response(401, json={"error": {"message": says}})),
+        (plan, _sse({"type": "error", "message": says})),
+        (plan, _sse({"type": "response.failed", "response": {"error": {"message": says}}})),
+        (hosted, httpx.Response(401, json={"error": {"message": says}})),
+        (hosted, httpx.Response(502, text=says)),
+    ]
+    for cfg, reply in replies:
+        transport = httpx.MockTransport(lambda _, reply=reply: reply)
+        with pytest.raises(llm_client.LlmError) as e:
+            llm_client.complete(cfg, None, "s", "u", transport=transport, get_key=lambda: key)
+        assert key[:8] not in str(e.value) and "refused" in str(e.value)
+
+
+def test_a_cancel_does_not_wait_for_the_sign_in() -> None:
+    gate, sent = threading.Event(), []
+    transport = httpx.MockTransport(lambda r: sent.append(r) or httpx.Response(200))
+    start = time.monotonic()
+    with pytest.raises(llm_client.LlmCancelled):
+        llm_client.complete(
+            llm_config.check(SUBSCRIPTION), None, "s", "u", lambda: True, transport=transport,
+            get_key=lambda: "k" if gate.wait(10) else "",
+        )  # fmt: skip
+    assert time.monotonic() - start < 3
+    gate.set()
+    for t in threading.enumerate():
+        if t.name == "codeithax-llm":
+            t.join(5)
+    assert sent == []  # nothing leaves after the cancel
 
 
 def test_the_commands_sign_in_and_set_the_route(
@@ -322,7 +362,7 @@ def test_a_summary_uses_the_plan_and_says_when_signed_out(
         assert e.value.code == "unsupported" and "codeithax llm login" in e.value.detail
         openai.login()
         keys: list[Any] = []
-        monkeypatch.setattr(llm_client, "complete", lambda cfg, key, *a, **kw: keys.append(key) or "# pkg\n")
+        monkeypatch.setattr(llm_client, "complete", lambda *a, get_key, **kw: keys.append(get_key()) or "# pkg\n")
         job = services.start_summary(wid, "pkg")["job_id"]
         services.jobs.wait(job, timeout=60)
         result = services.job_status(wid, job)["result"]
