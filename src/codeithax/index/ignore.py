@@ -109,16 +109,20 @@ _CLASSES = {  # `[[:alpha:]]`, in ASCII as git reads them
 
 
 def _one_of(chars: str) -> str:
-    """What stands between the brackets of `[a-z]`, for `re`: an escaped character is that character."""
+    """What stands between the brackets of `[a-z]`, for `re`: an escaped character is that character, and
+    a range that runs backwards is its first character alone, as in git."""
 
     def item(m: re.Match[str]) -> str:
-        if m[1] is not None:
-            if m[1] not in _CLASSES:
-                raise re.error(f"no class {m[1]}")
-            return _CLASSES[m[1]]
-        return "-" if m[0] == "-" else re.escape(m[2] or m[0])
+        named, low, high, one = m.groups()
+        if named is not None:
+            if named not in _CLASSES:
+                raise re.error(f"no class {named}")
+            return _CLASSES[named]
+        if low is None:
+            return re.escape(one[-1])
+        return re.escape(low[-1]) + (f"-{re.escape(high[-1])}" if low[-1] <= high[-1] else "")
 
-    return re.sub(r"\[:(\w*):\]|\\(.)|.", item, chars, flags=re.S)
+    return re.sub(r"\[:(\w*):\]|(\\.|[^\\])-(\\.|[^\\])|(\\.|.)", item, chars, flags=re.S)
 
 
 def _rule(line: str) -> tuple[bool, bool, re.Pattern[str]] | None:
@@ -131,20 +135,20 @@ def _rule(line: str) -> tuple[bool, bool, re.Pattern[str]] | None:
     body = text.removesuffix("/")
     if not body or re.search(r"(?<!\\)(\\\\)*\\$", body):  # nothing, or an escape of nothing
         return None
+    if any(m[0] == "[" for m in _GLOB.finditer(body)):  # a bracket that never closes
+        return None
 
     anchored, body = "/" in body, body.removeprefix("/")
-    # Git compares the plain start of a line with a slash by itself, so `a**/b` there means `a` then `**/b`.
-    first = len(re.split(r"[*?\[\\]", body, maxsplit=1)[0]) if anchored else 0
 
     def part(m: re.Match[str]) -> str:
         escaped, before, after, negated, chars, plain = m.groups()
         if escaped is not None or plain is not None:
             return re.escape(escaped or plain)
-        if after is not None and (before or m.start() in (0, first) or m.string[m.start() - 1] == "/"):
+        if after is not None and (before or m.start() == 0 or m.string[m.start() - 1] == "/"):
             return before + ("(?:.*/)?" if after else ".*")  # `a/**/b`, `**/b`, and what is inside `a/**`
         if chars is not None:
             return f"(?!/)[{'^' if negated else ''}{_one_of(chars)}]"
-        # Else one star, or two that are not a whole part (`?a**/b`).
+        # Else one star, or two that are not a whole part (`a**/b`).
         return "[^/]" if m[0] == "?" else f"{before or ''}[^/]*{after or ''}"
 
     try:

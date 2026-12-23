@@ -3,6 +3,7 @@ VIEW-02)."""
 
 from __future__ import annotations
 
+import json
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -13,6 +14,7 @@ from fastapi.testclient import TestClient
 from codeithax.api.app import create_app
 from codeithax.core.errors import CodeIthaxError
 from codeithax.index.indexer import index_workspace
+from codeithax.mcp.lean import pack
 from codeithax.mcp.server import RemoteBackend
 from codeithax.services.core import Services
 from codeithax.services.overlays import Overlay
@@ -161,6 +163,15 @@ def test_module_graph_says_what_is_not_the_projects_own_code(graph: tuple[Servic
     # app/ holds a test beside its code, so the folder is still the project's own.
     assert aside("folder") == ["tests", "tests/fixtures/shop"]
     assert aside("file") == ["app/test_main.py", "tests/fixtures/shop/cart.py", "tests/test_save.py"]
+
+    # Over REST, which the stdio MCP proxy reads, it is null elsewhere, so a packed answer has no such column.
+    token, port = "t" * 40, 47136
+    with TestClient(create_app(services, token, port), base_url=f"http://127.0.0.1:{port}") as c:
+        url, auth = f"/api/v1/ws/{wid}/graph/modules", {"Authorization": f"Bearer {token}"}
+        nodes = c.get(url, headers=auth).json()["nodes"]
+        assert {n["id"] for n in nodes if n["aside"] is not None} == {"tests", "tests/fixtures/shop"}
+        own = c.get(url, params={"prefix": "lib/", "level": "file"}, headers=auth).json()["nodes"]
+    assert own and "aside" not in json.dumps(pack(own * 3))
 
 
 def test_module_graph_by_file_under_a_prefix(graph: tuple[Services, str]) -> None:

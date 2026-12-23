@@ -1168,7 +1168,7 @@ class ModuleNodeOut(BaseModel):
     symbols: int
     external_out: int
     external_in: int
-    aside: bool = False  # only tests, generated files and files under a fixtures folder
+    aside: bool | None = None  # true, or null: only tests, generated files and files under a fixtures folder
     cluster: str | None = None  # file and folder nodes: the module cluster they are in (ADPT-01)
     name: str | None = None  # cluster nodes: the cluster's name
     folder: str | None = None  # cluster nodes: the deepest folder holding all its files

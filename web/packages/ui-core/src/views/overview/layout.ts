@@ -10,7 +10,7 @@ export type ModNode = {
   symbols: number;
   external_in: number;
   external_out: number;
-  aside?: boolean;
+  aside?: boolean | null;
 };
 export type ModEdge = { src: string; dst: string; kind: string; count: number };
 export type Placed = ModNode & { x: number; y: number; rank: number };

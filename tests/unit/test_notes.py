@@ -518,8 +518,11 @@ def test_sharing_says_when_git_ignores_the_notes_folder(
         ("[n\\]]ote.json", True),
         ("[!\\]]ote.json", True),
         (".codeithax[/]notes", False),
-        ("/.code**/ithax/notes", True),  # git reads the plain start by itself
-        ("/.cod?**/ithax/notes", False),
+        ("[n-a]ote.json", True),  # a range that runs backwards is its first character
+        ("[z-n]ote.json", False),
+        ("[a\\-z]ote.json", False),  # an escaped dash is a dash
+        ("note.json\n![a", True),  # a bracket that never closes matches nothing
+        ("[note.json", False),
     ],
 )
 def test_ignore_lines_are_read_as_git_reads_them(tmp_path: Path, lines: str, ignored: bool) -> None:

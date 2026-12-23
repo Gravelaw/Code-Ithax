@@ -4361,8 +4361,14 @@
       "ModuleNodeOut": {
         "properties": {
           "aside": {
-            "default": false,
-            "type": "boolean"
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "cluster": {
             "anyOf": [
