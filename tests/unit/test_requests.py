@@ -328,6 +328,17 @@ def test_a_prefix_is_followed_through_global_and_nonlocal() -> None:
     assert routes == ["GET /x/a", "GET /b", "GET /y/c", "GET /z/e", "GET /d"]
 
 
+@pytest.mark.parametrize("bind", ["r, s = None, None", "with a() as r: pass", "for r in (): pass", "import r"])
+def test_nonlocal_stops_at_any_way_to_bind_the_name(bind: str) -> None:
+    src = (
+        "from fastapi import APIRouter\nr = APIRouter()\n@r.get('/d')\ndef d(): ...\n"
+        f"def outer():\n    {bind}\n    def fill():\n        nonlocal r\n        r = APIRouter(prefix='/y')\n"
+        "    @r.get('/c')\n    def c(): ...\n"
+    )
+    routes = [e.detail for e in PythonAdapter().extract("api.py", src.encode()).entries]
+    assert routes == ["GET /d", "GET /y/c"]
+
+
 def test_a_query_added_to_the_path_is_not_part_of_its_last_word(tmp_path: Path, services: Services) -> None:
     api = (
         "from fastapi import FastAPI\napp = FastAPI()\n"

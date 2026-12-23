@@ -3589,7 +3589,7 @@ helper in `benchmarks/` with any other name. Ruled out: reading `asv.conf.json` 
   4. A route on a FastAPI `APIRouter(prefix=...)` or Flask `Blueprint(url_prefix=...)` of the same file has the
      prefix in its path, in Flows too. A prefix that the code works out shows as `…` and gets no request
      (index version 52), and it belongs to the router of its own function (53),
-     which `global` and `nonlocal` may put further out (54).
+     which `global` and `nonlocal` may put further out (54, 55).
 - Consequences: on this repository 177 of 184 requests are linked. Three of the others go to the Jupyter
   extension, whose routes are not read, three to the page that takes every path, and one works out its last
   segment. Matching takes about 30 ms a pass here.
@@ -3615,7 +3615,7 @@ helper in `benchmarks/` with any other name. Ruled out: reading `asv.conf.json` 
      Tests, generated files, type stubs and sample projects are no rivals of the project's own code. In C++ `::` joins a name
      as `.` does; overloads, a declaration and its definition share their passages, and a class's name is not its
      constructor's. Two source files that each define the name are two owners,
-     unless a header declares it: then they are its overloads or its versions for two platforms.
+     unless a header of the project's own code declares it: then they are its overloads or its versions for two platforms.
   4. Documents are read on request and kept in memory while they are unchanged on disk; the folders are walked
      again after five seconds at the soonest. Files git ignores, links and files over 2 MB are not read, and at most
      3,000 documents are, of one no more than its first 50,000 names. Nothing is stored, so there is no schema change, and the text never enters the code graph.

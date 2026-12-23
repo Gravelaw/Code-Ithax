@@ -309,7 +309,10 @@ def docs_for(ws: Workspace, index: DocIndex, symbol: SymbolRow, limit: int) -> d
         # a sample, a generated file or a type stub of that name.
         aside = ws.store.aside_files()
         aside |= {s.path for s in ws.store.symbols_called(symbol.name) if s.path.endswith(_STUBS)}
-        declared = any(_in_header(s) and s.qualname == symbol.qualname for s in ws.store.symbols_called(symbol.name))
+        declared = any(
+            _in_header(s) and s.qualname == symbol.qualname and (symbol.path in aside or s.path not in aside)
+            for s in ws.store.symbols_called(symbol.name)
+        )
         named = [
             s
             for name in {symbol.name, own, "__init__"}  # a package is called by its folder's name
