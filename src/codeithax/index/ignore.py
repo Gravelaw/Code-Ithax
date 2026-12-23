@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 from typing import Any
 
@@ -89,20 +90,58 @@ class IgnoreRules:
         return self.match(rel, is_dir)
 
 
+_GLOB = re.compile(r"\\(.)|(/?)\*\*(/|$)|\*+|\?|\[([!^]?)(\]?[^\]]*)\]|(.)", re.S)
+
+
+def _rule(line: str) -> tuple[bool, bool, re.Pattern[str]] | None:
+    """One `.gitignore` line: whether it keeps instead of ignoring, whether it is for folders only, and what
+    it matches, from the file's own folder. None for a line git takes for nothing (blank, `#`, a lone `!`)."""
+    text = re.sub(r"(?<!\\) +$", "", line.rstrip("\r\n"))
+    if not text or text.startswith("#"):
+        return None
+    keep, text = text.startswith("!"), text.removeprefix("!")
+    body = text.removesuffix("/")
+    if not body or re.search(r"(?<!\\)(\\\\)*\\$", body):  # nothing, or an escape of nothing
+        return None
+
+    def part(m: re.Match[str]) -> str:
+        escaped, before, after, negated, chars, plain = m.groups()
+        if escaped is not None or plain is not None:
+            return re.escape(escaped or plain)
+        if after is not None and (before or m.start() == 0):
+            return before + ("(?:.*/)?" if after else ".+")  # `a/**/b`, `**/b`, and what is inside `a/**`
+        if chars is not None:
+            return f"[{'^/' if negated else ''}{chars.replace('[', chr(92) + '[')}]"
+        # Else one star, or two that are not a whole part (`a**/b`).
+        return "[^/]" if m[0] == "?" else f"{before or ''}[^/]*{after or ''}"
+
+    try:
+        found = re.compile(("" if "/" in body else "(?:.*/)?") + _GLOB.sub(part, body.removeprefix("/")), re.S)
+    except re.error:
+        return None
+    return keep, text.endswith("/"), found
+
+
 def gitignored(top: Path, rel: str) -> bool:
     """Whether the `.gitignore` files of the repository at ``top`` leave the file ``rel`` out. As git reads
-    them: a deeper file overrides a shallower one, and nothing under an ignored folder comes back. They
-    alone decide, as they do for everyone with a copy: a person's own exclude files are not read."""
+    them: the last line that matches a folder or file itself wins, a deeper file's before a shallower one's,
+    and nothing under an ignored folder comes back (pathspec, which the index uses, also lets a line for a
+    folder speak for what is in it). They alone decide, as they do for everyone with a copy: a person's own
+    exclude files are not read."""
     parts = rel.split("/")
-    specs: list[pathspec.PathSpec[Any]] = []  # of the folders from the top down to the one looked in
+    files: list[list[tuple[bool, bool, re.Pattern[str]]]] = []  # from the top folder down to the one looked in
     for i in range(1, len(parts) + 1):
         try:
-            lines = top.joinpath(*parts[: i - 1], ".gitignore").read_text("utf-8", "replace").splitlines()
+            text = top.joinpath(*parts[: i - 1], ".gitignore").read_text("utf-8", "replace")
         except OSError:
-            lines = []
-        specs.append(pathspec.GitIgnoreSpec.from_lines(lines))
-        name = "" if i == len(parts) else "/"
-        hits = [spec.check_file("/".join(parts[depth:i]) + name).include for depth, spec in enumerate(specs)]
-        if next((hit for hit in reversed(hits) if hit is not None), False):
+            text = ""
+        files.append([rule for line in text.split("\n") if (rule := _rule(line)) is not None])
+        keeps = (
+            keep
+            for depth in range(i - 1, -1, -1)
+            for keep, folder, found in reversed(files[depth])
+            if not (folder and i == len(parts)) and found.fullmatch("/".join(parts[depth:i]))
+        )
+        if not next(keeps, True):
             return True
     return False
