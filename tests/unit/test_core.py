@@ -169,6 +169,17 @@ def test_a_daemon_that_left_the_tree_does_not_outlive_the_run(tmp_path: Path, ti
     assert _gone(pid)
 
 
+@pytest.mark.parametrize("seconds", [30.0, 3.0])
+def test_a_run_takes_its_temporary_folder_with_it(tmp_path: Path, seconds: float) -> None:
+    code = (
+        "import pathlib, tempfile, time; f = pathlib.Path(tempfile.mkdtemp()) / 'big'; f.write_text('x');"
+        f" print(f.parent.parent, flush=True); time.sleep({0 if seconds > 5 else 60})"
+    )
+    res = run_limited([sys.executable, "-c", code], tmp_path, Limits(timeout_s=seconds))
+    folder = Path(res.stdout.decode().strip())
+    assert folder.name.startswith("codeithax-run-") and not folder.exists()
+
+
 def test_limits_env_allowlist(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("OPENAI_API_KEY", "sk-should-not-leak")
     assert "OPENAI_API_KEY" not in safe_env()

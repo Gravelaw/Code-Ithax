@@ -4,6 +4,7 @@ import { jobWords, useLiveEvents, useWorkspaceLive, watchWords } from "@codeitha
 import type { Workspace } from "@codeithax/ui-core/model.ts";
 import { useLayout } from "@codeithax/ui-core/theme.ts";
 import { recentOf, tailOf, useTrail, type Visit } from "@codeithax/ui-core/trail.ts";
+import { Announcer } from "@codeithax/ui-core/views/Announcer.tsx";
 import { useBookmarks } from "@codeithax/ui-core/views/bookmarks/BookmarkParts.tsx";
 import { paletteKey } from "@codeithax/ui-core/views/chrome.ts";
 import { symbolName } from "@codeithax/ui-core/views/notes/NoteParts.tsx";
@@ -468,6 +469,7 @@ export function Shell() {
       <>
         {hello.isSuccess ? <Outlet /> : null}
         {workspaces && hello.isSuccess && <Approvals workspaces={workspaces} />}
+        <Announcer />
       </>
     );
   return (
@@ -476,6 +478,7 @@ export function Shell() {
       <button type="button" className="cx-skip" onClick={() => document.getElementById("cx-main")?.focus()}>
         Skip to content
       </button>
+      <Announcer />
       <header className="cx-topbar">
         {!navTop && <PaneToggle label="screens" open={navOpen} onOpen={setNavOpen} controls="cx-nav" side="left" />}
         <span className="cx-product">

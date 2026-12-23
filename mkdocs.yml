@@ -45,6 +45,8 @@ nav:
       - Agents (MCP setup): guides/mcp-setup.md
       - Remote setups: guides/remote.md
       - Releasing to PyPI: guides/release.md
+      - Running the beta: guides/beta.md
+      - Checking with a screen reader: guides/screen-reader.md
   - Reference:
       - Command line: reference/cli.md
       - MCP tools: reference/mcp-tools.md

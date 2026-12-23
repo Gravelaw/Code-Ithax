@@ -10,6 +10,8 @@ import { useEffect, useRef } from "react";
 import { create } from "zustand";
 import type { TestRow } from "./model.ts";
 import { all, outdated } from "./queries.ts";
+import { type End, sayEnd } from "./said.ts";
+import { num } from "./views/words.ts";
 
 export type WatchState = "off" | "watching" | "polling" | "stopped";
 export type Job = {
@@ -58,6 +60,7 @@ const VERB: Record<string, string> = {
   explain: "Explaining an error",
   "hypothesis.check": "Checking a suggested cause",
   suggest_calls: "Asking the model where calls go",
+  "blocks.run": "Running the code",
   "tests.discover": "Finding tests",
   "tests.run": "Running tests",
   "tests.coverage": "Measuring coverage",
@@ -71,6 +74,18 @@ export function jobWords(job: Job): string {
   // The watcher starts an index pass itself; every pass, the first one too, starts the check that follows it.
   const why = job.type === "index" ? " because files changed" : " after indexing";
   return `${verb}${pct}${job.startedBy === "system" ? why : ""}`;
+}
+
+/** How a job ended, said aloud (`Announcer`): the line that showed it running is gone then. */
+export function endWords(type: string, end: string, result?: unknown): string {
+  const verb = VERB[type] ?? (type ? `Running ${type}` : "The job");
+  if (end === "job.failed") return `${verb}: failed`;
+  if (end === "job.cancelled") return `${verb}: stopped`;
+  const counts = type === "tests.run" ? (result as { counts?: Record<string, number> } | null)?.counts : undefined;
+  const parts = Object.entries(counts ?? {})
+    .filter(([, n]) => n > 0)
+    .map(([state, n]) => `${num(n)} ${state === "error" ? "with an error" : state}`);
+  return `${verb}: finished${parts.length ? `, ${parts.join(", ")}` : ""}`;
 }
 
 // Job ids with events since each job-list request went out: those events are newer than its answer.
@@ -130,11 +145,12 @@ export function forgetUntyped(id: string): void {
 const ENDED = new Set(["job.done", "job.failed", "job.cancelled"]);
 
 /** What each server event means for cached data and the live store. `unknownJob` is told when an
- * event names a job the store has not seen and does not say its type. */
+ * event names a job the store has not seen and does not say its type. `here` is the workspace on screen. */
 export function applyEvent(
   client: QueryClient,
   ev: ServerEvent,
   unknownJob?: (workspace: string, id: string) => void,
+  here: string | undefined = ev.workspace ?? undefined,
 ): void {
   const ws = ev.workspace ?? undefined;
   const d = ev.data;
@@ -224,7 +240,14 @@ export function applyEvent(
     if (!id || !ws) return;
     for (const t of touchedSince) t.add(id);
     const unknown = !ENDED.has(ev.type) && !d.type && !useLive.getState().jobs[id];
-    const type = d.type ? String(d.type) : (useLive.getState().jobs[id]?.type ?? "");
+    const known = useLive.getState().jobs[id];
+    const type = d.type ? String(d.type) : (known?.type ?? "");
+    // Only what the person started: not the server's own (after a save, for one), an agent's, nor one whose start
+    // this page does not know, nor in another workspace, whose result would sound like this one's. A view that shows the end in a status or an alert of its own says it itself.
+    if (ENDED.has(ev.type) && known?.startedBy === "user" && ws === here) {
+      const end = { state: ev.type.slice("job.".length), result: d.result as End["result"] };
+      sayEnd(id, end, endWords(type, ev.type, d.result));
+    }
     useLive.setState((s) => {
       const jobs = { ...s.jobs };
       if (ENDED.has(ev.type)) delete jobs[id];
@@ -258,6 +281,30 @@ export function applyEvent(
   }
 }
 
+/** What a poll read of a job this page started, for a page with no event stream: JupyterLab's panel never has one,
+ * and elsewhere it can be down. The running job shows and its end is said as an event would have it. */
+export function polledJob(
+  client: QueryClient,
+  workspace: string,
+  id: string,
+  job: { type?: string; state: string; progress?: number; detail?: string | null; result?: unknown },
+): void {
+  if (useLive.getState().status === "live") return;
+  const send = (type: string, data: object) =>
+    applyEvent(client, { seq: 0, at: "", type, workspace, data: { id, type: job.type, ...data } });
+  send("job.progress", { started_by: "user", progress: job.progress, detail: job.detail });
+  if (ENDED.has(`job.${job.state}`)) send(`job.${job.state}`, { result: job.result });
+}
+
+/** Drops a job that nothing follows any more, where no event stream would say that it ended. */
+export function dropPolled(id: string): void {
+  if (useLive.getState().status === "live") return;
+  useLive.setState((s) => {
+    const { [id]: _gone, ...jobs } = s.jobs;
+    return { jobs };
+  });
+}
+
 /** The checks that confirm, dispute or rebind edges. */
 const EDGE_JOBS = new Set(["precise", "pyright", "scip", "lsp"]);
 /** Keeps the event stream open while the app is signed in. On connect and on resync the job list
@@ -284,7 +331,14 @@ export function useLiveEvents(
     };
     const stream = openEventStream({
       ...(connect ? { connect } : {}),
-      onEvent: (ev) => applyEvent(client, ev, (w, id) => void loadJobs(api, w, [id]).catch(() => forgetUntyped(id))),
+      onEvent: (ev) =>
+        applyEvent(
+          client,
+          ev,
+          (w, id) => void loadJobs(api, w, [id]).catch(() => forgetUntyped(id)),
+          // Before the workspaces are read there is none on screen, and nothing to say.
+          current.current ?? "",
+        ),
       onResync: () => {
         refresh();
         void client.invalidateQueries();

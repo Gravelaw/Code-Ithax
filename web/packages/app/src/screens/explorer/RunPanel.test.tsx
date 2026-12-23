@@ -8,6 +8,7 @@ import { act, cleanup, render, screen, waitFor, within } from "@testing-library/
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
 import { App } from "../../App.tsx";
+import { aloud } from "../../aloud.ts";
 import { openTab } from "./inspectorTabs.ts";
 
 // A C++ qualname ("Shape::area") names its symbol by the last part.
@@ -61,6 +62,9 @@ const param = (name: string, rest: Partial<Param> = {}): Param => ({
 
 type Answer = BlockResult | "untrusted" | "norunner" | "hold" | "slow" | "failed";
 
+// The next write of a case, or stop of a run, is refused.
+let refuse = false;
+
 function app(id: string, kind: string, results: Answer[] = [], lang = "py", search = "") {
   const seen: Seen[] = [];
   let cases = saved;
@@ -78,6 +82,10 @@ function app(id: string, kind: string, results: Answer[] = [], lang = "py", sear
         headers: { "content-type": status >= 400 ? "application/problem+json" : "application/json" },
       });
     const p = url.pathname;
+    if (refuse && req.method !== "GET" && /\/blocks\/cases|\/cancel$/.test(p)) {
+      refuse = false;
+      return json(500, { status: 500, detail: "disk full" });
+    }
     if (p === "/api/v1/hello") return json(200, { version: "0.1.0" });
     if (p === "/api/v1/ws") return json(200, [{ id: "w1", name: "shapes", root: "/s", watch: "off" }]);
     if (p === "/api/v1/ws/w1/symbol")
@@ -476,7 +484,14 @@ describe("block runs", () => {
     // Bad JSON is refused before anything is sent.
     await user.type(within(panel).getByRole("textbox", { name: "Arguments" }), "[[1,");
     await user.click(within(panel).getByRole("button", { name: "Run" }));
-    expect(within(panel).getByRole("alert").textContent).toBe("Arguments are not valid JSON.");
+    expect(
+      within(panel)
+        .getAllByRole("alert")
+        .map((e) => e.textContent),
+    ).toEqual([
+      "Arguments are not valid JSON.",
+      "Could not start the block run. this workspace is not trusted to run its code",
+    ]);
     expect(history.location.pathname).toBe("/explorer");
   });
 
@@ -508,7 +523,11 @@ describe("block runs", () => {
     const { seen } = app("py:app/area.py:area", "function", ["hold"]);
     const { user, panel } = await runTab();
     await user.click(within(panel).getByRole("button", { name: "Run" }));
-    await user.click(await within(panel).findByRole("button", { name: "Stop" }));
+    const stop = await within(panel).findByRole("button", { name: "Stop" });
+    refuse = true;
+    await user.click(stop);
+    expect((await within(panel).findByRole("alert")).textContent).toBe("Could not stop the run. disk full");
+    await user.click(stop);
     expect(await within(panel).findByText("Stopped before it finished.")).toBeTruthy();
     expect(seen.some((x) => x.url.pathname === "/api/v1/ws/w1/jobs/job1/cancel")).toBe(true);
   });
@@ -523,6 +542,7 @@ describe("block runs", () => {
     await user.click(within(cases).getByRole("button", { name: "Save these inputs" }));
     const list = within(cases).getByRole("list", { name: "Saved cases" });
     await within(list).findByText("small");
+    expect(aloud()).toBe("Case saved");
     expect(seen.find((x) => x.method === "POST" && x.url.pathname.endsWith("/blocks/cases"))?.body).toEqual({
       symbol_id: "py:app/area.py:area",
       name: "small",
@@ -567,6 +587,22 @@ describe("block runs", () => {
     await user.click(within(list).getByRole("button", { name: "Delete this case" }));
     expect(await within(cases).findByText(/No cases yet/)).toBeTruthy();
     expect(seen.filter((x) => x.method === "DELETE").length).toBe(1);
+    expect(aloud()).toBe("Case deleted");
+  });
+
+  it("says at once that a case could not be saved or deleted (NFR-11)", async () => {
+    app("py:app/area.py:area", "function");
+    const { user, panel } = await runTab();
+    const cases = within(panel).getByRole("region", { name: "Cases" });
+    await user.type(await within(cases).findByRole("textbox", { name: "Case name" }), "small");
+    refuse = true;
+    await user.click(within(cases).getByRole("button", { name: "Save these inputs" }));
+    expect((await within(cases).findByRole("alert")).textContent).toBe("Could not save the case. disk full");
+    await user.click(within(cases).getByRole("button", { name: "Save these inputs" }));
+    await user.click(await within(cases).findByRole("button", { name: "Delete small" }));
+    refuse = true;
+    await user.click(within(cases).getByRole("button", { name: "Delete this case" }));
+    expect((await within(cases).findByRole("alert")).textContent).toBe("Could not delete the case. disk full");
   });
 
   it("offers Stop only once a new run has its job, and exports a case not yet run", async () => {

@@ -1,5 +1,6 @@
 import { createApiClient } from "@codeithax/api-client";
 import { ApiContext } from "@codeithax/ui-core/api.tsx";
+import { Announcer } from "@codeithax/ui-core/views/Announcer.tsx";
 import { noteMatches } from "@codeithax/ui-core/views/Notes.tsx";
 import { type Note, parseTags, plainLine, SymbolNotes, symbolName } from "@codeithax/ui-core/views/notes/NoteParts.tsx";
 import { focusManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -8,6 +9,7 @@ import { cleanup, render, screen, waitFor, within } from "@testing-library/react
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
 import { App } from "../App.tsx";
+import { aloud } from "../aloud.ts";
 
 const note = (id: string, over: Partial<Note> = {}): Note => ({
   id,
@@ -248,6 +250,7 @@ describe("notes", () => {
     await waitFor(() => expect(seen.find((x) => x.method === "PATCH")?.body).toEqual({ status: "resolved" }));
     // A resolved note leaves the Open list but stays in the inspector.
     expect(await within(inspector).findByRole("button", { name: "Reopen" })).toBeTruthy();
+    expect(aloud()).toBe("Note changed");
     await user.click(within(inspector).getByRole("button", { name: "Delete" }));
     await user.click(within(inspector).getByRole("button", { name: "Keep it" }));
     expect(seen.some((s) => s.method === "DELETE")).toBe(false);
@@ -256,6 +259,7 @@ describe("notes", () => {
     await waitFor(() => expect(seen.some((s) => s.method === "DELETE" && s.url.pathname.endsWith("/n1"))).toBe(true));
     // The deleted note leaves the inspector and the address.
     await waitFor(() => expect(screen.queryByRole("complementary", { name: "Inspector" })).toBeNull());
+    expect(aloud()).toBe("Note deleted");
     expect(history.location.search).not.toContain("note=");
     await user.click(screen.getByRole("radio", { name: /^All/ }));
     await waitFor(() => expect(within(list).queryByRole("button", { name: /Note n1/ })).toBeNull());
@@ -393,6 +397,7 @@ describe("notes", () => {
     render(
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
         <ApiContext.Provider value={api}>
+          <Announcer />
           <SymbolNotes ws="w1" id="py:app/a.py:Shape.area" />
         </ApiContext.Provider>
       </QueryClientProvider>,
@@ -405,6 +410,7 @@ describe("notes", () => {
     await user.type(within(form).getByRole("textbox", { name: "Your name, shown on the note" }), "Bo");
     await user.click(within(form).getByRole("button", { name: "Add note" }));
     const added = await screen.findByRole("article", { name: "Note by Bo" });
+    expect(aloud()).toBe("Note added");
     expect(s.seen.find((x) => x.method === "POST")?.body).toEqual({
       symbol_id: "py:app/a.py:Shape.area",
       body: "Check the **units**",

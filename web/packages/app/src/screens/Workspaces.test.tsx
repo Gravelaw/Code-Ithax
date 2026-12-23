@@ -9,6 +9,7 @@ import { cleanup, render, screen, waitFor, within } from "@testing-library/react
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
 import { App } from "../App.tsx";
+import { aloud } from "../aloud.ts";
 
 const W1 = {
   id: "w1",
@@ -240,6 +241,16 @@ describe("Workspaces screen", () => {
     expect(screen.getByRole("navigation", { name: "Location" }).textContent).toMatch(/^geo/);
   });
 
+  it("says at once that re-indexing could not start (NFR-11)", async () => {
+    const user = userEvent.setup();
+    setup("/workspaces?ws=w1", { indexFails: true });
+    const inspector = await screen.findByRole("complementary", { name: "Inspector" });
+    await user.click(await within(inspector).findByRole("button", { name: "Re-index" }));
+    expect((await within(inspector).findByRole("alert")).textContent).toBe(
+      "Could not start re-indexing. a pass is running",
+    );
+  });
+
   it("re-indexes and adds a folder", async () => {
     const user = userEvent.setup();
     const { seen, history } = setup("/workspaces?ws=w1");
@@ -253,6 +264,7 @@ describe("Workspaces screen", () => {
     expect(seen.find((s) => s.method === "POST" && s.url.pathname === "/api/v1/ws")?.body).toEqual({
       root: "~/code/new",
     });
+    expect(aloud()).toBe("Folder opened");
     // The new folder is indexed at once, as the screen says.
     expect(seen.some((s) => s.method === "POST" && s.url.pathname === "/api/v1/ws/w3/index")).toBe(true);
   });

@@ -114,11 +114,28 @@ trusted publisher, or an account-wide token once and replace it with a project-s
 Yank it on PyPI (*Manage → Releases → Options → Yank*): installers skip it unless it is pinned, and
 nothing is deleted. Fix forward with the next patch version.
 
+## The notebook package
+
+`codeithax-jupyter`, the extension for JupyterLab 4 and Notebook 7 in `jupyter/`, is a second package with its own
+version in `jupyter/pyproject.toml`. Build and check it at any time, without publishing anything:
+
+```bash
+scripts/build_jupyter.sh             # dist-jupyter/codeithax_jupyter-<version>-py3-none-any.whl and .tar.gz
+uvx twine check dist-jupyter/*
+```
+
+`scripts/check_wheel.py --jupyter` refuses a build that JupyterLab could not load: no panel page, no server
+configuration, a JupyterLab extension that is missing, not built or left over from an earlier build, or a
+description or links PyPI would show wrong. Both files install in a clean environment and JupyterLab 4.5 lists both
+extensions as enabled (checked by hand, 2026-12-23).
+
+To publish it, the owner adds a second pending publisher on PyPI, with the project name `codeithax-jupyter` and
+the rest as above, and `release.yml` needs a build and an upload step for `dist-jupyter/` (a `.github` change).
+Release it after `codeithax`, because it starts the server that `codeithax` installs. Until then it installs from a
+clone with `pip install ./jupyter`.
+
 ## Not covered yet
 
-- **`codeithax-jupyter`**, the Jupyter server extension in `jupyter/`, is a second package. Its wheel must
-  carry the built JupyterLab extension and panel page, so it needs its own build and check before it goes
-  to PyPI; until then it installs from a clone with `pip install ./jupyter`.
 - The VS Code extension goes to the Marketplace and Open VSX, not PyPI. Its package is named `codeithax`
   (ID `codeithax.codeithax`, ADR-60 addendum 6). `pnpm --filter codeithax package` (a pinned
   `@vscode/vsce`) builds `web/packages/vscode/codeithax.vsix` after `pnpm --filter codeithax build`, and

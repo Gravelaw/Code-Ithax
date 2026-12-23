@@ -4,6 +4,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useId, useRef, useState } from "react";
 import { Button } from "react-aria-components";
 import { must, useApi } from "../../api.tsx";
+import { said } from "../Announcer.tsx";
 import { localDate } from "../explorer/History.tsx";
 import { MoveTo } from "../notes/MoveTo.tsx";
 import { pathOf } from "../notes/marks.tsx";
@@ -97,6 +98,7 @@ export function useBookmarkWrites(ws: string) {
   const client = useQueryClient();
   const done = () => client.invalidateQueries({ queryKey: ["bookmarks", ws] });
   const add = useMutation({
+    meta: said("Bookmark added"),
     mutationFn: async (symbol_id: string) =>
       must(
         (
@@ -109,6 +111,7 @@ export function useBookmarkWrites(ws: string) {
     onSuccess: done,
   });
   const change = useMutation({
+    meta: said("Bookmark changed"),
     mutationFn: async (v: { id: string; category?: string; comment?: string; symbol_id?: string }) => {
       const { id, ...body } = v;
       return must(
@@ -118,6 +121,7 @@ export function useBookmarkWrites(ws: string) {
     onSuccess: done,
   });
   const remove = useMutation({
+    meta: said("Bookmark removed"),
     mutationFn: async (id: string) => {
       // The client throws on a refusal; a 204 has no body.
       await api.DELETE("/api/v1/ws/{ws}/bookmarks/{mark_id}", { params: { path: { ws, mark_id: id } } });
@@ -316,9 +320,8 @@ export function BookmarkView({
         </div>
       </form>
       {saved && !error && (
-        <p className="cx-faint" role="status">
-          Saved.
-        </p>
+        // Not a status: the change is said aloud as it is ("Bookmark changed").
+        <p className="cx-faint">Saved.</p>
       )}
       {error && <p role="alert">Could not change the bookmark. {error}</p>}
     </article>

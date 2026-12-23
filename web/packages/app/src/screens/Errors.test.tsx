@@ -8,6 +8,7 @@ import { cleanup, render, screen, waitFor, within } from "@testing-library/react
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { App } from "../App.tsx";
+import { aloud, aloudAtEnd } from "../aloud.ts";
 
 const TRACE = `Traceback (most recent call last):
   File "/s/main.py", line 9, in main
@@ -414,6 +415,9 @@ describe("errors", () => {
     expect((await within(stopped).findByRole("status")).textContent).toBe(
       "The explanation was stopped before the model answered.",
     );
+    // Said once, by that status; a finished one has no status, so the undrawn line says it.
+    expect(aloudAtEnd("x1", "explain", "cancelled")).toBe("");
+    expect(aloudAtEnd("x1", "explain", "done", { batch: "b2" })).toBe("Explaining an error: finished");
     expect(within(stopped).getByRole("button", { name: "Retry the explanation" })).toBeTruthy();
     cleanup();
     app("/errors?error=e1", { llm: LLM, explain: "deleted" });
@@ -429,6 +433,7 @@ describe("errors", () => {
     expect((await within(failed).findByRole("alert")).textContent).toBe(
       "The explanation failed: the model gave no hypotheses. See Jobs for its result.",
     );
+    expect(aloudAtEnd("x1", "explain", "failed")).toBe("");
     expect(within(failed).getByRole("button", { name: "Retry the explanation" })).toBeTruthy();
     cleanup();
     app("/errors?error=e1", { llm: LLM, explain: "untrusted" });
@@ -461,6 +466,7 @@ describe("errors", () => {
     expect([post?.method, post?.body]).toEqual(["POST", {}]);
     await waitFor(() => expect(item.textContent).toContain("Confirmed by a check"));
     expect(item.textContent).toContain("(the run raised)");
+    expect(aloudAtEnd("c1", "hypothesis.check", "done", { verdict: "confirmed" })).toBe("");
   });
 
   it("checks with the user's own inputs, says what is wrong with them, and when a check tells nothing", async () => {
@@ -561,6 +567,7 @@ describe("errors", () => {
     await waitFor(() => expect(new URLSearchParams(history.location.search).get("error")).toBe("e1"));
     expect(seen.find((x) => x.method === "POST")?.body).toEqual({ trace: TRACE, source: "paste" });
     expect(await screen.findByText("Seen before: now 4 times.")).toBeTruthy();
+    expect(aloud()).toBe("Traced: ZeroDivisionError, division by zero");
     expect((screen.getByRole("textbox", { name: "Stack trace" }) as HTMLTextAreaElement).value).toBe("");
     const inspector = screen.getByRole("complementary", { name: "Inspector" });
     const frames = await within(inspector).findByRole("list", { name: "Frames" });
@@ -644,6 +651,7 @@ describe("errors", () => {
     await user.click(within(inspector).getByRole("button", { name: "Delete" }));
     await user.click(within(inspector).getByRole("button", { name: "Delete this error for good" }));
     await waitFor(() => expect(history.location.search).toBe(""));
+    expect(aloud()).toBe("Error deleted");
     expect(seen.some((x) => x.method === "DELETE" && x.url.pathname.endsWith("/errors/e1"))).toBe(true);
     expect(await screen.findByText(/No errors yet/)).toBeTruthy();
     cleanup();
@@ -672,7 +680,7 @@ describe("errors", () => {
     await user.click(await screen.findByRole("textbox", { name: "Stack trace" }));
     await user.paste("just a log line");
     await user.click(screen.getByRole("button", { name: "Trace" }));
-    expect(await screen.findByText("Could not trace it. no stack trace found")).toBeTruthy();
+    expect((await screen.findByRole("alert")).textContent).toBe("Could not trace it. no stack trace found");
     expect((screen.getByRole("textbox", { name: "Stack trace" }) as HTMLTextAreaElement).value).toBe("just a log line");
     expect(new URLSearchParams(history.location.search).get("error")).toBe("e1");
   });
@@ -686,7 +694,7 @@ describe("errors", () => {
     const inspector = await screen.findByRole("complementary", { name: "Inspector" });
     await user.click(await within(inspector).findByRole("button", { name: "Delete" }));
     await user.click(within(inspector).getByRole("button", { name: "Delete this error for good" }));
-    expect(await within(inspector).findByText("Could not delete the error. store busy")).toBeTruthy();
+    expect((await within(inspector).findByRole("alert")).textContent).toBe("Could not delete the error. store busy");
     expect(new URLSearchParams(history.location.search).get("error")).toBe("e1");
   });
 

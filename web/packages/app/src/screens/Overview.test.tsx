@@ -6,6 +6,7 @@ import { act, cleanup, render, screen, waitFor, within } from "@testing-library/
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, onTestFinished } from "vitest";
 import { App } from "../App.tsx";
+import { aloud } from "../aloud.ts";
 import { withMotion } from "../frames.ts";
 
 /** Gives an element a place on the page, which jsdom does not lay out. */
@@ -1302,6 +1303,7 @@ describe("overview", () => {
     const crumbs = screen.getByRole("navigation", { name: "Path" });
     await waitFor(() => expect(crumbs.textContent).toBe("Project / Clusters / web api"));
     expect(patches).toEqual([{ name: "web   api" }]);
+    expect(aloud()).toBe("Cluster changed");
     expect(within(panel).getByText(/Computed name: api routes\./)).toBeTruthy();
     await user.click(within(panel).getByRole("button", { name: "Use the computed name (api routes)" }));
     await waitFor(() => expect(crumbs.textContent).toBe("Project / Clusters / api routes"));

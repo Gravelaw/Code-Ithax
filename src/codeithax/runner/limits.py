@@ -144,9 +144,16 @@ def run_limited(
     """Run ``cmd`` to the end, or until the time or memory limit, or until ``stop()`` returns true (the
     whole tree is killed then and the result says ``timed_out``)."""
     limits = limits or Limits()
-    scratch = tempfile.mkdtemp(prefix="codeithax-run-")
+    # The run's own temporary folder, removed with what the run left in it (a file something still holds stays).
+    with tempfile.TemporaryDirectory(prefix="codeithax-run-", ignore_cleanup_errors=True) as scratch:
+        return _run(cmd, cwd, limits, env or {}, stop, scratch)
+
+
+def _run(
+    cmd: list[str], cwd: Path, limits: Limits, env: dict[str, str], stop: Callable[[], bool] | None, scratch: str
+) -> RunResult:
     mark = uuid.uuid4().hex
-    full_env = safe_env({"TMPDIR": scratch, "TEMP": scratch, "TMP": scratch, **(env or {}), MARK: mark})
+    full_env = safe_env({"TMPDIR": scratch, "TEMP": scratch, "TMP": scratch, **env, MARK: mark})
     kwargs: dict[str, object] = {}
     if sys.platform == "win32":
         kwargs["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP  # type: ignore[attr-defined]

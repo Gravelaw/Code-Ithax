@@ -69,6 +69,8 @@ export function HypothesisCheck({
       ),
     "check",
     ["error-hypotheses"],
+    undefined,
+    (end) => end.state === "cancelled" || Boolean(end.result),
   );
   if (!h.symbol_id) return null;
   const done = check.job?.state === "done" ? (check.job.result as CheckResult | null) : undefined;

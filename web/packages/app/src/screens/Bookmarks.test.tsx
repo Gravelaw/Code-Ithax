@@ -6,6 +6,7 @@ import { cleanup, render, screen, waitFor, within } from "@testing-library/react
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "../App.tsx";
+import { aloud } from "../aloud.ts";
 import { inFolder } from "./inFolder.ts";
 
 const mark = (id: string, over: Partial<Bookmark> = {}): Bookmark => ({
@@ -164,7 +165,9 @@ describe("bookmarks", () => {
     await user.clear(within(card).getByRole("textbox", { name: "Comment" }));
     await user.type(within(card).getByRole("textbox", { name: "Comment" }), "Explain it");
     await user.click(within(card).getByRole("button", { name: "Save" }));
-    expect((await within(card).findByRole("status")).textContent).toBe("Saved.");
+    expect(await within(card).findByText("Saved.")).toBeTruthy();
+    expect(aloud()).toBe("Bookmark changed");
+    expect(within(card).queryByRole("status")).toBeNull(); // said once
     expect(seen.find((s) => s.method === "PATCH")?.body).toEqual({ category: "Docs", comment: "Explain it" });
     await waitFor(() =>
       expect(within(list).getByRole("button", { name: /Shape\.area\s*Docs · Explain it/ })).toBeTruthy(),
@@ -176,6 +179,7 @@ describe("bookmarks", () => {
     await user.click(within(card).getByRole("button", { name: "Delete" }));
     await user.click(within(card).getByRole("button", { name: "Delete this bookmark" }));
     await waitFor(() => expect(screen.queryByRole("complementary", { name: "Inspector" })).toBeNull());
+    expect(aloud()).toBe("Bookmark removed");
     expect(history.location.search).not.toContain("mark=");
     await waitFor(() => expect(within(list).getAllByRole("listitem")).toHaveLength(2));
   });

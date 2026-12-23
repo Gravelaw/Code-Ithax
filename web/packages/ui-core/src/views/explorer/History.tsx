@@ -93,7 +93,11 @@ export function History({ ws, id }: { ws: string; id: string }) {
         </p>
       )}
       {read(walked === 0 ? "Read the git history" : "Read more of the git history")}
-      {walk.error && <p className="cx-empty">{walk.error}</p>}
+      {walk.error && (
+        <p className="cx-empty" role="alert">
+          {walk.error}
+        </p>
+      )}
       <JobRetry run={walk} />
       {walked > 0 && lastRead === 0 && <p className="cx-faint">No commits left to read: the whole history is read.</p>}
       {items.length > 0 && (

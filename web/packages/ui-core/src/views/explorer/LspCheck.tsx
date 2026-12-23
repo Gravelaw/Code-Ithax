@@ -57,6 +57,8 @@ export function LspCheck({ ws, id, path }: { ws: string; id: string; path: strin
       ),
     "language server check",
     ["symbol", "references", "calls", "focus", "modules", "tests-for"],
+    undefined,
+    (end) => end.state === "done" && Boolean(end.result),
   );
   if (!server) return null;
   const done = check.job?.state === "done" ? (check.job.result as Record<string, unknown> | null) : undefined;

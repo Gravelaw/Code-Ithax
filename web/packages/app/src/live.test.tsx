@@ -5,6 +5,7 @@ import { createMemoryHistory } from "@tanstack/react-router";
 import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { App } from "./App.tsx";
+import { aloud } from "./aloud.ts";
 
 class FakeSocket implements SocketLike {
   sent: string[] = [];
@@ -123,6 +124,23 @@ describe("live updates", () => {
     s.emit({ seq: 3, type: "job.created", workspace: "w2", data: { id: "j9", type: "index", started_by: "system" } });
     expect(footer.textContent).toContain("Watching for changes");
     expect(footer.textContent).not.toContain("Indexing");
+  });
+
+  it("says aloud how the person's own job ended here, not one in another workspace (NFR-11)", async () => {
+    const { sockets } = setup();
+    await screen.findByText("Server 0.1.0");
+    await screen.findByRole("navigation", { name: "Location" });
+    await waitFor(() => expect(sockets).toHaveLength(1));
+    await waitFor(() => expect(screen.getByText(/Watching for changes/, { selector: "footer *" })).toBeTruthy());
+    const run = (workspace: string, id: string) => {
+      const job = { id, type: "tests.run", started_by: "user" };
+      sockets[0]?.emit({ seq: 2, type: "job.created", workspace, data: job });
+      sockets[0]?.emit({ seq: 3, type: "job.failed", workspace, data: job });
+    };
+    run("w2", "o1");
+    expect(aloud()).toBe("");
+    run("w1", "o2");
+    expect(aloud()).toBe("Running tests: failed");
   });
 
   it("loads running jobs on connect and drops stale state on resync", async () => {

@@ -20,6 +20,7 @@ import { act, cleanup, render, screen, waitFor, within } from "@testing-library/
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { App } from "../../App.tsx";
+import { aloud } from "../../aloud.ts";
 import { withMotion } from "../../frames.ts";
 import { filter } from "./filterBar.ts";
 import { openTab } from "./inspectorTabs.ts";
@@ -1212,9 +1213,9 @@ describe("explorer", () => {
     await openTab(user, inspector, "History");
     const panel = await within(inspector).findByRole("region", { name: "History" });
     await user.click(await within(panel).findByRole("button", { name: "Read the git history" }));
-    expect(
-      await within(panel).findByText("The history read failed: not a git repository. See Jobs for its result."),
-    ).toBeTruthy();
+    expect((await within(panel).findByRole("alert")).textContent).toBe(
+      "The history read failed: not a git repository. See Jobs for its result.",
+    );
     expect(within(panel).getByText(/The git history has not been read yet/)).toBeTruthy();
   });
 
@@ -1489,6 +1490,7 @@ describe("explorer", () => {
     // The reader stays where they are: the button now says it is bookmarked, keeps the focus, and leads there.
     const marked = await within(inspector).findByRole("button", { name: "Bookmarked: open in Bookmarks" });
     expect(bookmarks).toEqual([{ id: "b1", anchor_symbol: "py:app/area.py:total_area" }]);
+    expect(aloud()).toBe("Bookmark added");
     expect(history.location.pathname).toBe("/explorer");
     expect(document.activeElement).toBe(marked);
     // Deleted elsewhere: the button adds one again.
