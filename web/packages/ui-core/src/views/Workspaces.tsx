@@ -315,7 +315,11 @@ function WorkspaceDetails({
         </Button>
       </div>
       {reindex.isSuccess && <p className="cx-faint">Re-indexing. Jobs shows its progress.</p>}
-      {reindex.isError && <p className="cx-empty">Could not start re-indexing. {reindex.error.message}</p>}
+      {reindex.isError && (
+        <p className="cx-empty" role="alert">
+          Could not start re-indexing. {reindex.error.message}
+        </p>
+      )}
       {confirm && (
         <section className="cx-ws-remove" aria-label="Remove this workspace">
           <p>

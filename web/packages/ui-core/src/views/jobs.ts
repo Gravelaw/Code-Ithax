@@ -2,12 +2,19 @@ import { ApiError } from "@codeithax/api-client";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { must, useApi } from "../api.tsx";
+import { dropPolled, polledJob } from "../live.ts";
 import { all, type QueryName } from "../queries.ts";
 import { type End, starting, tell } from "../said.ts";
 import { untrustedCommand } from "./TrustNotice.tsx";
 
 const ENDED = ["done", "failed", "cancelled"];
-type JobState = { state: string; progress?: number; detail?: string | null; result?: Record<string, unknown> | null };
+type JobState = {
+  type?: string;
+  state: string;
+  progress?: number;
+  detail?: string | null;
+  result?: Record<string, unknown> | null;
+};
 
 let begun = 0;
 
@@ -33,11 +40,14 @@ export function useJobRun(
   // What this view says of its job's end, from the moment the id is known until it goes or starts another.
   const untell = useRef<() => void>(undefined);
   const mounted = useRef(true);
+  // The job polled now, until its end was read: a later read of an ended job is no news.
+  const polled = useRef<string>(undefined);
   useEffect(() => {
     mounted.current = true;
     return () => {
       mounted.current = false;
       untell.current?.();
+      if (polled.current) dropPolled(polled.current);
     };
   }, []);
   const follow = async <T>(request: () => Promise<T>): Promise<T> => {
@@ -49,6 +59,7 @@ export function useJobRun(
       untell.current = mounted.current
         ? tell((answer as { job_id: string }).job_id, (end) => end.state === "failed" || Boolean(own.current?.(end)))
         : undefined;
+      polled.current = (answer as { job_id: string }).job_id;
       return answer;
     } finally {
       settled();
@@ -69,11 +80,20 @@ export function useJobRun(
     queryFn: async () => {
       const res = await api.GET("/api/v1/ws/{ws}/jobs/{job_id}", { params: { path: { ws, job_id: run?.job ?? "" } } });
       const data = must(res.data) as JobState;
+      if (mounted.current && run && polled.current === run.job) {
+        polledJob(client, ws, run.job, data);
+        if (ENDED.includes(data.state)) polled.current = undefined;
+      }
       // What the job changed is read again once it ends.
       if (ENDED.includes(data.state)) await Promise.all(refresh.map((key) => client.invalidateQueries(all(key, ws))));
       return data;
     },
   });
+  // A job whose state cannot be read any more does not go on as running.
+  const lost = state.isError;
+  useEffect(() => {
+    if (lost && polled.current) dropPolled(polled.current);
+  }, [lost]);
   // Retry (POST /jobs/{id}/retry): the ended job again, with what it was started with, followed as a new run.
   const again = useMutation({
     mutationFn: (job: string) =>

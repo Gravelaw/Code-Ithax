@@ -97,4 +97,58 @@ describe("the panel's root", () => {
     expect(said()).toEqual(["Running tests: finished, 3 passed", ""]);
     useLive.setState({ jobs: {} });
   }, 20_000);
+
+  it("says a run and its end where there is no event stream, as in JupyterLab (NFR-11, NB-04)", async () => {
+    const user = userEvent.setup();
+    useLive.setState({ status: "connecting", jobs: {} });
+    const test = { id: "t", framework: "pytest", file: "test_a.py", name: "test_a", line: 1, last_status: "passed" };
+    let state = "running";
+    const answers: Record<string, () => unknown> = {
+      "/api/v1/ws": () => [{ id: "w1", name: "shapes", root: "/s", watch: "off" }],
+      "/api/v1/ws/w1/tests": () => ({ total: 1, offset: 0, items: [test] }),
+      "/api/v1/ws/w1/tests/run": () => ({ job_id: "r1" }),
+      "/api/v1/ws/w1/jobs/r1": () => ({
+        id: "r1",
+        type: "tests.run",
+        state,
+        progress: 0.5,
+        result: state === "done" ? { counts: { passed: 3 } } : null,
+      }),
+    };
+    const api = createApiClient({
+      baseUrl: "http://x",
+      fetch: (async (req: Request) => {
+        const answer = answers[new URL(req.url).pathname];
+        return answer
+          ? new Response(JSON.stringify(answer()), { headers: { "content-type": "application/json" } })
+          : new Response("", { status: 503 });
+      }) as never,
+    });
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <ApiContext.Provider value={api}>
+          <RouterProvider
+            router={createRouter({
+              routeTree: makeRouteTree(Root),
+              history: createMemoryHistory({ initialEntries: ["/tests"] }),
+            })}
+          />
+        </ApiContext.Provider>
+      </QueryClientProvider>,
+    );
+    const lines = () => [...document.querySelectorAll("p.cx-visually-hidden[role=status]")].map((p) => p.textContent);
+    const run = await screen.findByRole("button", { name: "Run all tests" }, { timeout: 15_000 });
+    await waitFor(() => expect(run.hasAttribute("disabled")).toBe(false));
+    await user.click(run);
+    await waitFor(() => expect(lines()[1]).toBe("Running tests 50%"));
+    state = "done";
+    await waitFor(() => expect(lines()).toEqual(["Running tests: finished, 3 passed", ""]), { timeout: 3000 });
+    // Left while it runs: nothing follows it, so it is not shown as running for ever.
+    state = "running";
+    await waitFor(() => expect(run.hasAttribute("disabled")).toBe(false));
+    await user.click(run);
+    await waitFor(() => expect(lines()[1]).toBe("Running tests 50%"));
+    await user.click(screen.getByRole("radio", { name: "Stats" }));
+    await waitFor(() => expect(lines()[1]).toBe(""));
+  }, 30_000);
 });

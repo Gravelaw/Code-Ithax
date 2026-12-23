@@ -107,7 +107,11 @@ export function JobsScreen() {
       <section aria-label="Running jobs" className="cx-jobs-running">
         <h2 className="cx-rel-head">Running</h2>
         {jobs.data && active.length === 0 && <p className="cx-faint">Nothing is running.</p>}
-        {stop.isError && <p className="cx-empty">Could not stop the job. {stop.error.message}</p>}
+        {stop.isError && (
+          <p className="cx-empty" role="alert">
+            Could not stop the job. {stop.error.message}
+          </p>
+        )}
         <ul className="cx-rel-list">
           {active.map((j) => (
             <li key={j.id} className="cx-job-running">

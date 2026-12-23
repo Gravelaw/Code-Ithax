@@ -62,7 +62,7 @@ const param = (name: string, rest: Partial<Param> = {}): Param => ({
 
 type Answer = BlockResult | "untrusted" | "norunner" | "hold" | "slow" | "failed";
 
-// The next write of a case is refused.
+// The next write of a case, or stop of a run, is refused.
 let refuse = false;
 
 function app(id: string, kind: string, results: Answer[] = [], lang = "py", search = "") {
@@ -82,7 +82,7 @@ function app(id: string, kind: string, results: Answer[] = [], lang = "py", sear
         headers: { "content-type": status >= 400 ? "application/problem+json" : "application/json" },
       });
     const p = url.pathname;
-    if (refuse && req.method !== "GET" && p.startsWith("/api/v1/ws/w1/blocks/cases")) {
+    if (refuse && req.method !== "GET" && /\/blocks\/cases|\/cancel$/.test(p)) {
       refuse = false;
       return json(500, { status: 500, detail: "disk full" });
     }
@@ -523,7 +523,11 @@ describe("block runs", () => {
     const { seen } = app("py:app/area.py:area", "function", ["hold"]);
     const { user, panel } = await runTab();
     await user.click(within(panel).getByRole("button", { name: "Run" }));
-    await user.click(await within(panel).findByRole("button", { name: "Stop" }));
+    const stop = await within(panel).findByRole("button", { name: "Stop" });
+    refuse = true;
+    await user.click(stop);
+    expect((await within(panel).findByRole("alert")).textContent).toBe("Could not stop the run. disk full");
+    await user.click(stop);
     expect(await within(panel).findByText("Stopped before it finished.")).toBeTruthy();
     expect(seen.some((x) => x.url.pathname === "/api/v1/ws/w1/jobs/job1/cancel")).toBe(true);
   });

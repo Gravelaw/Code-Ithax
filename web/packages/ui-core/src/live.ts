@@ -281,6 +281,30 @@ export function applyEvent(
   }
 }
 
+/** What a poll read of a job this page started, for a page with no event stream: JupyterLab's panel never has one,
+ * and elsewhere it can be down. The running job shows and its end is said as an event would have it. */
+export function polledJob(
+  client: QueryClient,
+  workspace: string,
+  id: string,
+  job: { type?: string; state: string; progress?: number; detail?: string | null; result?: unknown },
+): void {
+  if (useLive.getState().status === "live") return;
+  const send = (type: string, data: object) =>
+    applyEvent(client, { seq: 0, at: "", type, workspace, data: { id, type: job.type, ...data } });
+  send("job.progress", { started_by: "user", progress: job.progress, detail: job.detail });
+  if (ENDED.has(`job.${job.state}`)) send(`job.${job.state}`, { result: job.result });
+}
+
+/** Drops a job that nothing follows any more, where no event stream would say that it ended. */
+export function dropPolled(id: string): void {
+  if (useLive.getState().status === "live") return;
+  useLive.setState((s) => {
+    const { [id]: _gone, ...jobs } = s.jobs;
+    return { jobs };
+  });
+}
+
 /** The checks that confirm, dispute or rebind edges. */
 const EDGE_JOBS = new Set(["precise", "pyright", "scip", "lsp"]);
 /** Keeps the event stream open while the app is signed in. On connect and on resync the job list

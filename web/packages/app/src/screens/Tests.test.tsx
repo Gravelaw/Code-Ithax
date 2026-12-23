@@ -719,6 +719,13 @@ describe("Tests screen", () => {
     await waitFor(() => expect(alert()).toContain("The test run failed"));
     await user.click(screen.getByRole("button", { name: "Find tests" }));
     await waitFor(() => expect(alert()).toContain("The test discovery failed"));
+    // Two runs that fail in the same words: a new alert each time, or a screen reader has nothing new to read.
+    await user.click(screen.getByRole("button", { name: "Run all tests" }));
+    await waitFor(() => expect(alert()).toContain("The test run failed"));
+    const first = screen.getByRole("alert");
+    await user.click(screen.getByRole("button", { name: /^Run failed tests/ }));
+    await waitFor(() => expect(screen.getByRole("alert")).not.toBe(first));
+    await waitFor(() => expect(alert()).toContain("The test run failed"));
   });
 
   it("retries a test job that was cancelled", async () => {

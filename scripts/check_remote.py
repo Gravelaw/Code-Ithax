@@ -2,7 +2,8 @@
 
 Usage: python3 scripts/check_remote.py [--command codeithax] [--folder FOLDER]
 
-It needs Python alone, so this one file can be copied to the machine. It makes a small project and a home for
+It needs Python 3.10 or newer alone, so this one file can be copied to the machine; where python3 is older,
+``uv run --python 3.12 check_remote.py`` runs it. It makes a small project and a home for
 Code-Ithax in new folders, starts the server on them, asks what the editors ask, and removes both: the settings and
 the server of the person are not touched. ``--folder`` is where the project goes, to check a place whose saves may not
 be noticed (a mounted Windows or network folder). What it prints holds no path and no name of the machine.

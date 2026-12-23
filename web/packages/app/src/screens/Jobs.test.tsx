@@ -41,7 +41,7 @@ const JOBS: JobRow[] = [
 ];
 
 /** The app on /jobs with one workspace; `retry` is the status POST /jobs/f1/retry answers. */
-function setup(path = "/jobs", retry = 200) {
+function setup(path = "/jobs", retry = 200, stop = 200) {
   const posts: string[] = [];
   let list = [...JOBS];
   const sockets: FakeSocket[] = [];
@@ -53,6 +53,7 @@ function setup(path = "/jobs", retry = 200) {
       if (p === "/api/v1/hello") return [200, { version: "0.1.0" }];
       if (p === "/api/v1/ws") return [200, [{ id: "w1", name: "shapes", root: "/s", watch: "off" }]];
       if (p === "/api/v1/ws/w1/jobs") return [200, list];
+      if (p === "/api/v1/ws/w1/jobs/r1/cancel" && stop !== 200) return [stop, { status: stop, detail: "store busy" }];
       if (p === "/api/v1/ws/w1/jobs/r1/cancel") {
         list = list.map((j) => (j.id === "r1" ? { ...j, state: "cancelled", finished_at: "2026-12-12T09:01:00Z" } : j));
         return [200, { cancelled: true }];
@@ -113,6 +114,13 @@ describe("Jobs screen", () => {
     await user.click(within(running).getByRole("button", { name: "Stop the index" }));
     await waitFor(() => expect(posts).toContain("/api/v1/ws/w1/jobs/r1/cancel"));
     expect(await within(running).findByText("Nothing is running.")).toBeTruthy();
+  });
+
+  it("says at once that a job could not be stopped (NFR-11)", async () => {
+    const user = userEvent.setup();
+    setup("/jobs", 200, 500);
+    await user.click(await screen.findByRole("button", { name: "Stop the index" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("Could not stop the job. store busy");
   });
 
   it("shows a failed job's error and result, retries it and opens the new job", async () => {

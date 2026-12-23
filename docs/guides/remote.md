@@ -43,12 +43,13 @@ machine that passed both.
 
 ## Check a machine
 
-`scripts/check_remote.py` checks the part that needs no editor. It is one file that needs only Python, so copy it
-to the machine that holds the code, and run it there after installing Code-Ithax:
+`scripts/check_remote.py` checks the part that needs no editor. It is one file that needs only Python 3.10 or
+newer, so copy it to the machine that holds the code, and run it there after installing Code-Ithax:
 
 ```bash
 python3 check_remote.py                              # in WSL, on the SSH host, in the container or codespace
 python3 check_remote.py --folder /mnt/c/Users/me     # also: a place whose saves may not be noticed
+uv run --python 3.12 check_remote.py                 # where python3 is older
 ```
 
 It starts a server on a small project of its own, and stops it again. It does not touch your settings, your

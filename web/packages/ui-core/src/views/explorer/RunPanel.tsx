@@ -425,7 +425,11 @@ export function RunPanel({ ws, id, method, lang = "py" }: { ws: string; id: stri
         </p>
       )}
       <JobRetry run={run} />
-      {stop.isError && <p className="cx-empty">Could not stop the run. {stop.error.message}</p>}
+      {stop.isError && (
+        <p className="cx-empty" role="alert">
+          Could not stop the run. {stop.error.message}
+        </p>
+      )}
       {result?.status && <RunResult r={result} timeout={limits.timeout} memory={limits.memory} />}
       <section aria-label="Cases">
         <h3 className="cx-rel-head">Cases</h3>

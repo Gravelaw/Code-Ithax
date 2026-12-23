@@ -241,6 +241,16 @@ describe("Workspaces screen", () => {
     expect(screen.getByRole("navigation", { name: "Location" }).textContent).toMatch(/^geo/);
   });
 
+  it("says at once that re-indexing could not start (NFR-11)", async () => {
+    const user = userEvent.setup();
+    setup("/workspaces?ws=w1", { indexFails: true });
+    const inspector = await screen.findByRole("complementary", { name: "Inspector" });
+    await user.click(await within(inspector).findByRole("button", { name: "Re-index" }));
+    expect((await within(inspector).findByRole("alert")).textContent).toBe(
+      "Could not start re-indexing. a pass is running",
+    );
+  });
+
   it("re-indexes and adds a folder", async () => {
     const user = userEvent.setup();
     const { seen, history } = setup("/workspaces?ws=w1");

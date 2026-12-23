@@ -253,7 +253,8 @@ function TestActions(props: { ws: string; tests: TestRow[]; read: boolean; disco
         <span className="cx-faint">{jobWords(live)}</span>
       )}
       {error && (
-        <p className="cx-empty" role="alert">
+        // A new element for each run: the same words twice in a row are read twice.
+        <p key={shown?.order} className="cx-empty" role="alert">
           {error}
         </p>
       )}
