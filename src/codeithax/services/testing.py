@@ -3,8 +3,8 @@ framework it uses (pytest in its own environment; Vitest, Jest and Mocha with it
 Catch2 and CTest from its CMake build folder), store what
 was found and each result, and stream results as ``tests.result`` events.
 
-The workspace must be trusted (ADR-18): discovery imports the project's test modules. One sub-project
-for now, the workspace folder (ADR-32).
+The workspace must be trusted (ADR-18): discovery imports the project's test modules. pytest and the C++
+frameworks run in the workspace folder (ADR-32); the JavaScript ones also in projects below it (ADR-88).
 """
 
 from __future__ import annotations
@@ -22,6 +22,7 @@ from codeithax.index.indexer import content_hash
 from codeithax.lang.base import CoverageData, RunOptions, SubProject, TestCase, TestResult
 from codeithax.runner.jobs import JobContext, JobFailed
 from codeithax.services import errors as errors_service
+from codeithax.services.node_projects import NodeProjects, node_folders
 from codeithax.services.workspaces import Workspace
 from codeithax.store.repo import TestInfo, TestRow, now
 from codeithax.tests_sub.adapters.pytest_adapter import PytestAdapter
@@ -77,8 +78,9 @@ def frameworks(ws: Workspace) -> tuple[dict[str, _Framework | None], str | None]
     found: dict[str, _Framework | None] = {
         PYTEST: _Framework(PytestAdapter(env.python), SubProject(ws.root, SUBPROJECT, "python")) if env else None
     }
+    folders = node_folders(ws.root)
     for cls in JS_ADAPTERS:
-        js = cls(ws.root)
+        js = NodeProjects(cls, ws.root, folders)
         found[js.framework] = _Framework(js, SubProject(ws.root, SUBPROJECT, "node"))
     for cpp_cls in CPP_ADAPTERS:  # the build folder is found from the workspace folder (compile_commands.json)
         cpp = cpp_cls(ws.root)
@@ -124,7 +126,12 @@ def discover(ws: Workspace, ctx: JobContext) -> dict[str, Any]:
         for name, fw in known.items()
         if fw is not None and not (built and name in CPP) and fw.adapter.detect(fw.project)
     }
-    if not used and known[PYTEST] is None and not built:
+    not_installed = [
+        {"framework": name, "folder": folder}
+        for name, fw in known.items()
+        for folder in (fw.adapter.not_installed if fw and isinstance(fw.adapter, NodeProjects) else ())
+    ]
+    if not used and known[PYTEST] is None and not built and not not_installed:
         raise JobFailed(NO_PYTHON, "environment")
     found: dict[str, dict[str, int]] = {}
     for name, fw in known.items():
@@ -168,6 +175,7 @@ def discover(ws: Workspace, ctx: JobContext) -> dict[str, Any]:
         "python": python,
         "tests": sum(f["tests"] for f in found.values()),
         "broken": sum(f["broken"] for f in found.values()),
+        "not_installed": not_installed,
     }
 
 

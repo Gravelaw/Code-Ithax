@@ -21,7 +21,7 @@ from pathlib import Path
 
 from codeithax.lang.base import CoverageData, RunOptions, SubProject, TestCase, TestResult
 from codeithax.runner.limits import Limits, RunResult, run_limited
-from codeithax.tests_sub.js.common import Command, failing_files
+from codeithax.tests_sub.js.common import Command, RunnerMissing, failing_files
 from codeithax.tests_sub.js.runners import Jest, JsRunner, Mocha, Vitest
 
 
@@ -37,6 +37,13 @@ class JsAdapter:
 
     def detect(self, project: SubProject) -> bool:
         return self.runner.detect(project)
+
+    def installed(self, project: SubProject) -> bool:
+        """Whether the project has its own copy of the runner; Code-Ithax never installs one."""
+        try:
+            return bool(self.runner.bin(project))
+        except RunnerMissing:
+            return False
 
     def _env(self, project: SubProject, cmd: Command) -> dict[str, str]:
         """PATH starts with the project's node_modules/.bin folders, nearest first, so a runner

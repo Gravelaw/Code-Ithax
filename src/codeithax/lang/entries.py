@@ -197,7 +197,16 @@ def _rebound(node: Node) -> list[tuple[str, Node | None]]:
         return []
     if target.type in {"identifier", "attribute"}:
         return [(_text(target), value if node.type != "for_statement" else None)]
-    return [(_text(n), None) for n in _walk(target, frozenset({"identifier"}))]
+    return [(name, None) for name in _names_in(target)]
+
+
+def _names_in(target: Node) -> list[str]:
+    """The names a target of several binds: not those in `made[p]` or `p.prog`, which it only reads."""
+    if target.type == "identifier":
+        return [_text(target)]
+    if target.type in {"subscript", "attribute"}:
+        return []
+    return [name for c in target.named_children for name in _names_in(c)]
 
 
 def _argparse_entries(root: Node, facts: FileFacts) -> None:

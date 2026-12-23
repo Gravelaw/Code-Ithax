@@ -3465,3 +3465,26 @@ helper in `benchmarks/` with any other name. Ruled out: reading `asv.conf.json` 
   JavaScript and TypeScript record names of module functions and imports only. Ruled out: a `calls` edge
   from the receiver to the function, which needs to know what the receiver does with its parameter; and a new
   edge kind, which every filter, export and client would have to learn for the same fact.
+
+## ADR-88 JavaScript tests of projects below the workspace folder
+
+- Status: accepted (2026-12-22). Extends ADR-32 (one adapter per framework on the workspace folder).
+- Problem: the JavaScript frameworks were looked for in the workspace folder only. A repository with its web
+  code in `web/` or `packages/*` showed "no tests" for it, and nothing said that they had not been looked for.
+- Decision:
+  1. Every folder below the workspace folder with a `package.json` is looked at, at most six levels down and
+     200 folders, outer ones first. Left out: what the index ignores, sample projects under `fixtures`, and a
+     folder whose own trust was withdrawn (ADR-18).
+  2. A framework still has one adapter in the registry. `NodeProjects` runs the framework's own adapter in each
+     folder, and names test ids, files and covered files from the workspace folder
+     (`vitest:web/src/a.test.ts::adds`), so the stored tests, links and coverage need no new column.
+  3. The outermost folder that uses a framework has its tests: its configuration says which tests the project
+     has (workspaces, `projects`), and asking the folders inside it too would list each test twice.
+  4. A folder whose runner is not installed is not run. The job's result names it (`not_installed`) and so does
+     the Tests screen. The workspace folder itself still fails with the reason, as before.
+  5. A folder that cannot list its tests is a broken test at its `package.json`; when none can, the discovery
+     fails and the earlier tests stay. A run goes through the folders one after the other, and one that cannot
+     run fails it once the others have run.
+- Consequences: a trusted workspace runs the test configuration of the projects in it, which its trust already
+  covered. An inner project with its own configuration that an outer one does not include is not found. Python
+  and C++ projects below the workspace folder are still those pytest and CMake find from the workspace folder.
