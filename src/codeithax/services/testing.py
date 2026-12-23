@@ -3,13 +3,13 @@ framework it uses (pytest in its own environment; Vitest, Jest and Mocha with it
 Catch2 and CTest from its CMake build folder), store what
 was found and each result, and stream results as ``tests.result`` events.
 
-The workspace must be trusted (ADR-18): discovery imports the project's test modules. One sub-project
-for now, the workspace folder (ADR-32).
+The workspace must be trusted (ADR-18): discovery imports the project's test modules. pytest and the C++
+frameworks run in the workspace folder (ADR-32); the JavaScript ones also in projects below it (ADR-88).
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import asdict, astuple, dataclass
 from pathlib import Path
 from typing import Any, Protocol
@@ -22,6 +22,7 @@ from codeithax.index.indexer import content_hash
 from codeithax.lang.base import CoverageData, RunOptions, SubProject, TestCase, TestResult
 from codeithax.runner.jobs import JobContext, JobFailed
 from codeithax.services import errors as errors_service
+from codeithax.services.node_projects import NodeProjects, node_folders
 from codeithax.services.workspaces import Workspace
 from codeithax.store.repo import TestInfo, TestRow, now
 from codeithax.tests_sub.adapters.pytest_adapter import PytestAdapter
@@ -77,8 +78,9 @@ def frameworks(ws: Workspace) -> tuple[dict[str, _Framework | None], str | None]
     found: dict[str, _Framework | None] = {
         PYTEST: _Framework(PytestAdapter(env.python), SubProject(ws.root, SUBPROJECT, "python")) if env else None
     }
+    folders = node_folders(ws.root)
     for cls in JS_ADAPTERS:
-        js = cls(ws.root)
+        js = NodeProjects(cls, ws.root, folders)
         found[js.framework] = _Framework(js, SubProject(ws.root, SUBPROJECT, "node"))
     for cpp_cls in CPP_ADAPTERS:  # the build folder is found from the workspace folder (compile_commands.json)
         cpp = cpp_cls(ws.root)
@@ -111,6 +113,25 @@ def _failed(errors: dict[str, str]) -> JobFailed:
     return JobFailed("; ".join(f"{fw}: {why}" for fw, why in errors.items()), "environment" if missing else "user_code")
 
 
+def _not_installed(known: Mapping[str, _Framework | None]) -> list[dict[str, str]]:
+    """The folders below the workspace folder whose packages are not installed (ADR-88)."""
+    return [
+        {"framework": name, "folder": folder}
+        for name, fw in known.items()
+        for folder in (fw.adapter.not_installed if fw and isinstance(fw.adapter, NodeProjects) else ())
+    ]
+
+
+def _named(folders: Iterable[Mapping[str, str]]) -> str:
+    return ", ".join(f"{n['folder']} ({n['framework']})" for n in folders)
+
+
+def _nothing_runs(known: Mapping[str, _Framework | None]) -> JobFailed:
+    """Why no framework can run: packages to install in the projects that need them, else no Python."""
+    left = _named(_not_installed(known))
+    return JobFailed(f"the packages of {left} are not installed" if left else NO_PYTHON, "environment")
+
+
 def discover(ws: Workspace, ctx: JobContext) -> dict[str, Any]:
     """Discover with every framework the project uses. A framework it does not use has its tests
     removed; one whose discovery fails keeps what it found last, and the job fails naming it once the
@@ -124,7 +145,8 @@ def discover(ws: Workspace, ctx: JobContext) -> dict[str, Any]:
         for name, fw in known.items()
         if fw is not None and not (built and name in CPP) and fw.adapter.detect(fw.project)
     }
-    if not used and known[PYTEST] is None and not built:
+    not_installed = _not_installed(known)
+    if not used and known[PYTEST] is None and not built and not not_installed:
         raise JobFailed(NO_PYTHON, "environment")
     found: dict[str, dict[str, int]] = {}
     for name, fw in known.items():
@@ -162,12 +184,15 @@ def discover(ws: Workspace, ctx: JobContext) -> dict[str, Any]:
     with ws.index_lock:  # covers edges come only from tests that are still discovered (ADR-34)
         ws.store.relink_tests()
     if errors and not ctx.cancelled():
+        if not_installed:  # a failed job keeps only its error, so it says this too
+            errors["not looked for"] = f"{_named(not_installed)}, whose packages are not installed"
         raise _failed(errors)
     return {
         "frameworks": found,
         "python": python,
         "tests": sum(f["tests"] for f in found.values()),
         "broken": sum(f["broken"] for f in found.values()),
+        "not_installed": not_installed,
     }
 
 
@@ -197,8 +222,8 @@ def run(ws: Workspace, ctx: JobContext, bus: EventBus, test_ids: list[str] | Non
             for n, fw in known.items()
             if fw is not None and not (built and n in CPP) and fw.adapter.detect(fw.project)
         }
-        if not plan and known[PYTEST] is None and not built:
-            raise JobFailed(NO_PYTHON, "environment")
+        if not plan and not built and (known[PYTEST] is None or _not_installed(known)):
+            raise _nothing_runs(known)
         expected = sum(ws.store.tests(n, limit=1)[1] for n in plan)
     started, counts, done = now(), dict.fromkeys(LAST[:4], 0), 0
     code_rev = ws.store.code_rev()  # the code these results are on (ADR-40)
@@ -316,8 +341,8 @@ def coverage(ws: Workspace, ctx: JobContext, test_ids: list[str] | None) -> dict
             for n, fw in known.items()
             if fw is not None and not (built and n in CPP) and fw.adapter.detect(fw.project)
         }
-        if not plan and known[PYTEST] is None and not built:
-            raise JobFailed(NO_PYTHON, "environment")
+        if not plan and not built and (known[PYTEST] is None or _not_installed(known)):
+            raise _nothing_runs(known)
     opts = RunOptions(timeout_s=load_test_timeout(ws.root), cancelled=ctx.cancelled)
     errors: dict[str, str] = {"build": built} if built else {}
     measured = links = calls = 0

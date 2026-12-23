@@ -53,6 +53,12 @@ class FakeJest:
     def batch_coverage(self, project: SubProject, tests: list[Case], opts: RunOptions) -> None:
         return None
 
+    def remember(self, project: SubProject, cases: list[Case]) -> None:
+        pass
+
+    def executable_lines(self, project: SubProject) -> dict[str, list[int]]:
+        return {}
+
     def run_with_coverage(self, project: SubProject, test: Case, opts: RunOptions) -> dict[str, list[int]] | None:
         FakeJest.asked.append(test.id)
         return {"twice.js": [2], "elsewhere.js": [9]} if test.id.endswith("twice") else None
