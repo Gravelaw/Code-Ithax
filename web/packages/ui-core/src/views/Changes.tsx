@@ -224,6 +224,7 @@ function SymbolChange(props: { ws: string; id: string; change?: Change; oldId?: 
 export function ChangesScreen() {
   const api = useApi();
   const client = useQueryClient();
+  const navigate = useNavigate();
   const { workspace } = useWorkspace();
   const ws = workspace?.id ?? "";
   // The folder asked about belongs to the workspace it was typed in.
@@ -292,6 +293,11 @@ export function ChangesScreen() {
         >
           Refresh
         </Button>
+        {c && c.total + c.elsewhere_total + c.unread_total > 0 && (
+          <Button className="cx-button" onPress={() => navigate({ to: "/impact", search: { changes: true } })}>
+            What they affect
+          </Button>
+        )}
       </div>
       {changes.isError && <p className="cx-empty">Could not read the changes. {changes.error.message}</p>}
       {c && c.head === null && (

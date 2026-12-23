@@ -10,10 +10,13 @@ from __future__ import annotations
 
 import difflib
 import sys
-from collections.abc import Collection, Sequence
+from collections.abc import Collection, Iterator, Sequence
+from dataclasses import dataclass
 from itertools import groupby
 from pathlib import Path
 from typing import Any
+
+import pygit2
 
 from codeithax.core.errors import CodeIthaxError
 from codeithax.core.ids import SymbolId, SymbolIdError
@@ -24,6 +27,7 @@ from codeithax.history.walker import Commit, compare, first_parents, folder_pref
 from codeithax.index.ignore import IgnoreRules
 from codeithax.index.indexer import adapter_for, default_adapters
 from codeithax.index.resolver import MODULE_NAMERS, MODULE_SPACES, ModuleIndex
+from codeithax.lang.notebook import source_text
 from codeithax.runner.jobs import JobContext, JobFailed
 from codeithax.services import trend
 from codeithax.services.workspaces import Workspace
@@ -159,6 +163,96 @@ def _same(a: bytes, b: bytes) -> bool:
     return a == b or a.replace(b"\r\n", b"\n") == b.replace(b"\r\n", b"\n")
 
 
+@dataclass
+class _Edited:
+    """A file whose content differs from HEAD's: ``then`` None is a new file, ``now`` None a deleted one;
+    both None one that changed but could not be read."""
+
+    rel: str
+    then: bytes | None = None
+    now: bytes | None = None
+
+
+def _edited(ws: Workspace, source: GitSource, path_prefix: str, only: Collection[str] | None) -> Iterator[_Edited]:
+    """Each file the index reads or HEAD holds under ``path_prefix`` whose content differs from HEAD's (line
+    endings aside), in path order. Reads git objects and the files only: never ``git status``, which can run a
+    repository's filters."""
+    adapters = default_adapters()
+    rules = IgnoreRules(ws.root)
+    prefix = folder_prefix(ws.root, source)
+    tree = (source.tree("HEAD") or {}) if source.head() else {}
+    committed = {p[len(prefix) :]: oid for p, oid in tree.items() if p.startswith(prefix)}
+    modules = tuple(p for p, oid in committed.items() if not oid)  # submodule folders: their files are theirs
+    paths = sorted(
+        p
+        for p in set(committed) | ws.store.indexed_paths()
+        if p.startswith(path_prefix)
+        and (only is None or p in only)
+        and not p.startswith(modules)
+        and not rules.ignored(p)
+        and adapter_for(Path(p).name, adapters)
+    )
+    for rel in paths:
+        there, now_ = _on_disk(ws.root, rel)
+        oid = committed.get(rel)
+        if not there and oid is None:
+            continue  # indexed, gone since and never committed: nothing changed against HEAD
+        if there and now_ is None:  # too large, a link, unreadable: not taken for deleted
+            if _unread_change(ws.root, rel, oid, source):
+                yield _Edited(rel)
+            continue
+        if oid is not None and now_ is not None and blob_id(now_, oid) == oid:
+            continue  # unchanged: no git object read, nothing parsed
+        then = source.blob(oid, blob_limit(rel)) if oid is not None else None
+        if oid is not None and then is None:  # HEAD's side is too large or binary; deleted since, it changed too
+            whole = source.blob(oid, sys.maxsize) if now_ is not None else None
+            if whole is None or now_ is None or not _same(whole, now_):
+                yield _Edited(rel)
+            continue
+        if now_ is not None and _same(then or b"", now_):
+            continue  # only line endings differ
+        yield _Edited(rel, then, now_)
+
+
+def _new_side(then: bytes, now_: bytes) -> set[int]:
+    """The lines of ``now_`` a change touches: each added or replaced line, and the lines either side of a
+    removal, so that one at the end of a function still names the function (as impact.parse_diff reads a diff)."""
+    out: set[int] = set()
+    a, b = (x.replace(b"\r\n", b"\n") for x in (then, now_))
+    last = len(b.splitlines())
+    # As text whatever is in it: a NUL byte must not make the change disappear.
+    for hunk in pygit2.Patch.create_from(a, b, flag=pygit2.enums.DiffOption.FORCE_TEXT, context_lines=0).hunks:
+        at = hunk.new_start
+        out |= set(range(at, at + hunk.new_lines)) if hunk.new_lines else {n for n in (at, at + 1) if 1 <= n <= last}
+    return out
+
+
+def uncommitted_lines(ws: Workspace) -> tuple[dict[str, set[int]], list[str]]:
+    """The working folder's changes against HEAD as impact.parse_diff gives a diff's: path -> the lines
+    changed, ``{0}`` for a file that is new, deleted or left empty (every symbol it has or had); and the paths
+    that changed but could not be read."""
+    lines: dict[str, set[int]] = {}
+    unread: list[str] = []
+    try:
+        source = open_source(ws.root)
+    except HistoryError as e:
+        raise CodeIthaxError("bad_request", str(e)) from e
+    try:
+        for f in _edited(ws, source, "", None):
+            if f.then is None and f.now is None:
+                unread.append(f.rel)
+                continue
+            # As the index reads them: a notebook's lines are those of its code cells (ADR-61).
+            then, now_ = (source_text(f.rel, x) if x is not None else None for x in (f.then, f.now))
+            if then != now_:  # the same: only a notebook's outputs or prose changed
+                lines[f.rel] = _new_side(then, now_) if then and now_ else {0}
+    except HistoryError as e:
+        raise CodeIthaxError("bad_request", str(e)) from e
+    finally:
+        source.close()
+    return lines, unread
+
+
 def uncommitted(
     ws: Workspace, path_prefix: str = "", limit: int = 1000, only: Collection[str] | None = None
 ) -> dict[str, Any]:
@@ -167,60 +261,29 @@ def uncommitted(
     their symbols compared as the walker compares a commit's. ``elsewhere`` lists the changed files none of
     whose functions or classes changed (a constant, an import, module code), so an edit never reads as no
     change; ``unread`` those that changed but could not be read or parsed. ``only`` keeps to those files.
-    Reads git objects and the files only:
-    never ``git status``, which can run a repository's filters."""
+    Reads git objects and the files only (``_edited``)."""
     if not 1 <= limit <= MAX_CHANGES:
         raise CodeIthaxError("bad_request", f"limit must be 1 to {MAX_CHANGES}")
     adapters = default_adapters()
-    rules = IgnoreRules(ws.root)
     try:
         source = open_source(ws.root)
     except HistoryError as e:
         raise CodeIthaxError("bad_request", str(e)) from e
     try:
         head = source.head()
-        prefix = folder_prefix(ws.root, source)
-        tree = (source.tree("HEAD") or {}) if head else {}
-        committed = {p[len(prefix) :]: oid for p, oid in tree.items() if p.startswith(prefix)}
-        modules = tuple(p for p, oid in committed.items() if not oid)  # submodule folders: their files are theirs
-        paths = sorted(
-            p
-            for p in set(committed) | ws.store.indexed_paths()
-            if p.startswith(path_prefix)
-            and (only is None or p in only)
-            and not p.startswith(modules)
-            and not rules.ignored(p)
-            and adapter_for(Path(p).name, adapters)
-        )
         before: dict[str, Any] = {}
         after: dict[str, Any] = {}
         changed_files: set[str] = set()
         unread: list[str] = []
-        for rel in paths:
-            there, now_ = _on_disk(ws.root, rel)
-            oid = committed.get(rel)
-            if there and now_ is None:  # too large, a link, unreadable: not taken for deleted
-                if _unread_change(ws.root, rel, oid, source):
-                    unread.append(rel)
-                continue
-            if oid is not None and now_ is not None and blob_id(now_, oid) == oid:
-                continue  # unchanged: no git object read, nothing parsed
-            then = source.blob(oid, blob_limit(rel)) if oid is not None else b""
-            if then is None:  # HEAD's side is too large or binary; deleted since, it changed too
-                whole = source.blob(oid, sys.maxsize) if oid is not None and now_ is not None else None
-                if whole is None or now_ is None or not _same(whole, now_):
-                    unread.append(rel)
-                continue
-            if now_ is not None and _same(then, now_):
-                continue  # only line endings differ
-            ad = adapter_for(Path(rel).name, adapters)
+        for f in _edited(ws, source, path_prefix, only):
+            ad = adapter_for(Path(f.rel).name, adapters)
             assert ad is not None
-            old_syms = symbols_of(rel, then, ad) if oid is not None else {}
-            new_syms = symbols_of(rel, now_, ad) if now_ is not None else {}
-            if old_syms is None or new_syms is None:
-                unread.append(rel)
+            old_syms = symbols_of(f.rel, f.then, ad) if f.then is not None else {}
+            new_syms = symbols_of(f.rel, f.now, ad) if f.now is not None else {}
+            if (f.then is None and f.now is None) or old_syms is None or new_syms is None:
+                unread.append(f.rel)
                 continue
-            changed_files.add(rel)
+            changed_files.add(f.rel)
             before.update(old_syms)
             after.update(new_syms)
         # all changed files at once, as the walker compares a commit: a symbol moved to another file pairs

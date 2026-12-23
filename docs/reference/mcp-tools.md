@@ -336,7 +336,7 @@ Hotspots: symbols that change often and are large. Over the newest `commits` wal
 
 ## `impact`
 
-What a change affects. Give symbol_id, or diff (a unified diff of the working tree, e.g. `git diff --relative` run in the workspace folder; its new-side lines are read against the index). Returns changed symbols, their callers and the code that reads them within depth steps (affected, each with the changed symbol it reaches as via), the entry points among them (flows) and the tests to run, best first: changed (the test itself), coverage (ran a changed symbol; stale when measured before the file last changed), static and naming (linked to a changed symbol), reachable (linked to an affected caller). unindexed lists diff paths the index does not hold. unfollowed counts unbound calls named like a changed or affected symbol: callers the answer may be missing. hidden counts callers left out: disputed (a precise indexer did not confirm them; include_disputed follows them, with min_confidence low) and low_confidence (below min_confidence).
+What a change affects. Give one of symbol_id, uncommitted=true (the working folder's changes since the last commit: no diff to send) or diff (a unified diff of the working tree, e.g. `git diff --relative` run in the workspace folder; its new-side lines are read against the index). Returns changed symbols, their callers and the code that reads them within depth steps (affected, each with the changed symbol it reaches as via), the entry points among them (flows) and the tests to run, best first: changed (the test itself), coverage (ran a changed symbol; stale when measured before the file last changed), static and naming (linked to a changed symbol), reachable (linked to an affected caller). unindexed lists diff paths the index does not hold. unfollowed counts unbound calls named like a changed or affected symbol: callers the answer may be missing. hidden counts callers left out: disputed (a precise indexer did not confirm them; include_disputed follows them, with min_confidence low) and low_confidence (below min_confidence).
 
 | Parameter | Required | Description |
 |---|---|---|
@@ -347,6 +347,7 @@ What a change affects. Give symbol_id, or diff (a unified diff of the working tr
 | `min_confidence` |  |  |
 | `limit` |  |  |
 | `include_disputed` |  |  |
+| `uncommitted` |  |  |
 
 ## `index_status`
 

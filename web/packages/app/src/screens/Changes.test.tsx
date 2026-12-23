@@ -588,6 +588,29 @@ describe("changes", () => {
     expect(screen.queryByRole("button", { name: "All folders" })).toBeNull();
   });
 
+  it("leads to what the changes affect, while there are any", async () => {
+    const user = userEvent.setup();
+    const { history } = app("/changes");
+    await user.click(await screen.findByRole("button", { name: "What they affect" }));
+    await waitFor(() => expect(history.location.pathname).toBe("/impact"));
+    expect(history.location.search).toBe("?changes=true");
+    cleanup();
+    app("/changes", {
+      changes: {
+        ...structuredClone(CHANGES),
+        total: 0,
+        files: 0,
+        items: [],
+        elsewhere: [],
+        elsewhere_total: 0,
+        unread: [],
+        unread_total: 0,
+      },
+    });
+    await screen.findByText(/^No uncommitted changes since HEAD/);
+    expect(screen.queryByRole("button", { name: "What they affect" })).toBeNull();
+  });
+
   it("reads the list and the open diff again on Refresh, as both come from the files on disk", async () => {
     const user = userEvent.setup();
     const changes: Uncommitted = structuredClone(CHANGES);

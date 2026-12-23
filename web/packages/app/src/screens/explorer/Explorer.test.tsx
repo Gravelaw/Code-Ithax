@@ -15,6 +15,7 @@ import {
   splitDocstring,
   withCode,
 } from "@codeithax/ui-core/views/explorer/SymbolInspector.tsx";
+import { resetFilesPane } from "@codeithax/ui-core/views/files/FilesPane.tsx";
 import { countMarks } from "@codeithax/ui-core/views/notes/marks.tsx";
 import { focusManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory } from "@tanstack/react-router";
@@ -763,6 +764,84 @@ describe("explorer", () => {
     expect(screen.queryByRole("region", { name: /^File / })).toBeNull();
   });
 
+  it("keeps the folder or file picked in the address: Back, a link and another screen's way back show it (NAV-04)", async () => {
+    const user = userEvent.setup();
+    const history = createMemoryHistory({ initialEntries: ["/explorer"] });
+    setup("/explorer", { history });
+    const tree = await screen.findByRole("treegrid", { name: "Files" });
+    await user.click(await within(tree).findByText("web/"));
+    const folder = await screen.findByRole("region", { name: "Folder web" });
+    expect(history.location.search).toBe("?in=web");
+    // Picking the folder opens it in Files too.
+    expect(await within(tree).findByText("area.ts")).toBeTruthy();
+    await user.click(within(folder).getByRole("button", { name: "area.ts" }));
+    await screen.findByRole("region", { name: "File web/area.ts" });
+    const at = () => screen.getByRole("navigation", { name: "Location" }).textContent;
+    expect(at()).toBe("shapes/web/area.ts");
+    expect(document.title).toBe("area.ts · Explorer · Code-Ithax");
+    await user.click(screen.getByRole("button", { name: "Back" }));
+    await screen.findByRole("region", { name: "Folder web" });
+    expect(within(tree).getByText("web/").closest('[role="row"]')?.getAttribute("aria-selected")).toBe("true");
+    await user.click(screen.getByRole("button", { name: "Back" }));
+    expect(await screen.findByRole("region", { name: "Where to start" })).toBeTruthy();
+    // Its row is not picked any more, so a click opens it again.
+    const web = () => within(tree).getByText("web/").closest('[role="row"]') as HTMLElement;
+    await waitFor(() => expect(web().getAttribute("aria-selected")).toBe("false"));
+    // Nor does another screen lead back to it.
+    await user.click(screen.getByRole("link", { name: "Impact" }));
+    await screen.findByText(/What a change reaches/);
+    await user.click(screen.getByRole("link", { name: /^Explorer/ }));
+    expect(await screen.findByRole("region", { name: "Where to start" })).toBeTruthy();
+    expect(history.location.search).toBe("");
+    await user.click(await within(await screen.findByRole("treegrid", { name: "Files" })).findByText("web/"));
+    await screen.findByRole("region", { name: "Folder web" });
+    cleanup();
+    resetFilesPane();
+    const link = createMemoryHistory({ initialEntries: ["/explorer?in=web%2Farea.ts"] });
+    setup("", { history: link });
+    const file = await screen.findByRole("region", { name: "File web/area.ts" });
+    // Another screen and back to the bare Explorer: the file is still the one shown.
+    await user.click(screen.getByRole("link", { name: "Impact" }));
+    await screen.findByText(/What a change reaches/);
+    await user.click(screen.getByRole("link", { name: /^Explorer/ }));
+    await screen.findByRole("region", { name: "File web/area.ts" });
+    expect(link.location.search).toBe("?in=web%2Farea.ts");
+    expect(file.isConnected).toBe(false);
+    cleanup();
+    resetFilesPane();
+    // With a symbol open, a folder is picked in the tree only: the symbol stays.
+    const symbol = "?symbol=py%3Aapp%2Farea.py%3Atotal_area";
+    const open = createMemoryHistory({ initialEntries: ["/explorer", `/explorer${symbol}`], initialIndex: 1 });
+    setup("", { history: open });
+    await screen.findByRole("complementary", { name: "Inspector" });
+    await user.click(within(await screen.findByRole("treegrid", { name: "Files" })).getByText("web/"));
+    expect(open.location.search).toBe(symbol);
+    // Closed again, that folder opens with a click.
+    open.back();
+    await screen.findByRole("region", { name: "Where to start" });
+    await user.click(await within(await screen.findByRole("treegrid", { name: "Files" })).findByText("web/"));
+    await screen.findByRole("region", { name: "Folder web" });
+  });
+
+  it("leaves a folder the person folded alone when the files are read again", async () => {
+    const user = userEvent.setup();
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    setup("/explorer?in=web%2Farea.ts", { client });
+    const tree = await screen.findByRole("treegrid", { name: "Files" });
+    await within(tree).findByText("area.ts"); // opened down to the picked file
+    await user.click(within(tree).getByText("web/"));
+    await user.keyboard("{ArrowLeft}");
+    await waitFor(() => expect(within(tree).queryByText("area.ts")).toBeNull());
+    // An index pass: the same files, one of them read again.
+    act(() => {
+      client.setQueryData(["files", "w1"], (old: FileItem[] | undefined) =>
+        old?.map((f) => (f.path === "app/area.py" ? { ...f, status: "stale" as const } : f)),
+      );
+    });
+    expect(await screen.findByRole("region", { name: "Folder web" })).toBeTruthy();
+    expect(within(tree).queryByText("area.ts")).toBeNull();
+  });
+
   it("drops the picked folder when another workspace opens, though it has the same folder", async () => {
     const user = userEvent.setup();
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -1332,19 +1411,25 @@ describe("explorer", () => {
     await waitFor(() => expect(within(inspector).queryByText("Area sum")).toBeNull());
   });
 
-  it("bookmarks the selected symbol from its inspector and opens it in Bookmarks (ADPT-08)", async () => {
+  it("bookmarks the selected symbol without leaving it, then leads to the bookmark (ADPT-08)", async () => {
     const user = userEvent.setup();
     const history = createMemoryHistory({ initialEntries: ["/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area"] });
     const bookmarks: NonNullable<Options["bookmarks"]> = [];
-    setup("", { bookmarks, history });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    setup("", { bookmarks, history, client });
     const inspector = await screen.findByRole("complementary", { name: "Inspector" });
     await user.click(await within(inspector).findByRole("button", { name: "☆ Bookmark" }));
-    await waitFor(() => expect(history.location.pathname).toBe("/bookmarks"));
-    expect(history.location.search).toContain("mark=b1");
+    // The reader stays where they are: the button now says it is bookmarked, keeps the focus, and leads there.
+    const marked = await within(inspector).findByRole("button", { name: "Bookmarked: open in Bookmarks" });
     expect(bookmarks).toEqual([{ id: "b1", anchor_symbol: "py:app/area.py:total_area" }]);
-    // Back on the symbol, the button says it is bookmarked and leads to the bookmark.
-    history.back();
-    await user.click(await screen.findByRole("button", { name: "Bookmarked: open in Bookmarks" }));
+    expect(history.location.pathname).toBe("/explorer");
+    expect(document.activeElement).toBe(marked);
+    // Deleted elsewhere: the button adds one again.
+    bookmarks.splice(0);
+    await client.invalidateQueries({ queryKey: ["bookmarks"] });
+    await user.click(await within(inspector).findByRole("button", { name: "☆ Bookmark" }));
+    await user.click(await within(inspector).findByRole("button", { name: "Bookmarked: open in Bookmarks" }));
+    expect(bookmarks).toHaveLength(1);
     await waitFor(() => expect(history.location.search).toContain("mark=b1"));
   });
 

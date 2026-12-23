@@ -332,6 +332,34 @@ function LinkedSymbols({ ws, id }: { ws: string; id: string }) {
   );
 }
 
+/** From a failing test to the error it raised (TRACE-01), when its trace could be read: its path through the
+ * code and what may have caused it are on Errors. */
+function TestError({ ws, id }: { ws: string; id: string }) {
+  const api = useApi();
+  const navigate = useNavigate();
+  const errors = useQuery({
+    queryKey: ["errors", ws, "test", id],
+    queryFn: async () =>
+      must(
+        (
+          await api.GET("/api/v1/ws/{ws}/errors", {
+            params: { path: { ws }, query: { limit: 1, test_id: id } },
+          })
+        ).data,
+      ),
+  });
+  // An older server ignores `test_id`: its latest error may be another test's.
+  const error = errors.data?.items.find((e) => e.test_id === id);
+  if (!error) return null;
+  return (
+    <p>
+      <Button className="cx-link" onPress={() => navigate({ to: "/errors", search: { error: error.id } })}>
+        See the path to this error
+      </Button>
+    </p>
+  );
+}
+
 /** One test: its last result and message, where it is, and a button to run it again (TEST-04, TEST-05). */
 function TestDetails({ ws, test }: { ws: string; test: TestRow }) {
   const api = useApi();
@@ -377,6 +405,7 @@ function TestDetails({ ws, test }: { ws: string; test: TestRow }) {
       </p>
       {test.collect_error && <pre className="cx-code">{test.collect_error}</pre>}
       {test.last_message && <pre className="cx-code">{test.last_message}</pre>}
+      {failing(test) && <TestError ws={ws} id={test.id} />}
       <dl className="cx-kv">
         <dt>File</dt>
         <dd>

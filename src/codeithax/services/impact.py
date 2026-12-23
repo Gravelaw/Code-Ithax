@@ -14,7 +14,7 @@ from typing import Any
 from codeithax.core.errors import CodeIthaxError
 from codeithax.core.ids import SymbolId
 from codeithax.core.models import Confidence, EdgeKind
-from codeithax.services import testing
+from codeithax.services import history, testing
 from codeithax.services.flows import MAX_DEPTH
 from codeithax.services.workspaces import Workspace
 from codeithax.store.repo import Store
@@ -178,8 +178,11 @@ def _changed(ws: Workspace, files: dict[str, set[int]]) -> tuple[dict[str, list[
                 for sid, _, _ in syms:
                     out.setdefault(sid, [])
                 continue
-            around = sorted((b - a, not sid.endswith(":<module>"), sid) for sid, a, b in syms if a <= line <= b)
-            inner = [x for x in around if x[1]] or around
+            # Of two as long, the one inside: a notebook cell that is one function changes that function.
+            around = sorted(
+                (b - a, -len(sid), sid, not sid.endswith(":<module>")) for sid, a, b in syms if a <= line <= b
+            )
+            inner = [x for x in around if x[3]] or around
             if inner:
                 out.setdefault(inner[0][2], []).append(line)
     return out, sorted(p for p, lines in files.items() if p not in spans and _UNREAD not in lines)
@@ -199,36 +202,42 @@ def impact(
     min_confidence: Confidence = Confidence.MEDIUM,
     limit: int = 500,
     include_disputed: bool = False,
+    uncommitted: bool = False,
 ) -> dict[str, Any]:
-    """What a change affects: ``changed`` symbols (``symbol_id``, or those a ``diff`` touches), their callers
+    """What a change affects: ``changed`` symbols (``symbol_id``, or those a ``diff`` touches, or with
+    ``uncommitted`` those the working folder changed since the last commit), their callers
     within ``depth`` calls, and the code that reads them (a constant, or a function passed by name)
     (``affected``, each with the changed symbol it reaches, ``via``), the entry points
     among them (``flows``) and the ``tests`` to run. Tests come in tiers: ``changed`` (the test itself, or
     code of its file outside any test), ``coverage`` (their coverage ran a changed symbol, or one the change
     removed: ``removed`` lists those; ``stale`` when measured before the file last changed), ``static`` and
     ``naming`` (linked to a changed symbol), ``reachable`` (linked to an affected caller, or one itself).
-    ``unread`` lists files of a combined (merge) diff. ``unfollowed`` counts calls the index could not follow
+    ``unread`` lists files of a combined (merge) diff, or changed files that could not be read.
+    ``unfollowed`` counts calls the index could not follow
     whose name is that of a changed or affected symbol: callers this answer may be missing.
     ``hidden`` counts the callers within ``depth`` that the index has but this answer left out: ``disputed``
     (a precise indexer did not confirm them, IDX-07; ``include_disputed`` follows them) and
     ``low_confidence`` (below ``min_confidence``). At most
     ``limit`` changed symbols, callers and tests; ``truncated`` says a cap cut a list or the walk."""
-    if bool(symbol_id) == bool(diff):
-        raise CodeIthaxError("bad_request", "give exactly one of symbol_id or diff")
+    if [bool(symbol_id), bool(diff), uncommitted].count(True) != 1:
+        raise CodeIthaxError("bad_request", "give exactly one of symbol_id, diff or uncommitted")
     if not 1 <= depth <= MAX_DEPTH:
         raise CodeIthaxError("bad_request", f"depth must be 1 to {MAX_DEPTH}")
     if len(diff.encode()) > MAX_DIFF:
         raise CodeIthaxError("bad_request", f"diff over {MAX_DIFF} bytes")
     limit, store = max(1, min(limit, 2000)), ws.store
+    files: dict[str, set[int]] = {}
+    if uncommitted:
+        files, unread = history.uncommitted_lines(ws)
+        files |= {p: {_UNREAD} for p in unread}
     with store.snapshot():
         if symbol_id:
             if store.get_symbol(symbol_id) is None:
                 raise CodeIthaxError("not_found", f"no symbol {symbol_id}")
             changed: dict[str, list[int]] = {symbol_id: []}
             unindexed: list[str] = []
-            files: dict[str, set[int]] = {}
         else:
-            files = parse_diff(diff)
+            files = files if uncommitted else parse_diff(diff)
             changed, unindexed = _changed(ws, files)
         truncated = len(changed) > limit
         changed = dict(sorted(changed.items())[:limit])

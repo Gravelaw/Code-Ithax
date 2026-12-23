@@ -159,12 +159,13 @@ function WorkspaceCrumb({ ws, workspaces }: { ws: Workspace; workspaces: Workspa
   );
 }
 
-/** Where the person is: the workspace, then the open symbol's folders, file and name on the Explorer, or
- * the screen's name elsewhere. */
+/** Where the person is: the workspace, then the open symbol's folders, file and name on the Explorer (or the
+ * folders and name of the folder or file it shows), or the screen's name elsewhere. */
 function Location({ ws, workspaces, trail }: { ws: Workspace; workspaces: Workspace[]; trail: Visit[] }) {
   const wsId = ws.id;
   const location = useRouterState({ select: (s) => s.location });
-  const symbol = (location.search as { symbol?: unknown }).symbol;
+  const { symbol, in: within } = location.search as { symbol?: unknown; in?: unknown };
+  const place = location.pathname === "/explorer" && symbol === undefined && typeof within === "string" ? within : "";
   const screen = NAV.find((n) => location.pathname.startsWith(n.to))?.label;
   const loaded = useTrail((t) => t.shown[wsId]);
   const shown =
@@ -177,6 +178,14 @@ function Location({ ws, workspaces, trail }: { ws: Workspace; workspaces: Worksp
     parts.push(
       <span key="symbol" className="cx-crumb-here" aria-current="location">
         {shown.name}
+      </span>,
+    );
+  } else if (place) {
+    const names = place.split("/");
+    for (const n of names.slice(0, -1)) parts.push(<span key={`p:${parts.length}`}>{n}</span>);
+    parts.push(
+      <span key="place" className="cx-crumb-here" aria-current="location">
+        {names.at(-1)}
       </span>,
     );
   } else if (screen)
@@ -222,11 +231,13 @@ function useCanGoForward(history: RouterHistory): boolean {
   return history.location.state.__TSR_index < furthest;
 }
 
-/** The page's title, which names a browser tab and a history entry: the open symbol, then the screen. */
-export function pageTitle(pathname: string, symbol: unknown): string {
+/** The page's title, which names a browser tab and a history entry: the open symbol (or on the Explorer the
+ * folder or file shown), then the screen. */
+export function pageTitle(pathname: string, symbol: unknown, within?: unknown): string {
   const known = pathname === "/read" ? "Reading" : NAV.find((n) => pathname.startsWith(n.to))?.label;
   const screen = known ?? (pathname === "/" ? undefined : "Page not found");
-  const open = typeof symbol === "string" && symbol ? symbolName(symbol) : undefined;
+  const place = pathname === "/explorer" && typeof within === "string" ? within.split("/").at(-1) : undefined;
+  const open = typeof symbol === "string" && symbol ? symbolName(symbol) : place;
   return [open, screen, "Code-Ithax"].filter(Boolean).join(" · ");
 }
 
@@ -404,7 +415,10 @@ export function Shell() {
     select: ({ location: l }) => l.pathname === "/explorer" && Boolean((l.search as { symbol?: string }).symbol),
   });
   const page = useRouterState({
-    select: ({ location: l }) => pageTitle(l.pathname, (l.search as { symbol?: unknown }).symbol),
+    select: ({ location: l }) => {
+      const { symbol, in: within } = l.search as { symbol?: unknown; in?: unknown };
+      return pageTitle(l.pathname, symbol, within);
+    },
   });
   useEffect(() => {
     document.title = page;

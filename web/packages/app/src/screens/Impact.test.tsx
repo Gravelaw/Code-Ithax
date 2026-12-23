@@ -188,6 +188,55 @@ describe("impact", () => {
     expect(new URLSearchParams(history.location.search).get("symbol")).toBe("py:main.py:main");
   });
 
+  it("weighs the uncommitted changes without a diff to paste, from an address Back and a reload keep", async () => {
+    const user = userEvent.setup();
+    const { history, impacts } = app("/impact");
+    const mine = await screen.findByRole("button", { name: "Use my uncommitted changes" });
+    const show = () => screen.getByRole("button", { name: "Show impact" }) as HTMLButtonElement;
+    // The usual way in is the primary button, until a diff is there to weigh.
+    expect([mine.className, show().className, show().disabled]).toEqual(["cx-button cx-primary", "cx-button", true]);
+    await user.click(screen.getByRole("textbox", { name: "Diff" }));
+    await user.paste(DIFF);
+    expect([mine.className, show().className, show().disabled]).toEqual(["cx-button", "cx-button cx-primary", false]);
+    await user.click(mine);
+    expect(await screen.findByText("Impact of your uncommitted changes")).toBeTruthy();
+    expect(history.location.search).toBe("?changes=true");
+    await screen.findByRole("region", { name: "Tests to run" });
+    expect(impacts().at(-1)?.body).toMatchObject({ uncommitted: true, symbol_id: "", diff: "" });
+    expect(
+      screen.getByText("Changed but could not be read, so not followed: vendor/lib.py.", { exact: false }),
+    ).toBeTruthy();
+    // Back shows the form with the diff still in it.
+    history.back();
+    expect(((await screen.findByRole("textbox", { name: "Diff" })) as HTMLTextAreaElement).value).toBe(DIFF);
+    cleanup();
+    // From one symbol to everything changed.
+    const other = app("/impact?symbol=py%3Aapp%2Farea.py%3Aarea", { result: { ...RESULT, changed: [], removed: [] } });
+    await user.click(await screen.findByRole("button", { name: "Use my uncommitted changes" }));
+    expect(await screen.findByText("No function, class or other indexed code has uncommitted changes.")).toBeTruthy();
+    expect(other.history.location.search).toBe("?changes=true");
+    await user.click(screen.getByRole("button", { name: "Paste a diff instead" }));
+    await waitFor(() => expect(other.history.location.search).toBe(""));
+    expect(screen.queryByText("Impact of your uncommitted changes")).toBeNull();
+  });
+
+  it("shows a pasted diff's impact again on Back from what it opened, and says a test reaches the change itself", async () => {
+    const user = userEvent.setup();
+    const own = { ...(RESULT.tests[1] as ImpactResult["tests"][number]), via: "py:tests/test_main.py:test_main" };
+    const { history } = app("/impact", { result: { ...RESULT, tests: [own] } });
+    await user.click(await screen.findByRole("textbox", { name: "Diff" }));
+    await user.paste(DIFF);
+    await user.click(screen.getByRole("button", { name: "Show impact" }));
+    await screen.findByRole("region", { name: "Tests to run" });
+    // Not "Tests a caller · test_main", which names the test as its own caller.
+    expect(rows("Tests to run")[1]).toBe("test_main tests/test_main.py Reaches the changed code");
+    await user.click(within(screen.getByRole("region", { name: "Callers" })).getByRole("button", { name: /main/ }));
+    await waitFor(() => expect(history.location.pathname).toBe("/explorer"));
+    history.back();
+    await screen.findByRole("region", { name: "Tests to run" });
+    expect((screen.getByRole("textbox", { name: "Diff" }) as HTMLTextAreaElement).value).toBe(DIFF);
+  });
+
   it("weighs the symbol a link names, and says when nothing follows from it", async () => {
     const user = userEvent.setup();
     const none: ImpactResult = {

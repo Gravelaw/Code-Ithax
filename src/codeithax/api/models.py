@@ -555,6 +555,7 @@ class ErrorSummaryOut(BaseModel):
     count: int  # times this path was traced (TRACE-10)
     test_id: str | None = None  # the failing test it was captured from, last time (TRACE-01); None: pasted
     run_id: str | None = None  # that test run's job ID
+    test_status: str | None = None  # how that test ended the last time it ran; None: pasted, or test unknown
 
 
 class ErrorOut(ErrorSummaryOut):
@@ -1375,7 +1376,7 @@ class HiddenCallersOut(BaseModel):
 class ImpactOut(BaseModel):
     changed: list[ChangedOut]
     unindexed: list[str]
-    unread: list[str]  # files of a combined (merge) diff, not read
+    unread: list[str]  # files of a combined (merge) diff, or changed ones that could not be read
     removed: list[str]  # symbols the change removed that a test's coverage ran
     affected: list[AffectedOut]
     flows: list[ImpactFlowOut]
