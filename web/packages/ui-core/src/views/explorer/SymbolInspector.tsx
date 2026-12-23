@@ -1,7 +1,7 @@
 import { ApiError } from "@codeithax/api-client";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { Button, Menu, MenuItem, MenuTrigger, Popover, Tab, TabList, TabPanel, Tabs } from "react-aria-components";
 import { must, useApi } from "../../api.tsx";
 import { type Edge, RELATIONS, type SymbolDetail } from "../../model.ts";
@@ -10,9 +10,8 @@ import { BookmarkButton } from "../bookmarks/BookmarkParts.tsx";
 import { SymbolFlows } from "../Flows.tsx";
 import { type Mark, NoteMark, useNoteMarks } from "../notes/marks.tsx";
 import { SymbolNotes, useNotes } from "../notes/NoteParts.tsx";
-import { SyntaxText } from "../Syntax.tsx";
 import { StyleLabel, StylePanel, useNodeStyles } from "../styles/NodeStyles.tsx";
-import { highlight, langOf, type Tok } from "../syntax.ts";
+import { highlight, langOf } from "../syntax.ts";
 import { StatusDot, testName } from "../Tests.tsx";
 import { noTestsText, useTestsFound } from "../testsFound.ts";
 import { CallSuggestions } from "./CallSuggestions.tsx";
@@ -27,6 +26,7 @@ import { OpenInEditor } from "./OpenInEditor.tsx";
 import { References } from "./References.tsx";
 import { RunPanel } from "./RunPanel.tsx";
 import { runnable } from "./runnable.ts";
+import { SourceLine, useDefinition } from "./SourceNames.tsx";
 
 function EdgeRow({ edge, showKind, onSelect }: { edge: Edge; showKind: boolean; onSelect: (id: string) => void }) {
   return (
@@ -146,81 +146,10 @@ function Relations({
   );
 }
 
-// Names start with a letter or _, never right after a letter, digit or _ (so not inside 0x1f or 1e10).
-export const IDENT = /(?<![\p{L}\p{M}\p{N}_])[\p{L}_][\p{L}\p{M}\p{N}_]*/gu;
-
-/** A source line with each identifier clickable: a click asks the server what the name refers to. */
-function SourceLine({ toks = [], onName }: { toks: Tok[] | undefined; onName: (column: number) => void }) {
-  // Where each token starts in the line, in characters, for the columns of the names in its plain runs.
-  const starts: number[] = [];
-  let width = 0;
-  for (const t of toks) {
-    starts.push(width);
-    width += Array.from(t.t).length;
-  }
-  return (
-    <SyntaxText toks={toks} plain={(text, i) => <Names key={i} text={text} from={starts[i] ?? 0} onName={onName} />} />
-  );
-}
-
-/** A run of code whose names go to their definition; `from` is the run's first column, 0-based. */
-function Names({ text, from, onName }: { text: string; from: number; onName: (column: number) => void }) {
-  const parts: ReactNode[] = [];
-  let last = 0;
-  for (const m of text.matchAll(IDENT)) {
-    const at = m.index ?? 0;
-    if (at > last) parts.push(text.slice(last, at));
-    // The server counts columns in characters, 1-based; Array.from counts code points, not UTF-16 units.
-    const column = from + Array.from(text.slice(0, at)).length + 1;
-    parts.push(
-      // Out of the Tab order: every name in a block would be a stop. Keyboard users get the same
-      // targets from the Relations and References lists.
-      <button key={at} type="button" tabIndex={-1} className="cx-ident" onClick={() => onName(column)}>
-        {m[0]}
-      </button>,
-    );
-    last = at + m[0].length;
-  }
-  if (last < text.length) parts.push(text.slice(last));
-  return <>{parts}</>;
-}
-
 /** The symbol's own lines from the file (GET /source), numbered as in the editor. */
 function SourceView({ ws, symbol, onSelect }: { ws: string; symbol: SymbolDetail; onSelect: (id: string) => void }) {
   const api = useApi();
-  const [note, setNote] = useState<string>();
-  const latest = useRef(0);
-  const goTo = useMutation({
-    mutationFn: async ({ line, column }: { line: number; column: number; click: number }) =>
-      must(
-        (
-          await api.GET("/api/v1/ws/{ws}/definition", {
-            params: { path: { ws }, query: { path: symbol.path, line, column } },
-          })
-        ).data,
-      ),
-    onSuccess: (d, vars) => {
-      if (vars.click !== latest.current) return; // a later click has been made since
-      if (d.symbol && d.symbol.id !== symbol.id && d.match !== "none") {
-        setNote(undefined);
-        onSelect(d.symbol.id);
-      } else if (d.symbol) {
-        // Resolved to this same symbol: its own name, or a recursive call.
-        setNote(
-          d.match === "reference" ? `${d.name} calls this symbol itself.` : `${d.name ?? "This"} is defined here.`,
-        );
-      } else if (d.match === "reference") {
-        setNote(`${d.name} is ${d.how === "external" ? "from a library" : "not resolved by the index"}.`);
-      } else if (d.match === "definition") {
-        setNote(`${d.name ?? "This"} is defined here.`);
-      } else {
-        setNote(d.name ? `No definition found for ${d.name}.` : undefined);
-      }
-    },
-    onError: (e, vars) => {
-      if (vars.click === latest.current) setNote(`Could not look up that name. ${e.message}`);
-    },
-  });
+  const { note, goTo } = useDefinition(ws, symbol, onSelect);
   const source = useQuery({
     queryKey: ["source", ws, symbol.path, symbol.start_line, symbol.end_line],
     queryFn: async () => {
@@ -286,13 +215,7 @@ function SourceView({ ws, symbol, onSelect }: { ws: string; symbol: SymbolDetail
                   <NoteMark mark={lineMarks.get(n)} />
                 </span>
               )}
-              <SourceLine
-                toks={line}
-                onName={(column) => {
-                  latest.current += 1;
-                  goTo.mutate({ line: n, column, click: latest.current });
-                }}
-              />
+              <SourceLine toks={line} onName={(column) => goTo(n, column)} />
               {"\n"}
             </span>
           ))}

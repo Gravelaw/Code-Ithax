@@ -231,3 +231,47 @@ def test_ranking_and_folding_edges(tmp_path: Path) -> None:
     area = ids("area")
     assert area.index("ts:app/geo.ts:geo.area") < area.index("ts:app/shape.ts:Shape.area")
     st.close()
+
+
+def test_files_are_found_by_any_part_of_their_path_best_first(services: Services, tmp_path: Path) -> None:
+    root = tmp_path / "shop"
+    for path in (
+        "shop/orders/repo.py",
+        "shop/repo_base.py",
+        "shop/old_repo.py",
+        "repo/zebra.py",
+        "tests/test_repo.py",
+        "s/repo.pyi",
+        "fixtures/repo.py",
+        "shop/100%_done.py",
+        "shop/other.py",
+    ):
+        (root / path).parent.mkdir(parents=True, exist_ok=True)
+        (root / path).write_text("x = 1\n")
+    wid = _ws(services, root)
+
+    def find(query: str, limit: int = 20) -> list[str]:
+        return [i["path"] for i in services.find_files(wid, query, limit)["items"]]
+
+    # Names that start with it (code before fixtures), then names that have it, then a folder of that name.
+    assert find("repo") == [
+        "s/repo.pyi",
+        "shop/repo_base.py",
+        "shop/orders/repo.py",
+        "fixtures/repo.py",
+        "shop/old_repo.py",
+        "tests/test_repo.py",
+        "repo/zebra.py",
+    ]
+    # The end of a path as typed comes first, whatever is shorter; every word must be in the path.
+    assert find("Repo.py")[:3] == ["shop/orders/repo.py", "fixtures/repo.py", "s/repo.pyi"]
+    assert find("orders/repo.py") == ["shop/orders/repo.py"]
+    assert find("base shop") == ["shop/repo_base.py"]
+    # % and _ are themselves, not wildcards.
+    assert find("0%_d") == ["shop/100%_done.py"] and find("r%o") == [] and find("t_er") == []
+    assert find("repo", 1) == ["s/repo.pyi"]
+    [hit] = services.find_files(wid, "other")["items"]
+    assert hit == {"path": "shop/other.py", "lang": "py", "symbol_id": "py:shop/other.py:<module>"}
+    assert services.get_symbol(wid, hit["symbol_id"])["kind"] == "module"
+    with pytest.raises(CodeIthaxError, match="query is empty"):
+        services.find_files(wid, "  ")

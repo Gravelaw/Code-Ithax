@@ -10,6 +10,7 @@ export const CONFIDENCE_MARK: Record<Confidence, string> = { high: "", medium: "
 export const RESOLVER_WORDS: Record<string, string> = {
   naming: "name match",
   treesitter: "read from the code",
+  static: "followed from the test",
   jedi: "Jedi",
   scip: "SCIP",
   lsp: "language server",
@@ -22,6 +23,7 @@ export const RESOLVER_WORDS: Record<string, string> = {
 export const FOUND_BY: Record<string, string> = {
   naming: "comparing names across the project",
   treesitter: "reading the code, without running it",
+  static: "following the calls and uses the test makes",
   jedi: "Jedi, a tool that works out what each Python name refers to",
   scip: "a SCIP index, which the language's own compiler tools write",
   lsp: "the language server, the tool editors use for Go to definition",
