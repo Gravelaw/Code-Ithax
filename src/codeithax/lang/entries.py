@@ -177,7 +177,8 @@ def _py_mount(call: Node, prefixes: dict[tuple[int, str], str], constants: dict[
         return None
     how, given = _text(fn.child_by_field_name("attribute")), _positional(args)
     if how == "mount":
-        path, router = (given[0], given[1]) if len(given) > 1 else (None, None)
+        path, router = (*given, None, None)[:2]
+        path, router = path or _keyword(args, "path"), router or _keyword(args, "app")
     elif how in {"include_router", "register_blueprint"}:
         flask = how == "register_blueprint"
         router = given[0] if given else _keyword(args, "blueprint" if flask else "router")
@@ -200,8 +201,8 @@ def _py_mount(call: Node, prefixes: dict[tuple[int, str], str], constants: dict[
 
 
 def _py_decorator(
-    dec: Node, found: set[str], prefixes: dict[tuple[int, str], str]
-) -> tuple[str, str, str, str | None, str] | None:
+    dec: Node, found: set[str], prefixes: dict[tuple[int, str], str], facts: FileFacts
+) -> tuple[str, str, str, Router | None, str] | None:
     """(kind, framework, detail, router, what is written of the route) for a route or CLI decorator, else None."""
     expr = dec.named_children[0] if dec.named_children else None
     args = None
@@ -213,7 +214,8 @@ def _py_decorator(
     first = _positional(args)
     path = _string(first[0]) if first else None
     web = [f for f in ("fastapi", "flask") if f in found]
-    router, prefix = _py_router(dec, _text(expr.child_by_field_name("object")), prefixes)
+    made, prefix = _py_router(dec, _text(expr.child_by_field_name("object")), prefixes)
+    router = made or _imported(dec, facts)
     if attr in _PY_ROUTE and web and path is not None and (path.startswith("/") or (router and not path)):
         method = {"route": _py_methods(args), "api_route": _py_methods(args), "websocket": "WS"}.get(attr, attr.upper())
         return "route", web[0], f"{method} {prefix + path or UNREAD}", router, f"{method} {path}"
@@ -485,11 +487,10 @@ def python_entries(root: Node, facts: FileFacts) -> None:
         if node.type == "decorated_definition":
             key = at.get((line, node.start_point[1]))
             for dec in (c for c in node.named_children if c.type == "decorator"):
-                hit = _py_decorator(dec, found, prefixes) if key else None
+                hit = _py_decorator(dec, found, prefixes, facts) if key else None
                 if hit:
                     kind, framework, detail, router, written = hit
-                    by = router or (_imported(dec, facts) if kind == "route" else None)
-                    facts.entries.append(EntryFact(kind, framework, detail, line, key, router=by, written=written))
+                    facts.entries.append(EntryFact(kind, framework, detail, line, key, router=router, written=written))
                     break
         elif node.type == "if_statement":
             top = node.parent is not None and node.parent.type == "module"
@@ -535,7 +536,8 @@ def js_entries(root: Node, facts: FileFacts) -> None:
         path = _string(args[0]) if args else None
         if method == "use" and args:
             plain, prefix = _js_prefix(args, facts, root)
-            for a in args if plain else args[1:]:
+            given = args if plain else args[1:]
+            for a in (n for g in given for n in (g.named_children if g.type == "array" else [g])):
                 required = _js_required(a, facts)
                 if required or a.type in _JS_NAMES:
                     facts.mounts.append(MountFact(required or _js_at(a), _js_at(on), prefix))

@@ -8,7 +8,8 @@ import re
 import shutil
 import threading
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import asdict
 from pathlib import Path, PurePosixPath
 from typing import Any, ClassVar
@@ -23,7 +24,13 @@ from codeithax.core.models import Confidence, EdgeKind, Resolver, SymbolKind
 from codeithax.graph import export as graph_export
 from codeithax.index.ignore import IgnoreRules
 from codeithax.index.indexer import IndexReport, default_adapters, index_workspace
-from codeithax.index.upgrade import UpgradeReport, upgrade_calls, upgrade_with_lsp, upgrade_with_scip
+from codeithax.index.upgrade import (
+    UpgradeReport,
+    upgrade_calls,
+    upgrade_with_lsp,
+    upgrade_with_pyright,
+    upgrade_with_scip,
+)
 from codeithax.index.watcher import Watcher
 from codeithax.lang.notebook import NOTEBOOK_MAX_BYTES, source_text
 from codeithax.llm import client as llm_client
@@ -82,6 +89,7 @@ CAPABILITIES = [
     "graph.modules",
     "jobs",
     "index.precise",
+    "index.pyright",
     "events.seq",
     "nav.editor",
     "tests.run",
@@ -208,6 +216,10 @@ class Services:
             overview = ws.store.index_overview()
         scip = ws.store.last_job("scip")
         scip_at = scip.finished_at if scip and ws.store.has_evidence(Resolver.SCIP) else None
+        pyright = ws.store.last_job("pyright")
+        pyright_at = pyright.finished_at if pyright else None
+        if not ws.store.has_evidence(Resolver.LSP, "py", pyright_at):  # one symbol's check records it too (ADR-72)
+            pyright_at = None
         return {
             **self._ws_info(ws),
             **overview,
@@ -215,7 +227,7 @@ class Services:
             "index_bytes": sum(
                 f.stat().st_size for n in ("index.db", "index.db-wal") if (f := ws.data_dir / n).is_file()
             ),
-            "precise": {"jedi": self.precise, "scip_at": scip_at},
+            "precise": {"jedi": self.precise, "scip_at": scip_at, "pyright_at": pyright_at},
             "git_branch": _git_branch(ws.root),
         }
 
@@ -436,6 +448,37 @@ class Services:
 
         return {"job_id": self.jobs.submit(ws.id, ws.store, "lsp", run, {"id": symbol_id}, started_by, exclusive=False)}
 
+    def start_pyright(self, wid: str, started_by: str = "user") -> dict[str, Any]:
+        """Check every Python call and read with pyright (or basedpyright), as a ``pyright`` job (ADR-93): a second
+        checker beside Jedi, run on request. It reads the project's configuration, so the workspace must be trusted."""
+        if started_by not in {"user", "agent"}:
+            raise CodeIthaxError("bad_request", "started_by must be user or agent")
+        ws = self.workspaces.get(wid)
+        if not ws.trusted:
+            self.lsp.close_workspace(ws.id)
+        ws.require_trust("Starting a language server")
+
+        @contextmanager
+        def lease() -> Iterator[lsp.LspClient]:
+            if not ws.trusted:  # it may be withdrawn at any file of a long run
+                self.lsp.close_workspace(ws.id)
+                raise JobFailed("the workspace is no longer trusted", "untrusted")
+            with self.lsp.lease(ws.id, ws.root, "py") as client:
+                yield client
+
+        def run(ctx: JobContext) -> dict[str, Any]:
+            try:
+                rep = upgrade_with_pyright(ws.root, ws.store, ws.index_lock, lease, ctx.progress, ctx.cancelled)
+            except lsp.LspMissing as e:
+                raise JobFailed(str(e), "environment") from e
+            except (lsp.LspError, OSError) as e:
+                raise JobFailed(f"the language server failed: {e}", "environment") from e
+            finally:  # what was recorded before a failure or a stop is in the index too
+                self.bus.publish("index.updated", ws.id, counts=ws.store.counts())
+            return asdict(rep)
+
+        return {"job_id": self.jobs.submit(ws.id, ws.store, "pyright", run, {}, started_by)}
+
     @staticmethod
     def _precise_owed(ws: Workspace) -> bool:
         """Whether files may hold calls no upgrade has checked: no precise job ever ran in this workspace
@@ -599,6 +642,8 @@ class Services:
             return self.start_index(wid)
         if job_type == "precise":
             return self.start_precise(wid, fresh_only=True)
+        if job_type == "pyright":
+            return self.start_pyright(wid)
         if job_type == "scip":
             return self.start_scip(wid, params.get("langs"))
         if job_type == "tests.discover":

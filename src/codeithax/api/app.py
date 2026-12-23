@@ -335,6 +335,12 @@ def create_app(services: Services, token: str, port: int, webui: Path = WEBUI) -
         chosen = [x for x in (langs or "").split(",") if x] or None
         return await call(services.start_scip, ws, chosen, started_by)
 
+    @app.post("/api/v1/ws/{ws}/precise/pyright")
+    async def precise_pyright(ws: str, started_by: str = "user") -> dict[str, Any]:
+        """Check every Python call and read with pyright or basedpyright, and upgrade or dispute those edges, as a
+        ``pyright`` job (ADR-93; trusted workspaces only)."""
+        return await call(services.start_pyright, ws, started_by)
+
     @app.post("/api/v1/ws/{ws}/precise/lsp")
     async def precise_lsp(ws: str, id: str, started_by: str = "user") -> dict[str, Any]:
         """Ask the language server (pyright, typescript-language-server, clangd) where the calls and reads

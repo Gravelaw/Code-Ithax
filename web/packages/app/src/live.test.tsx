@@ -289,6 +289,7 @@ describe("job end", () => {
     for (const [seq, type] of [
       [5, "precise"],
       [6, "scip"],
+      [7, "pyright"],
     ] as const) {
       for (const k of edges) client.setQueryData(k, {});
       expect(edges.map(stale)).toEqual(edges.map(() => false));

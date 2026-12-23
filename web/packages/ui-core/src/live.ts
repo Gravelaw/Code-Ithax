@@ -51,6 +51,7 @@ export function useLiveJob(workspace: string, type: string): Job | undefined {
 const VERB: Record<string, string> = {
   index: "Indexing",
   precise: "Checking calls with Jedi",
+  pyright: "Checking calls with Pyright",
   lsp: "Checking calls with a language server",
   scip: "Checking calls with SCIP indexers",
   summary: "Writing a summary",
@@ -255,7 +256,7 @@ export function applyEvent(
 }
 
 /** The checks that confirm, dispute or rebind edges. */
-const EDGE_JOBS = new Set(["precise", "scip", "lsp"]);
+const EDGE_JOBS = new Set(["precise", "pyright", "scip", "lsp"]);
 /** Keeps the event stream open while the app is signed in. On connect and on resync the job list
  * is reloaded and old watcher states dropped, since events may have been missed (ADR-19). */
 export function useLiveEvents(
