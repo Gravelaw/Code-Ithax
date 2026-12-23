@@ -27,6 +27,7 @@ import { References } from "./References.tsx";
 import { RunPanel } from "./RunPanel.tsx";
 import { runnable } from "./runnable.ts";
 import { SourceLine, useDefinition } from "./SourceNames.tsx";
+import { SymbolDocs } from "./SymbolDocs.tsx";
 import { SymbolFlows } from "./SymbolFlows.tsx";
 
 function EdgeRow({ edge, showKind, onSelect }: { edge: Edge; showKind: boolean; onSelect: (id: string) => void }) {
@@ -504,6 +505,7 @@ export function SymbolInspector({
           {(summary.length > SUMMARY_SHOWN ? s.docstring : more) && (
             <p className="cx-reading">{withCode(summary.length > SUMMARY_SHOWN ? (s.docstring ?? "") : more)}</p>
           )}
+          <SymbolDocs key={`docs-${s.id}`} ws={ws} id={s.id} />
           <SourceView key={s.id} ws={ws} symbol={s} onSelect={onSelect} />
         </TabPanel>
         <TabPanel id="references">

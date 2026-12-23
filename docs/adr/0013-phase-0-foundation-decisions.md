@@ -3579,14 +3579,16 @@ helper in `benchmarks/` with any other name. Ruled out: reading `asv.conf.json` 
      handlers are left there is no link: a wrong step costs a reader more than a missing one. In `/users${more}`
      the code may add a query or more of the word, so both are tried. Two kinds of route are left out: one that
      takes every path (`/{path:path}`, the page of a single-page app), which would take each request whose real
-     route has a prefix the index does not know; and one declared in a test file, which answers that test only.
+     route has a prefix the index does not know (one below a prefix, `/api/{rest:path}`, is left out where another
+     route fits the end of the request); and one declared in a test file, which answers that test only.
   3. The link is a `calls` edge from the calling symbol to the handler, medium confidence, resolver `route`. So
      Callers, Flows, Impact, Explore and the tests of a handler follow it without knowing of it. It stands beside
      what the name itself means: a client of the project (`http.get`) keeps its own call, and a precise answer for
      the name does not remove the link. Go to definition on the method leads to the handler when the name is no
      symbol of the project. The method's name is never matched by name alone.
   4. A route on a FastAPI `APIRouter(prefix=...)` or Flask `Blueprint(url_prefix=...)` of the same file has the
-     prefix in its path, in Flows too.
+     prefix in its path, in Flows too. A prefix that the code works out shows as `…` and gets no request
+     (index version 52).
 - Consequences: on this repository 177 of 184 requests are linked. Three of the others go to the Jupyter
   extension, whose routes are not read, three to the page that takes every path, and one works out its last
   segment. Matching takes about 30 ms a pass here.
@@ -3595,3 +3597,28 @@ helper in `benchmarks/` with any other name. Ruled out: reading `asv.conf.json` 
 - Rules out: matching the end of a path when the whole does not fit (`/items` is in many routers); guessing
   between two servers; a new edge kind, which every reader of the graph would have to learn; and, for now, requests
   in Python, whose tests already reach handlers through coverage and runtime calls.
+
+## ADR-91 Documents that name a symbol are listed with it
+
+- Status: accepted (2026-12-23).
+- Problem: why code is as it is stands in decision records and guides, and nothing led there from the code. A
+  reader had to know that a document exists, and an agent read whole documents to find one paragraph.
+- Decision:
+  1. `GET /symbol/docs` (MCP `get_symbol_docs`, a folded list above the code in the inspector) gives the passages
+     of the workspace's Markdown and reStructuredText files that name a symbol: the paragraph, list item or table
+     row, with its section, line and document. One per section; those whose heading has the name come first.
+  2. A name is what a document sets as code (`Store.replace`, `store/repo.py`, `load_all()`), or a project file it
+     links to, outside fenced examples. Prose is not searched: `index` is a word before it is a function. A bare
+     name counts only when it looks like code: with an underscore, capitals inside, or a call's brackets.
+  3. A name counts for a symbol only when it ends that symbol's own path or dotted name and no other symbol's.
+     Tests, generated files and sample projects are no rivals of the project's own code. In C++ `::` joins a name
+     as `.` does; overloads, a declaration and its definition share their passages, and a class's name is not its
+     constructor's.
+  4. Documents are read on request and kept in memory while they are unchanged on disk; the folders are walked
+     again after five seconds at the soonest. Files git ignores, links and files over 2 MB are not read, and at most
+     3,000 documents are, of one no more than its first 50,000 names. Nothing is stored, so there is no schema change, and the text never enters the code graph.
+- Consequences: on this repository 68 documents hold 5,800 names; the first request takes 0.1 s, the next ones well
+  under a millisecond of matching. A document is as right as its author: a passage may describe code that has
+  changed since, and nothing says so.
+- Rules out: documents as nodes of the graph or steps of Explore, whose reading paths are made of code; a guess at
+  what a name with two owners means; and sending documents to a model.

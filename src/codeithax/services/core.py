@@ -39,6 +39,7 @@ from codeithax.services import (
     call_suggest,
     clusters,
     concepts,
+    doc_links,
     editor,
     error_graph,
     errors,
@@ -108,6 +109,7 @@ class Services:
         self.watch = watch  # re-index saved files in every open workspace (IDX-06)
         self.precise = precise  # after each index pass, upgrade changed files' Python calls with Jedi (IDX-07)
         self._watchers: dict[str, Watcher] = {}
+        self._docs: dict[str, doc_links.DocIndex] = {}
         self._llm_lock = threading.Lock()
         self._llm_job: tuple[str, str, str, str] | None = None  # the latest LLM job: id, type, workspace, target
         self.lsp = lsp.LspPool(keep=self._may_run_servers)  # kept running between lookups (ADR-72)
@@ -221,6 +223,7 @@ class Services:
         """Close a workspace and delete its index (ADR-71). state.db (notes, test runs, approvals) and the
         per-user settings stay unless ``purge``, so opening the folder again brings them back."""
         ws = self.workspaces.detach(wid)  # no new request finds it
+        self._docs.pop(wid, None)
         watcher = self._watchers.pop(wid, None)
         if watcher is not None:
             watcher.stop()
@@ -1573,6 +1576,17 @@ class Services:
         ws = self.workspaces.get(wid)
         with ws.store.snapshot():
             return start_here.start_here(ws, path)
+
+    def symbol_docs(self, wid: str, symbol_id: str, limit: int = 20) -> dict[str, Any]:
+        """The passages of the project's documents that name a symbol (DOC-08, ADR-91)."""
+        self._check_id(symbol_id)
+        if not 1 <= limit <= 100:
+            raise CodeIthaxError("bad_request", "limit must be between 1 and 100")
+        ws = self.workspaces.get(wid)
+        symbol = ws.store.get_symbol(symbol_id)
+        if symbol is None:
+            raise CodeIthaxError("not_found", f"no symbol {symbol_id}")
+        return doc_links.docs_for(ws, self._docs.setdefault(ws.id, doc_links.DocIndex()), symbol, limit)
 
     def explore(
         self,

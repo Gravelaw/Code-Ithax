@@ -2008,6 +2008,10 @@ class Store:
         rows = self._read(self._SYMBOL_SELECT + " WHERE n.s=? AND f.lang=?", (name, lang))
         return [self._symbol(r) for r in rows]
 
+    def symbols_called(self, name: str) -> list[SymbolRow]:
+        """Every symbol with exactly this name, in any language."""
+        return [self._symbol(r) for r in self._read(self._SYMBOL_SELECT + " WHERE n.s=?", (name,))]
+
     def symbols_around(self, path: str, line: int) -> list[SymbolRow]:
         """Symbols of a file whose span holds ``line``, outermost first."""
         rows = self._read(

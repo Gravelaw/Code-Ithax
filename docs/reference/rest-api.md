@@ -103,6 +103,7 @@ schema is `web/packages/api-client/openapi.json` in the repository.
 | GET | `/api/v1/ws/{ws}/symbol/blocks` | A symbol's inner blocks (if, for, while, do, try, with, match, switch) in source order, each with its block path (as in `<symbol id>/if[2]/for[1]`), kind and lines, read from the file now (ADR-49). |
 | GET | `/api/v1/ws/{ws}/symbol/call-suggestions` | A symbol's suggested call targets from the LLM, newest answer first; each a suggestion, kept apart from the edges (TRACE-09). |
 | GET | `/api/v1/ws/{ws}/symbol/calls` | Callers (dir=in) or callees (dir=out) of a symbol, to a depth of at most 5. |
+| GET | `/api/v1/ws/{ws}/symbol/docs` | The passages of the project's documents (Markdown, reStructuredText) that name a symbol, or link to its file for a module: only where the name can mean nothing else (DOC-08, ADR-91). |
 | GET | `/api/v1/ws/{ws}/symbol/edges` | Edges |
 | POST | `/api/v1/ws/{ws}/symbol/suggest-calls` | Ask the LLM set by `codeithax llm` which function each of a symbol's low-confidence or unresolved calls reaches, as a cancellable ``suggest_calls`` job (TRACE-09, ADR-78). The model gets the symbol's redacted code and the indexed candidates of each call's name; its picks are stored as suggestions and never change the graph. ``unsupported`` with no LLM set up; ``bad_request`` when no call has a target to choose; ``busy`` while the model works on another request. |
 | GET | `/api/v1/ws/{ws}/symbols` | Symbol search. ``kind`` and ``lang`` may repeat, and each value may be a comma-separated list. |

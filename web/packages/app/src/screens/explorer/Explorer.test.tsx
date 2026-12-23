@@ -45,6 +45,7 @@ type Options = {
   workspaces?: { id: string; name: string; root: string }[];
   definition?: Record<string, unknown>;
   docstring?: string; // the symbol's docstring, in place of sym()'s one line
+  docs?: { path: string; line: number; heading: string; text: string }[] | 500; // passages that name the symbol
   stale?: boolean;
   symbolStatus?: number;
   extraEdge?: boolean;
@@ -154,6 +155,8 @@ function setup(path = "/explorer", opts: Options = {}) {
         }
         case "/api/v1/ws/w1/symbols":
           return { items: [sym("total_area")] };
+        case "/api/v1/ws/w1/symbol/docs":
+          return opts.docs === 500 ? {} : { items: opts.docs ?? [], total: opts.docs?.length ? 3 : 0 };
         case "/api/v1/ws/w1/tests/status":
           return { symbols: { "py:main.py:run": "failing", "py:app/area.py:area": "passing" } };
         case "/api/v1/ws/w1/tests/for":
@@ -657,7 +660,9 @@ function setup(path = "/explorer", opts: Options = {}) {
                     ? 500
                     : url.pathname.endsWith("/history") && opts.git?.status
                       ? opts.git.status
-                      : 200;
+                      : url.pathname.endsWith("/symbol/docs") && opts.docs === 500
+                        ? 500
+                        : 200;
     const problem = status === 422 ? { status, detail: "cannot start 'nano-x': not found" } : { status };
     return new Response(JSON.stringify(status === 200 ? body : problem), {
       status,
@@ -2357,5 +2362,35 @@ describe("inspector header helpers", () => {
     expect(summary.className).toBe("cx-symbol-summary");
     expect(summary.textContent?.length).toBeGreaterThan(SUMMARY_SHOWN);
     expect(inspector.querySelector(".cx-reading")?.textContent).toBe(long);
+  });
+
+  it("lists above the code what the project's docs say of the symbol, and nothing when they do not name it", async () => {
+    const user = userEvent.setup();
+    const at = "/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area";
+    setup(at, {
+      docs: [
+        { path: "docs/adr.md", line: 12, heading: "Why areas", text: "`total_area` rounds up." },
+        { path: "README.md", line: 3, heading: "", text: "Start with `total_area`." },
+      ],
+    });
+    const inspector = await screen.findByRole("complementary", { name: "Inspector" });
+    await user.click(await within(inspector).findByText("Named in 3 sections of the project's docs"));
+    const rows = within(within(inspector).getByRole("list", { name: "In the project's docs" })).getAllByRole(
+      "listitem",
+    );
+    expect(rows.map((r) => r.textContent)).toEqual([
+      "Why areas docs/adr.md:12total_area rounds up.",
+      "README.md README.md:3Start with total_area.",
+    ]);
+    expect(rows[0]?.querySelector("code")?.textContent).toBe("total_area");
+    expect(within(inspector).getByText("The first 2 are shown.")).toBeTruthy();
+    cleanup();
+    setup(at);
+    await screen.findByRole("complementary", { name: "Inspector" });
+    await screen.findByText(/Click a name to go to its definition/);
+    expect(screen.queryByText(/of the project's docs/)).toBeNull();
+    cleanup();
+    setup(at, { docs: 500 });
+    expect(await screen.findByText(/Could not look in the docs\./)).toBeTruthy();
   });
 });

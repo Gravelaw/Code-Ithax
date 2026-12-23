@@ -59,6 +59,9 @@ class Resolver(IntEnum):
     ROUTE = 7  # a request's path matched to a route (ADR-90): beside the tiers, not above them
 
 
+UNREAD = "…"  # in an entry point's route, before the path: a prefix that the code works out
+
+
 CODE_TABLES: dict[str, type[IntEnum]] = {
     "symbol_kind": SymbolKind,
     "edge_kind": EdgeKind,

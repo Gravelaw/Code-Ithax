@@ -15,6 +15,8 @@ from __future__ import annotations
 import re
 import sqlite3
 
+from codeithax.core.models import UNREAD
+
 # A parameter: FastAPI `{id}`, Flask and Django `<int:id>`, Express `:id`. One of type path takes the rest.
 _PARAM = re.compile(r"\{[^{}*]*\}|<[^<>]*>|(?<![\w:}>]):\w+")
 _REST = re.compile(r"\{\w+:path\}|<path:\w+>")
@@ -29,7 +31,8 @@ def _segments(path: str) -> list[str]:
 
 def _route(detail: str) -> tuple[frozenset[str], list[str]] | None:
     """An entry point's detail, `GET|POST /users/{id}` or Django's `users/<int:id>/`, as its methods (none:
-    any) and segments, ``{}`` for a parameter and ``{*}`` for one that takes the rest."""
+    any) and segments, ``{}`` for a parameter and ``{*}`` for one that takes the rest. A prefix that was not read
+    is a segment, ``UNREAD``, that no request has."""
     head, space, rest = detail.partition(" ")
     methods, path = (frozenset(head.split("|")), rest) if space else (frozenset[str](), detail)
     path = _PARAM.sub("{}", _REST.sub("{*}", path))
@@ -69,6 +72,18 @@ def _fits_segment(route: str, asked: str) -> bool:
     return re.fullmatch(".+".join(map(re.escape, route.split("{}"))), asked) is not None
 
 
+def _fits_end(routes: list[tuple[int, list[str]]], paths: list[list[str]]) -> bool:
+    """Whether a route that spells out a segment fits the end of a request: its own prefix may be missing."""
+    ends = [route[1:] if route[0] == UNREAD else route for _, route in routes]
+    return any(
+        _fits(end, p[start:])  # only one that takes the rest fits more segments than it has
+        for end in ends
+        if end and _written(end)[0]
+        for p in paths
+        for start in range(1, len(p) - len(end) + 1)
+    )
+
+
 def wanted_requests(c: sqlite3.Connection) -> set[Link]:
     """Every link from a request to the handler of its route that the index implies now."""
     asked = c.execute(
@@ -90,13 +105,16 @@ def wanted_requests(c: sqlite3.Connection) -> set[Link]:
         key = (str(method), str(path))
         if key not in best:
             paths = _asked(key[1])
+            answers = [(sid, route) for sid, methods, route in routes if not methods or key[0] in methods or not key[0]]
             fit = [
-                (_written(route), sid)
-                for sid, methods, route in routes
-                if (not methods or key[0] in methods or not key[0]) and any(_fits(route, p) for p in paths)
+                (_written(route), sid, route[-1] == "{*}")
+                for sid, route in answers
+                if any(_fits(route, p) for p in paths)
             ]
-            most = max((n for n, _ in fit), default=(0, 0))
-            handlers = {sid for n, sid in fit if n == most}
+            most = max((n for n, _, _ in fit), default=(0, 0))
+            handlers = {sid for n, sid, _ in fit if n == most}
+            if any(rest for n, _, rest in fit if n == most) and _fits_end(answers, paths):
+                handlers = set()  # `/api/{rest:path}` may stand in for a route whose prefix is not known
             best[key] = handlers.pop() if len(handlers) == 1 else None
         if (target := best[key]) is not None:
             out.add((int(ref_id), target))

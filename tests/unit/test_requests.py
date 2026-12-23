@@ -9,6 +9,7 @@ import pytest
 
 from codeithax.core.models import EdgeKind
 from codeithax.lang.javascript.adapter import TypeScriptAdapter
+from codeithax.lang.python.adapter import PythonAdapter
 from codeithax.services.core import Services
 
 API = """from fastapi import APIRouter, FastAPI
@@ -88,6 +89,8 @@ def _links(services: Services, wid: str, symbol: str) -> set[tuple[int, str]]:
         ("fetch('/users', { headers })", ("GET", "/users")),
         ("fetch('/users', { method })", ("", "/users")),
         ("fetch('/users', { ...opts })", ("", "/users")),
+        ("fetch('/users', { ...opts, method: 'PUT' })", ("PUT", "/users")),  # the last one wins
+        ("fetch('/users', { method: 'PUT', ...opts })", ("", "/users")),
         ("fetch('/users', opts)", ("", "/users")),
         # Another server's path, no path, no request, or a mock that answers one.
         ("fetch('https://example.org/users')", None),
@@ -257,6 +260,43 @@ def test_a_route_that_takes_every_path_is_not_guessed(tmp_path: Path, services: 
     client = "export function f(id) {\n  fetch(`/api/users/${id}`);\n  fetch(`/users/${id}`);\n}\n"
     wid = _index(services, tmp_path, {"main.py": main, "users.py": users, "web/a.js": client})
     assert _links(services, wid, "js:web/a.js:f") == {(3, "user")}  # not spa: its real route has a prefix
+
+
+def test_a_fallback_below_a_prefix_does_not_stand_in_for_a_route_of_another_file(
+    tmp_path: Path, services: Services
+) -> None:
+    main = (
+        "from fastapi import FastAPI\nfrom users import router\napp = FastAPI()\n"
+        "app.include_router(router, prefix='/api')\n"
+        "@app.get('/api/{rest:path}')\ndef not_found(rest): ...\n"
+    )
+    users = "from fastapi import APIRouter\nrouter = APIRouter()\n@router.get('/users/{id}')\ndef user(id): ...\n"
+    users += "@router.get('/files/{p:path}')\ndef file(p): ...\n"
+    admin = "from fastapi import APIRouter\nr = APIRouter(prefix=f'{V}/admin')\n@r.get('/roles')\ndef roles(): ...\n"
+    client = "export function f(id) {\n  fetch(`/api/users/${id}`);\n  fetch('/api/a/b');\n"
+    client += "  fetch('/api/v1/admin/roles');\n  fetch('/api/files/a/b/c');\n}\n"
+    files = {"main.py": main, "users.py": users, "admin.py": admin, "web/a.js": client}
+    wid = _index(services, tmp_path, files)
+    assert _links(services, wid, "js:web/a.js:f") == {(3, "not_found")}
+
+
+def test_a_prefix_that_is_not_read_gives_no_link(tmp_path: Path, services: Services) -> None:
+    api = (
+        "from fastapi import APIRouter\nV = '/v1'\n"
+        "admin = APIRouter(prefix=f'{V}/admin')\n@admin.get('/users')\ndef admins(): ...\n"
+        "def make():\n    r = APIRouter(prefix='/made')\n    @r.get('/users')\n    def made(): ...\n"
+        "def one():\n    two = APIRouter(prefix='/a')\n    @two.get('/two')\n    def a(): ...\n"
+        "def other():\n    two = APIRouter()\n    @two.get('/two')\n    def b(): ...\n"
+        "plain = APIRouter(prefix=None)\n@plain.get('/plain')\ndef plainly(): ...\n"
+    )
+    client = (
+        "export function f() {\n  fetch('/users');\n  fetch('/made/users');\n  fetch('/two');\n"
+        "  fetch('/a/two');\n  fetch('/plain');\n}\n"
+    )
+    wid = _index(services, tmp_path, {"api.py": api, "web/a.js": client})
+    assert _links(services, wid, "js:web/a.js:f") == {(3, "make.made"), (6, "plainly")}
+    routes = {e.detail for e in PythonAdapter().extract("api.py", api.encode()).entries}
+    assert routes == {"GET …/users", "GET /made/users", "GET …/two", "GET /plain"}
 
 
 def test_a_query_added_to_the_path_is_not_part_of_its_last_word(tmp_path: Path, services: Services) -> None:

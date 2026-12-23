@@ -251,6 +251,16 @@ One symbol: location, signature, docstring, children, callers and callees. calle
 | `symbol_id` | yes |  |
 | `include_disputed` |  |  |
 
+## `get_symbol_docs`
+
+Why a symbol is as it is, in the project's own words: the passages of its documents (decision records, guides, READMEs) that name it, with document, line and section. Give a module's ID for its file. Cheaper than searching the documents, and only where the name can mean nothing else.
+
+| Parameter | Required | Description |
+|---|---|---|
+| `workspace` |  |  |
+| `symbol_id` | yes |  |
+| `limit` |  |  |
+
 ## `get_test_history`
 
 One test's runs, newest first: status, duration, message, when it started and the code it ran on (code_rev), and whether the test is flaky (passed and failed on the same code_rev).

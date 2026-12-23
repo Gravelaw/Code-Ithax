@@ -13,7 +13,7 @@ from collections.abc import Iterator
 
 from tree_sitter import Node
 
-from codeithax.core.models import EdgeKind, EntryFact, FileFacts, SymbolKind
+from codeithax.core.models import UNREAD, EdgeKind, EntryFact, FileFacts, SymbolKind
 from codeithax.lang.common import _text
 
 ROUTE_METHODS = frozenset({"get", "post", "put", "delete", "patch", "head", "options"})
@@ -83,18 +83,22 @@ def _py_methods(args: Node | None) -> str:
 
 def _py_prefixes(root: Node) -> dict[str, str]:
     """Router name -> the path before its routes: `users = APIRouter(prefix="/users")` (FastAPI) and
-    `users = Blueprint("users", __name__, url_prefix="/users")` (Flask), at the top of the file."""
+    `users = Blueprint("users", __name__, url_prefix="/users")` (Flask). ``UNREAD`` for one that is there but
+    worked out, or when two routers of one name differ."""
     out: dict[str, str] = {}
-    for node in root.named_children:
-        n = node.named_children[0] if node.type == "expression_statement" and node.named_children else node
-        call = n.child_by_field_name("right") if n.type == "assignment" else None
+    for n in _walk(root, frozenset({"assignment"})):
+        call = n.child_by_field_name("right")
         if call is None or call.type != "call":
             continue
         made = _text(call.child_by_field_name("function")).rsplit(".", 1)[-1]
         name = {"APIRouter": "prefix", "Blueprint": "url_prefix"}.get(made)
-        prefix = _string(_keyword(call.child_by_field_name("arguments"), name)) if name else None
-        if prefix and prefix.startswith("/"):
-            out[_text(n.child_by_field_name("left"))] = prefix.rstrip("/")
+        if name is None:
+            continue
+        value = _keyword(call.child_by_field_name("arguments"), name)
+        text = "" if value is None or value.type == "none" else _string(value)
+        prefix = UNREAD if text is None else text.rstrip("/")
+        router = _text(n.child_by_field_name("left"))
+        out[router] = prefix if out.get(router, prefix) == prefix else UNREAD
     return out
 
 
@@ -281,7 +285,7 @@ def python_entries(root: Node, facts: FileFacts) -> None:
     found = _frameworks(facts)
     if "argparse" in found:
         _argparse_entries(root, facts)
-    prefixes = _py_prefixes(root)
+    prefixes = _py_prefixes(root) if found & {"fastapi", "flask"} else {}
     at = {(d.start_line, d.start_col): d.key for d in facts.definitions if d.kind in _CALLABLE}
     for node in _walk(root, frozenset({"decorated_definition", "if_statement", "call"})):
         line = node.start_point[0] + 1
@@ -397,17 +401,19 @@ def _js_part(node: Node) -> str:
 
 
 def _js_method(rest: list[Node]) -> str:
-    """The method in `fetch`'s options: GET without any, "" when the code does not say it there."""
+    """The method in `fetch`'s options: GET without any, "" when the code does not say it there. The last key wins,
+    as in JavaScript: `{ ...opts, method: "PUT" }` is a PUT."""
     if not rest:
         return "GET"
     if rest[0].type != "object":
         return ""
+    method = "GET"
     for c in rest[0].named_children:
         if c.type == "pair" and _text(c.child_by_field_name("key")).strip("\"'") == "method":
-            return (_string(c.child_by_field_name("value")) or "").upper()
-        if c.type == "spread_element" or _text(c) == "method":
-            return ""
-    return "GET"
+            method = (_string(c.child_by_field_name("value")) or "").upper()
+        elif c.type == "spread_element" or _text(c) == "method":
+            method = ""
+    return method
 
 
 # -- C++ -------------------------------------------------------------------------------------------------
