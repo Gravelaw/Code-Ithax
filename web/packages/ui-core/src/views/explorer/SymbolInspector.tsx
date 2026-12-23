@@ -272,7 +272,8 @@ function SourceView({ ws, symbol, onSelect }: { ws: string; symbol: SymbolDetail
         </p>
       )}
       <figure className="cx-figure" aria-label={`${symbol.path}, lines ${src.start_line} to ${src.end_line}`}>
-        <pre className="cx-code cx-source">
+        {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a box that scrolls takes focus, so keys scroll it (2.1.1) */}
+        <pre className="cx-code cx-source" tabIndex={0}>
           {numbered.map(({ n, toks: line }) => (
             <span key={n} className="cx-source-line">
               <span className="cx-source-n" aria-hidden="true">

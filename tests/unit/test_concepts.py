@@ -236,6 +236,51 @@ def test_a_word_too_rare_to_be_listed_is_still_a_draft(services: Services, shop:
     assert services.get_concept(shop, "billing")["status"] == "draft"
 
 
+def test_another_word_for_an_approved_one_is_that_one_also_when_the_code_has_it(services: Services, shop: str) -> None:
+    services.put_concept(shop, "parcel", meaning="What we ship.", aliases=["billing", "carrier", "shipment"])
+    for term in ("billing", "carrier", "shipment"):  # rare in the code, a draft of its own, not in the code
+        assert (services.get_concept(shop, term)["term"], services.get_concept(shop, term)["status"]) == (
+            "parcel", "approved",
+        )  # fmt: skip
+    # So it is no draft of its own, in the list or beside the word it is.
+    assert "carrier" not in [c["term"] for c in services.list_concepts(shop)["items"]]
+    assert "carrier" not in [r["term"] for r in services.get_concept(shop, "parcel")["related"]]
+    services.put_concept(shop, "parcel", status="hidden")  # a hidden word stands for no draft
+    assert "carrier" in [c["term"] for c in services.list_concepts(shop)["items"]]
+    assert (services.get_concept(shop, "carrier")["term"], services.get_concept(shop, "carrier")["status"]) == (
+        "carrier", "draft",
+    )  # fmt: skip
+    assert services.get_concept(shop, "shipment")["term"] == "parcel"  # not in the code: the only one it can be
+    services.put_concept(shop, "carrier", meaning="Who delivers.")  # decided on by itself
+    assert services.get_concept(shop, "carrier")["meaning"] == "Who delivers."
+
+
+def test_an_approved_word_has_the_code_of_its_other_words(services: Services, shop: str) -> None:
+    before = services.get_concept(shop, "parcel")
+    services.put_concept(shop, "shipment", meaning="What we ship.", aliases=["parcels"])  # not in the code itself
+    got = services.get_concept(shop, "parcel")
+    assert (got["term"], got["key"], got["meaning"]) == ("shipment", "shipment", "What we ship.")
+    for part in ("home", "symbols", "files", "code", "related", "drafted_meaning"):
+        assert got[part] == before[part]
+    listed = {c["term"]: c["symbols"] for c in services.list_concepts(shop)["items"]}
+    assert listed["shipment"] == before["symbols"] and "parcel" not in listed
+    assert before["in_code"] and not got["in_code"]  # without the decision the word is gone, not a draft
+    services.forget_concept(shop, "shipment")
+    drafted = services.put_concept(shop, "shipment", aliases=["parcels"])  # approved as drafted
+    assert drafted["meaning"] == before["drafted_meaning"]
+    assert "shipment" in [r["term"] for r in services.get_concept(shop, "carrier")["related"]]
+    # A word with code of its own has both, each name once.
+    services.put_concept(shop, "shipment", status="hidden")
+    carriers = {c["id"] for c in services.get_concept(shop, "carrier")["code"]}
+    services.put_concept(shop, "carrier", aliases=["parcel"])
+    both = services.get_concept(shop, "carrier")
+    assert {c["id"] for c in both["code"]} == carriers | {c["id"] for c in before["code"]}
+    assert both["symbols"] == len(both["code"]) and both["home"]["name"] == "Parcel"
+    # Decided on by itself it is its own again, with the meaning its code gives it.
+    assert services.put_concept(shop, "parcel")["meaning"] == before["drafted_meaning"]
+    assert {c["id"] for c in services.get_concept(shop, "carrier")["code"]} == carriers
+
+
 def test_one_cookie_and_many_cookies_are_the_same_word(services: Services, shop: str) -> None:
     services.put_concept(shop, "cookie", meaning="A small box.", aliases=["parcel"])
     for question in ("how is a cookie set", "how are cookies set"):

@@ -47,6 +47,7 @@ const ANSWER = {
     { src: "py:shop.py:post", dst: "py:shop.py:send_parcel", kind: "calls", confidence: "medium" },
     { src: "py:shop.py:send_parcel", dst: "py:shop.py:Label", kind: "inherits", confidence: "medium" },
     { src: "py:shop.py:send_parcel", dst: "py:shop.py:gone", kind: "calls", confidence: "low" },
+    { src: "py:shop.py:Label", dst: "py:shop.py:post", kind: "passes", confidence: "high" },
   ],
   more: [{ id: "py:shop.py:weigh", name: "weigh", kind: "function", path: "shop.py" }],
   text: "",
@@ -64,20 +65,23 @@ const word = (w: Partial<Word>) => ({
   ...w,
 });
 
-function setup(path: string, answer: object = ANSWER) {
+function setup(path: string, answer: object = ANSWER, open = true) {
   const words = new Map([
     ["parcel", word({})],
     ["turtle", word({ term: "turtle", status: "hidden", meaning: "", home: null } as Partial<Word>)],
   ]);
   const asked: string[] = [];
+  const paths: string[] = [];
   const sent: [string, string, unknown][] = [];
+  const server = { broken: false };
   const fetch = (async (req: Request) => {
     const url = new URL(req.url);
+    paths.push(url.pathname);
     const term = url.searchParams.get("term") ?? "";
     let status = 200;
     let body: unknown = { items: [], total: 0 };
     if (url.pathname.endsWith("/ws"))
-      body = [{ id: "w1", name: "demo", root: "/p/demo", langs: ["py"], trusted: false }];
+      body = open ? [{ id: "w1", name: "demo", root: "/p/demo", langs: ["py"], trusted: false }] : [];
     else if (url.pathname.endsWith("/explore")) {
       asked.push(url.searchParams.get("q") ?? "");
       body = answer;
@@ -98,9 +102,14 @@ function setup(path: string, answer: object = ANSWER) {
       }
       if (req.method === "PUT") words.set(term, word({ term, ...(sent.at(-1)?.[2] as Partial<Word>) }));
       const w = words.get(term) ?? [...words.values()].find((x) => x.aliases.some((a) => term === `${a}s`));
-      if (w)
+      if (server.broken) {
+        status = 500;
+        body = { status: 500, detail: "it broke" };
+      } else if (w)
         body = {
           ...w,
+          key: w.term.replace(/s$/, ""),
+          in_code: w.term !== "shipment",
           code: [{ id: "py:shop.py:Parcel", name: "Parcel", kind: "class", path: "shop.py", doc: "A box." }],
           related: [{ term: "carrier", uses: 2, used_by: 0 }],
         };
@@ -112,12 +121,13 @@ function setup(path: string, answer: object = ANSWER) {
     return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
   }) as typeof globalThis.fetch;
   const history = createMemoryHistory({ initialEntries: [path] });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+    <QueryClientProvider client={client}>
       <App api={createApiClient({ baseUrl: "http://127.0.0.1:9", fetch })} history={history} />
     </QueryClientProvider>,
   );
-  return { user: userEvent.setup(), asked, sent, history };
+  return { user: userEvent.setup(), asked, sent, history, paths, words, client, server };
 }
 
 describe("Ask", () => {
@@ -139,12 +149,18 @@ describe("Ask", () => {
     expect(heads.map((h) => h.id)).toEqual(["cx-ask-step-1", "cx-ask-step-3"]);
     expect((await within(path).findByText("line_21")).closest("mark")).toBeTruthy();
     expect(within(path).getByText("line_20").closest("mark")).toBeNull();
+    const code = within(path).getByRole("figure", { name: "Code of send_parcel" });
+    expect(code.querySelector("pre")?.tabIndex).toBe(0); // the arrow keys scroll it
+    // A screen reader is told what was found, not the code.
+    expect(screen.getByText(/3 places to read/).closest("[role=status]")).toBeTruthy();
+    expect(path.closest("[role=status], [aria-live]")).toBeNull();
     // Long code is cut, and the rest is one press away.
     expect(within(path).queryByText("line_120")).toBeNull();
     await user.click(within(path).getByRole("button", { name: "Show all 101 lines" }));
     expect(await within(path).findByText("line_120")).toBeTruthy();
     // How it joins the others leads there.
     expect(within(path).getByText("Builds on")).toBeTruthy();
+    expect(within(path).getByText("Hands on").parentElement?.textContent).toBe("Hands on1 post");
     await user.click(within(path).getByRole("button", { name: "3 Label" }));
     expect(document.activeElement?.id).toBe("cx-ask-step-3");
     expect(document.activeElement?.getAttribute("aria-expanded")).toBe("true");
@@ -205,6 +221,59 @@ describe("Ask", () => {
     await waitFor(() =>
       expect(sent.map(([how, term]) => `${how} ${term}`)).toEqual(["PUT parcel", "PUT parcel", "DELETE parcel"]),
     );
+  });
+
+  it("keeps what is being typed when the code is indexed again, but not for another word", async () => {
+    const { user, words, client, sent, server } = setup("/ask?word=parcel");
+    const panel = await screen.findByRole("complementary", { name: "Inspector" });
+    await user.click(await within(panel).findByRole("button", { name: "Edit" }));
+    await user.type(within(panel).getByLabelText("Meaning"), " Always one.");
+    words.set("parcel", word({ meaning: "A crate." }));
+    await client.invalidateQueries({ queryKey: ["concept"] });
+    await within(panel).findByText("A crate."); // read anew
+    expect((within(panel).getByLabelText("Meaning") as HTMLTextAreaElement).value).toBe("A box. Always one.");
+    await user.click(within(panel).getByRole("button", { name: "Approve" }));
+    expect(await within(panel).findByText("A box. Always one.", { selector: "p" })).toBeTruthy();
+    await waitFor(() => expect(within(panel).queryByLabelText("Meaning")).toBeNull());
+    expect(sent.at(-1)?.[2]).toEqual({ status: "approved", meaning: "A box. Always one.", aliases: [] });
+    // The code writes the word another way now: it is the same word.
+    await user.click(within(panel).getByRole("button", { name: "Edit" }));
+    await user.type(within(panel).getByLabelText("Meaning"), " Kept.");
+    words.set("parcel", word({ term: "parcels", meaning: "A box." }));
+    await client.invalidateQueries({ queryKey: ["concept"] });
+    await within(panel).findByRole("heading", { name: "parcels" });
+    expect((within(panel).getByLabelText("Meaning") as HTMLTextAreaElement).value).toBe("A box. Always one. Kept.");
+    // It could not be read anew: the word stays, and what is typed.
+    server.broken = true;
+    await client.invalidateQueries({ queryKey: ["concept"] });
+    await within(panel).findByText(/Could not load this word\. it broke/);
+    expect((within(panel).getByLabelText("Meaning") as HTMLTextAreaElement).value).toBe("A box. Always one. Kept.");
+    server.broken = false;
+    // The word turns out to be another one's: what was typed for it is not that one's meaning.
+    words.set("parcel", word({ term: "crate", status: "approved", meaning: "A wooden box." }));
+    await client.invalidateQueries({ queryKey: ["concept"] });
+    await within(panel).findByRole("heading", { name: "crate" });
+    expect(within(panel).queryByLabelText("Meaning")).toBeNull();
+  });
+
+  it("asks for no word without a project, and has no inspector until one is picked", async () => {
+    const { paths } = setup("/ask?word=parcel", ANSWER, false);
+    await screen.findByLabelText("Your question");
+    await waitFor(() => expect(paths.some((p) => p.endsWith("/ws"))).toBe(true));
+    await new Promise((r) => setTimeout(r, 50)); // time for a request that should not be made
+    expect(paths.filter((p) => p.endsWith("/concept"))).toEqual([]);
+    cleanup();
+    setup("/ask");
+    await screen.findByRole("list", { name: /words/i });
+    expect(screen.queryByRole("complementary", { name: "Inspector" })).toBeNull();
+  });
+
+  it("says that a word the code does not have is deleted, also when its other word is in the code", async () => {
+    const { words } = setup("/ask?word=shipment");
+    words.set("shipment", word({ term: "shipment", status: "approved", aliases: ["parcel"] }));
+    const panel = await screen.findByRole("complementary", { name: "Inspector" });
+    expect(await within(panel).findByRole("button", { name: "Delete" })).toBeTruthy();
+    expect(within(panel).queryByRole("button", { name: "Back to the draft" })).toBeNull();
   });
 
   it("adds a word the code does not have, and shows the hidden ones", async () => {

@@ -426,7 +426,8 @@ graph that people and agents can both walk; `docs/clean-room/nav-05-explore.md`)
    `codeithax mcp --tools core` (NAV-07, ADR-84).
 4. Done: the Ask screen: a question to its reading order with the code in place, and the project's words
    (NAV-05, NAV-06).
-5. Next: let `explore` follow functions passed by name, once they are edges; measure what approved words add.
+5. Done: `explore` follows functions handed on by name (NAV-05, ADR-82 as amended).
+6. Next: measure what approved words add, and a whole agent session with and without these tools.
 
 **Design and frontend review lane** (owner, 2026-12-22: review the design and the frontend of the
 application, then fix what it finds). IDs such as D1 and C1 are findings in

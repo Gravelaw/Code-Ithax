@@ -1118,6 +1118,12 @@
               }
             ]
           },
+          "in_code": {
+            "type": "boolean"
+          },
+          "key": {
+            "type": "string"
+          },
           "meaning": {
             "type": "string"
           },
@@ -1151,6 +1157,8 @@
           "home",
           "symbols",
           "files",
+          "key",
+          "in_code",
           "code",
           "related"
         ],
