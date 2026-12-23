@@ -64,6 +64,7 @@ class NodeProjects:
         first = _Place("", make(root), SubProject(root, ".", "node"))
         self.framework = first.adapter.framework
         self.not_installed: list[str] = []
+        self._unmeasured: dict[str, str] = {}  # folder -> why its tests' coverage cannot be measured
         self._places: list[_Place] = [first] if first.adapter.detect(first.project) else []
         for folder in folders:
             if any(f"{folder}/".startswith(p.prefix) for p in self._places):
@@ -94,6 +95,15 @@ class NodeProjects:
             if opts is not None and opts.cancelled is not None and opts.cancelled():
                 return
             yield place
+
+    def left_out(self, test_id: str) -> str | None:
+        """The folder a test is in, when its packages are not installed (any more). A project inside that
+        folder whose own packages are installed has its own tests."""
+        if any(test_id.startswith(p.prefix) for p in self._places):
+            return None
+        if test_id in {f"{f}/{MANIFEST}" for f in self.not_installed}:
+            return None  # says that the project could not list its tests: it is none of them
+        return next((f for f in self.not_installed if test_id.startswith(f + "/")), None)
 
     def _failed(self, errors: dict[str, str]) -> RuntimeError:
         return RuntimeError("; ".join(f"{p}: {why}" if p else why for p, why in errors.items()))
@@ -127,7 +137,10 @@ class NodeProjects:
         errors: dict[str, str] = {}
         for t in tests:
             if not any(self._mine(p, [t]) for p in self._places):
-                yield TestResult(t.id, "error", 0, f"No result: no project runs {self.framework} for this test now.")
+                folder = self.left_out(t.id)
+                gone = f"the packages of {folder} are not installed"
+                why = gone if folder else f"no project runs {self.framework} for this test now"
+                yield TestResult(t.id, "error", 0, f"No result: {why}.")
         for place in self._each(opts):
             mine = self._mine(place, tests)
             if tests and not mine:
@@ -141,11 +154,25 @@ class NodeProjects:
             raise self._failed(errors)
 
     def run_with_coverage(self, project: SubProject, test: TestCase, opts: RunOptions) -> CoverageData | None:
+        """One test's coverage from its own project. A project that cannot measure is not asked again, and
+        the others go on: ``coverage_failure`` says why once they are done."""
         for place in self._places:
-            for mine in self._mine(place, [test]):
-                got = place.adapter.run_with_coverage(place.project, mine, opts)
+            folder = place.prefix.rstrip("/")
+            for mine in self._mine(place, [test]) if folder not in self._unmeasured else ():
+                try:
+                    got = place.adapter.run_with_coverage(place.project, mine, opts)
+                except (RuntimeError, OSError) as e:
+                    self._unmeasured[folder] = str(e)
+                    return None
                 return None if got is None else {place.prefix + f: lines for f, lines in got.items()}
         return None
+
+    def coverage_failure(self, chosen: Iterable[TestCase]) -> str | None:
+        """Why some projects' coverage is missing: those that could not measure, and those of the chosen tests
+        whose packages are not installed (measuring every test leaves such a project out, as a run does)."""
+        absent = {f: "its packages are not installed" for t in chosen if (f := self.left_out(t.id))}
+        errors = self._unmeasured | absent
+        return str(self._failed(errors)) if errors else None
 
     def batch_coverage(
         self, project: SubProject, tests: list[TestCase], opts: RunOptions

@@ -162,6 +162,9 @@ def discover(ws: Workspace, ctx: JobContext) -> dict[str, Any]:
                 break
             if name in errors:
                 continue
+        # The tests of a project whose packages are gone stay, as those of any framework that cannot run do.
+        js = fw.adapter if isinstance(fw.adapter, NodeProjects) and fw.adapter.not_installed else None
+        kept = [_case(t) for t in ws.store.tests(name, limit=-1)[0] if js.left_out(t.runner_id)] if js else []
         rows = [
             TestRow(
                 f"{name}:{c.id}",
@@ -173,12 +176,12 @@ def discover(ws: Workspace, ctx: JobContext) -> dict[str, Any]:
                 "broken" if c.error else "runnable",
                 c.error,
             )
-            for c in cases
+            for c in [*cases, *kept]
         ]
         ws.store.replace_tests(name, SUBPROJECT, rows)
         if name in used:
-            broken = sum(r.state == "broken" for r in rows)
-            found[name] = {"tests": len(rows) - broken, "broken": broken}
+            broken = sum(c.error is not None for c in cases)
+            found[name] = {"tests": len(cases) - broken, "broken": broken}
         if ctx.cancelled():
             break
     with ws.index_lock:  # covers edges come only from tests that are still discovered (ADR-34)
@@ -385,6 +388,8 @@ def coverage(ws: Workspace, ctx: JobContext, test_ids: list[str] | None) -> dict
             statements = statements_of(fw.project) if callable(statements_of) else {}
             for path, lines in statements.items():  # what a test could reach (ADR-39)
                 executable.setdefault(path, set()).update(lines)
+            if isinstance(fw.adapter, NodeProjects) and (why := fw.adapter.coverage_failure(chosen)):
+                errors[name] = why  # one project could not measure: what the others gave is stored
         except (RuntimeError, OSError) as e:
             errors[name] = str(e)
         if ctx.cancelled():

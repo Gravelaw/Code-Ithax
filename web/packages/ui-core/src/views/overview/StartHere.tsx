@@ -18,9 +18,19 @@ export function useStartHere(ws: string, folder: string) {
   });
 }
 
-/** "Start here" (VIEW-01, ADR-80): the files and folders a folder's README links to, in its order, so a
- * person new to the project can follow the reading order its authors wrote. Nothing shows when the folder
- * has no README or the README links to no indexed file. */
+type Why = { kind: "main" | "cli" | "route" | "imported"; name: string | null; count: number };
+
+/** Why a step found in the code is a place to start (ADR-89), in a reader's words. */
+export function whyText({ kind, name, count }: Why): string {
+  const more = count > 1 ? ` and ${count - 1} more` : "";
+  if (kind === "imported") return `${count} files import it`;
+  if (kind === "main") return "a program starts here";
+  return kind === "cli" ? `runs the command ${name}${more}` : `answers ${name}${more}`;
+}
+
+/** "Start here" (VIEW-01, ADR-80, ADR-89): the files and folders a folder's README links to, in its order, so
+ * a person new to the project can follow the reading order its authors wrote. When the project's README gives
+ * none, the files its programs start in and those most others import, each with the reason. */
 export function StartHere({ ws, folder, onFolder }: { ws: string; folder: string; onFolder: (path: string) => void }) {
   const q = useStartHere(ws, folder);
   const steps = q.data?.steps ?? [];
@@ -36,10 +46,17 @@ export function StartHere({ ws, folder, onFolder }: { ws: string; folder: string
       </h2>
       {/* Said in words, not by dimming, so the text keeps its contrast (WCAG 1.4.3). */}
       {q.isPlaceholderData && <p className="cx-faint">Loading this folder's reading order; this is the last one.</p>}
-      <p className="cx-faint">
-        The reading order <span className="cx-mono">{q.data?.doc_path}</span> gives
-        {q.data?.truncated ? ", its first 100 links" : ""}:
-      </p>
+      {q.data?.source === "code" ? (
+        <p className="cx-faint">
+          Found in the code, as{" "}
+          {q.data.found ? `${q.data.doc_path} links to no code` : `there is no ${q.data.doc_path}`}:
+        </p>
+      ) : (
+        <p className="cx-faint">
+          The reading order <span className="cx-mono">{q.data?.doc_path}</span> gives
+          {q.data?.truncated ? ", its first 100 links" : ""}:
+        </p>
+      )}
       <ol className="cx-start-steps">
         {steps.map((s) => (
           <li key={s.path}>
@@ -55,6 +72,7 @@ export function StartHere({ ws, folder, onFolder }: { ws: string; folder: string
               s.label
             )}{" "}
             <span className="cx-faint cx-mono">{s.kind === "folder" ? `${s.path}/` : s.path}</span>
+            {s.why && <span className="cx-faint">: {whyText(s.why)}</span>}
           </li>
         ))}
       </ol>

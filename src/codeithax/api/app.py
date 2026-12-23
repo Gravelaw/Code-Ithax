@@ -432,7 +432,8 @@ def create_app(services: Services, token: str, port: int, webui: Path = WEBUI) -
     @app.get("/api/v1/ws/{ws}/start-here", response_model=m.StartHereOut)
     async def start_here(ws: str, path: str = "") -> dict[str, Any]:
         """The reading order a folder's README (the project's for path '') gives: the indexed files and
-        folders it links to, in order (VIEW-01, ADR-80)."""
+        folders it links to, in order (VIEW-01, ADR-80); for a project whose README gives none, the files its
+        programs start in and those most others import, each with why (ADR-89)."""
         return await call(services.start_here, ws, path)
 
     @app.get("/api/v1/ws/{ws}/explore", response_model=m.ExploreOut)

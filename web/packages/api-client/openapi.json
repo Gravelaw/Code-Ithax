@@ -5317,6 +5317,13 @@
           "path": {
             "type": "string"
           },
+          "source": {
+            "enum": [
+              "readme",
+              "code"
+            ],
+            "type": "string"
+          },
           "steps": {
             "items": {
               "$ref": "#/components/schemas/StartHereStep"
@@ -5331,6 +5338,7 @@
           "path",
           "doc_path",
           "found",
+          "source",
           "steps",
           "truncated"
         ],
@@ -5360,13 +5368,56 @@
                 "type": "null"
               }
             ]
+          },
+          "why": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StartHereWhy"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
           "label",
           "path",
           "kind",
-          "symbol_id"
+          "symbol_id",
+          "why"
+        ],
+        "type": "object"
+      },
+      "StartHereWhy": {
+        "properties": {
+          "count": {
+            "type": "integer"
+          },
+          "kind": {
+            "enum": [
+              "main",
+              "cli",
+              "route",
+              "imported"
+            ],
+            "type": "string"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "kind",
+          "name",
+          "count"
         ],
         "type": "object"
       },
@@ -12195,7 +12246,7 @@
     },
     "/api/v1/ws/{ws}/start-here": {
       "get": {
-        "description": "The reading order a folder's README (the project's for path '') gives: the indexed files and\nfolders it links to, in order (VIEW-01, ADR-80).",
+        "description": "The reading order a folder's README (the project's for path '') gives: the indexed files and\nfolders it links to, in order (VIEW-01, ADR-80); for a project whose README gives none, the files its\nprograms start in and those most others import, each with why (ADR-89).",
         "operationId": "start_here_api_v1_ws__ws__start_here_get",
         "parameters": [
           {

@@ -790,17 +790,25 @@ class SummaryStatsOut(BaseModel):
     symbol_kinds: dict[str, int]
 
 
+class StartHereWhy(BaseModel):
+    kind: Literal["main", "cli", "route", "imported"]  # a program starts here, or other files import it
+    name: str | None  # its first entry point: the command, the route or the function; None for imported
+    count: int  # its entry points of that kind, or the files that import it
+
+
 class StartHereStep(BaseModel):
     label: str  # the link's words in the README
     path: str  # relative to the workspace root
     kind: Literal["file", "folder"]
     symbol_id: str | None  # a file's module symbol, to open it; None for a folder
+    why: StartHereWhy | None  # for a step found in the code; None for the README's
 
 
 class StartHereOut(BaseModel):
     path: str  # the folder, '' for the project
     doc_path: str  # its README
     found: bool  # whether that README exists (never read through a link)
+    source: Literal["readme", "code"]  # code: the README of the project gives no step (ADR-89)
     steps: list[StartHereStep]  # the indexed files and folders it links to, in the order they first appear
     truncated: bool  # more than 100 such links
 

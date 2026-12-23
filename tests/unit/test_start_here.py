@@ -72,7 +72,8 @@ def test_steps_follow_the_readme_and_keep_only_indexed_files_and_folders(tmp_pat
 
     # No README: found is false and there are no steps.
     assert services.start_here(wid, "src/basics") == {
-        "path": "src/basics", "doc_path": "src/basics/README.md", "found": False, "steps": [], "truncated": False,
+        "path": "src/basics", "doc_path": "src/basics/README.md", "found": False, "source": "readme", "steps": [],
+        "truncated": False,
     }  # fmt: skip
     with pytest.raises(CodeIthaxError, match="relative"):
         services.start_here(wid, "../x")
@@ -106,3 +107,96 @@ def test_more_than_the_cap_is_truncated(tmp_path: Path, services: Services) -> N
     (root / "README.md").write_text("\n".join([*(f"[m{i}](m{i}.py)" for i in range(100)), "[doc](notes.md)"]))
     whole = services.start_here(wid)
     assert len(whole["steps"]) == 100 and not whole["truncated"]
+
+
+FILES = {
+    "README.md": "# Tool\n\nSee [the site](https://example.com).\n",
+    "tool/__init__.py": "",
+    "tool/base.py": "X = 1\nY = 2\n\n\ndef again():\n    import tool.base\n",  # its own import is no use
+    "tool/deep.py": "import tool.base\nfrom tool.base import X\nfrom tool.base import Y\n",
+    "tool/pair.py": "from tool.once import Z\n",
+    "tool/once.py": "Z = 1\n",
+    "tool/cli.py": (
+        "import click\nimport tool.base\nimport tool.deep\n\n\n@click.command()\ndef build():\n    pass\n"
+        "\n\n@click.command()\ndef check():\n    pass\n"
+    ),
+    # Three commands but one import: a small script, after the application.
+    "scripts/one.py": "import click\nimport tool.base\n"
+    + "".join(f"\n\n@click.command()\ndef go{i}():\n    pass\n" for i in range(3)),
+    "a_first.py": 'if __name__ == "__main__":\n    pass\n',
+    "tests/test_tool.py": "import tool.deep\n\n\ndef test_x():\n    pass\n",
+    "tests/test_more.py": "import tool.deep\n\n\ndef test_y():\n    pass\n",
+    "fixtures/app/run.py": "import tool.base\nimport tool.deep\nimport tool.once\n"
+    'if __name__ == "__main__":\n    pass\n',
+    "made.py": "# @generated\nimport tool.base\nimport tool.deep\nimport tool.once\n"
+    'if __name__ == "__main__":\n    pass\n',
+}
+
+
+def _write(root: Path, files: dict[str, str]) -> None:
+    for rel, text in files.items():
+        (root / rel).parent.mkdir(parents=True, exist_ok=True)
+        (root / rel).write_text(text)
+
+
+def test_a_readme_without_steps_leaves_the_places_the_code_gives(tmp_path: Path, services: Services) -> None:
+    root = tmp_path / "tool"
+    _write(root, FILES)
+    wid = _open(services, root)
+    out = services.start_here(wid)
+    assert out["found"] and out["source"] == "code"
+    # Neither the sample project, the generated file nor the tests count, as a start or as an importer.
+    assert [(s["path"], s["why"]) for s in out["steps"]] == [
+        ("tool/cli.py", {"kind": "cli", "name": "build", "count": 2}),
+        ("scripts/one.py", {"kind": "cli", "name": "go0", "count": 3}),
+        ("a_first.py", {"kind": "main", "name": "__main__", "count": 1}),
+        ("tool/base.py", {"kind": "imported", "name": None, "count": 3}),
+    ]
+    assert out["steps"][0]["symbol_id"] == "py:tool/cli.py:<module>" and out["steps"][0]["label"] == "cli.py"
+    inner = services.start_here(wid, "tool")  # only the project as a whole gets them
+    assert inner["steps"] == [] and inner["source"] == "readme"
+
+    (root / "README.md").write_text("Read [the base](tool/base.py).\n")
+    linked = services.start_here(wid)
+    assert linked["source"] == "readme" and [(s["path"], s["why"]) for s in linked["steps"]] == [("tool/base.py", None)]
+    (root / "README.md").unlink()
+    none = services.start_here(wid)
+    assert not none["found"] and none["source"] == "code" and len(none["steps"]) == 4
+
+
+def test_what_only_a_test_registers_is_no_start(tmp_path: Path, services: Services) -> None:
+    root = tmp_path / "web"
+    app = "const express = require('express');\nconst {{ {0} }} = require('{1}');\nconst app = express();\n{2}"
+    _write(
+        root,
+        {
+            "src/handlers.js": "function list(q, r) {}\nfunction spare(q, r) {}\nmodule.exports = { list, spare };\n",
+            "src/only.js": "function probe(req, res) {}\nmodule.exports = { probe };\n",
+            "index.js": app.format("list", "./src/handlers", "app.get('/u', list);\n"),
+            "tests/server.test.js": app.format("list, spare", "../src/handlers", "app.get('/users', spare);\n"),
+            "tests/probe.test.js": app.format("probe", "../src/only", "app.get('/probe', probe);\n"),
+        },
+    )
+    wid = _open(services, root)
+    assert services.entry_points(wid)["total"] == 3
+    starts = [(s["path"], s["why"]) for s in services.start_here(wid)["steps"] if s["why"]["kind"] != "imported"]
+    assert starts == [("src/handlers.js", {"kind": "route", "name": "GET /u", "count": 1})]
+
+
+def test_a_start_that_others_import_is_listed_once_and_three_of_each_at_most(
+    tmp_path: Path, services: Services
+) -> None:
+    root = tmp_path / "many"
+    guard = '\nif __name__ == "__main__":\n    pass\n'
+    files = {f"m{i}.py": "import core, util, more\n" + ("import last\n" if i else "") + guard for i in range(4)}
+    core = "import util, more, last, m0, m1\n" + guard
+    _write(root, {**files, "core.py": core, "util.py": "import core\n", "more.py": "", "last.py": ""})
+    steps = services.start_here(_open(services, root))["steps"]
+    assert [(s["path"], s["why"]["kind"]) for s in steps] == [
+        ("core.py", "main"),  # imports most; it is imported most too, and leaves the three places below to others
+        ("m1.py", "main"),
+        ("m2.py", "main"),
+        ("more.py", "imported"),
+        ("util.py", "imported"),
+        ("last.py", "imported"),
+    ]
