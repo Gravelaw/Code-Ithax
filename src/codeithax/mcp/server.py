@@ -581,7 +581,8 @@ def build_mcp(backend: Backend, tools: Literal["all", "core"] = "all") -> MCPSer
         "(level 'file') under path_prefix, with links counting the calls, imports and subclassing between "
         "them. external_out/external_in count links that leave the prefix. Start at the top, then narrow "
         "path_prefix to the folder you care about. include_disputed also counts edges a precise indexer "
-        "checked and did not confirm; each link's disputed says how many of its count those are."
+        "checked and did not confirm; each link's disputed says how many of its count those are. A node with "
+        "aside holds only tests, generated files or fixtures."
     )
     async def module_graph(
         *,

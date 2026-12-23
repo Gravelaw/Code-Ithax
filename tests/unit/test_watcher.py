@@ -66,6 +66,16 @@ def test_gitignore_files_apply_at_any_depth(tmp_path: Path) -> None:
         assert not rules.ignored(rel), rel
 
 
+def test_a_byte_order_mark_and_unreadable_lines_do_not_stop_the_other_ignore_lines(tmp_path: Path) -> None:
+    root = tmp_path / "p"
+    root.mkdir()
+    (root / ".gitignore").write_text("\ufeffsecret/\n!\n\\\n[z-a]\nout/\n", "utf-8")
+    for rel in ["a.py", "secret/b.py", "out/c.py"]:
+        _write(root, rel)
+    assert {rel for rel, _, _ in iter_source_files(root, [PythonAdapter()])} == {"a.py"}
+    assert IgnoreRules(root).ignored("secret/b.py")
+
+
 def test_a_file_in_an_ignored_folder_cannot_be_re_included(tmp_path: Path) -> None:
     root = tmp_path / "p"
     _write(root, ".gitignore", "vendor/\n")

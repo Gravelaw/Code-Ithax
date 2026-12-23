@@ -1,13 +1,25 @@
 // A small layered layout for the module graph: dependencies point left to right, each node in the
 // column after the longest chain that reaches it. Cycles are broken at the edge that closes them,
 // which is then drawn backwards. No layout library: the graph is folders or files, not symbols.
+// Tests, generated files and sample projects are laid out the same way in a band of their own under the
+// code: they use the code but the code does not use them, so they would fill the first column.
 
-export type ModNode = { id: string; files: number; symbols: number; external_in: number; external_out: number };
+export type ModNode = {
+  id: string;
+  files: number;
+  symbols: number;
+  external_in: number;
+  external_out: number;
+  aside?: boolean | null;
+};
 export type ModEdge = { src: string; dst: string; kind: string; count: number };
 export type Placed = ModNode & { x: number; y: number; rank: number };
 export type Link = { src: string; dst: string; count: number; kinds: string[]; back: boolean };
 
-export const BOX = { w: 200, h: 48, colGap: 96, rowGap: 16 };
+export const BOX = { w: 200, h: 48, colGap: 96, rowGap: 16, bandGap: 56 };
+
+/** What the band under the code holds. */
+export const ASIDE = "Tests, generated files and fixtures";
 
 /** Merges the per-kind edges between the same two nodes and drops self-links. */
 export function mergeEdges(edges: ModEdge[]): Omit<Link, "back">[] {
@@ -23,12 +35,38 @@ export function mergeEdges(edges: ModEdge[]): Omit<Link, "back">[] {
   return [...byPair.values()];
 }
 
-export function layout(
-  nodes: ModNode[],
-  edges: ModEdge[],
-): { placed: Placed[]; links: Link[]; width: number; height: number } {
+type Drawn = { placed: Placed[]; links: Link[]; width: number; height: number };
+
+/** The whole drawing. `asideAt` is where the band of tests, generated files and samples starts, when there
+ * is one and the project's own code is above it. */
+export function layout(nodes: ModNode[], edges: ModEdge[]): Drawn & { asideAt?: number } {
+  const merged = mergeEdges(edges);
+  const own = nodes.filter((n) => !n.aside);
+  if (own.length === 0 || own.length === nodes.length) return band(nodes, merged);
+  const code = band(own, merged);
+  const aside = band(
+    nodes.filter((n) => n.aside),
+    merged,
+  );
+  const asideAt = code.height + BOX.bandGap;
+  const placed = [...code.placed, ...aside.placed.map((n) => ({ ...n, y: n.y + asideAt }))];
+  const isAside = new Map(nodes.map((n) => [n.id, Boolean(n.aside)]));
+  const across = merged.filter(
+    (l) => isAside.has(l.src) && isAside.has(l.dst) && isAside.get(l.src) !== isAside.get(l.dst),
+  );
+  return {
+    placed,
+    links: [...code.links, ...aside.links, ...across.map((l) => ({ ...l, back: false }))],
+    width: Math.max(code.width, aside.width),
+    height: asideAt + aside.height,
+    asideAt,
+  };
+}
+
+/** The layers of these nodes, from the links between them. */
+function band(nodes: ModNode[], links: Omit<Link, "back">[]): Drawn {
   const ids = new Set(nodes.map((n) => n.id));
-  const merged = mergeEdges(edges).filter((l) => ids.has(l.src) && ids.has(l.dst));
+  const merged = links.filter((l) => ids.has(l.src) && ids.has(l.dst));
   const out = new Map<string, string[]>();
   for (const l of merged) out.set(l.src, [...(out.get(l.src) ?? []), l.dst]);
 

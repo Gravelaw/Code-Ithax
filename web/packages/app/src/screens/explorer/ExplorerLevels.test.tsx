@@ -151,7 +151,7 @@ function setup(
                 { id: "billing/invoice.py", files: 1, symbols: 6, external_in: 0, external_out: 0 },
                 { id: "billing/tax.py", files: 1, symbols: 3, external_in: 0, external_out: 0 },
                 { id: "billing/deep/x.py", files: 1, symbols: 1, external_in: 0, external_out: 0 },
-                { id: "billing/__init__.py", files: 1, symbols: 1, external_in: 0, external_out: 0 },
+                { id: "billing/__init__.py", files: 1, symbols: 1, external_in: 0, external_out: 0, aside: true },
               ],
               edges: [
                 { src: "billing/invoice.py", dst: "billing/tax.py", kind: "calls", count: 5 },
@@ -370,6 +370,7 @@ describe("Explorer zoom levels", () => {
     expect(await screen.findByRole("region", { name: "Focus" })).toBeTruthy();
     await user.keyboard("-");
     const project = await screen.findByRole("region", { name: "Project level" });
+    expect(await within(project).findByText("Tests, generated files and fixtures")).toBeTruthy();
     await user.keyboard("-"); // the farthest level: it stays
     expect(screen.getByRole("region", { name: "Project level" })).toBeTruthy();
     // The files of the symbol's folder, its own marked, with the number of uses on each edge.

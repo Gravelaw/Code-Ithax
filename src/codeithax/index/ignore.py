@@ -54,11 +54,12 @@ class IgnoreRules:
             for name in IGNORE_FILES if folder == "" else IGNORE_FILES[:1]:
                 f = self.root / folder / name
                 try:
-                    lines += f.read_text("utf-8", "replace").splitlines()
+                    lines += f.read_text("utf-8-sig", "replace").splitlines()
                 except OSError:
                     continue
             if folder == "":
                 lines += load_skip(self.root)  # the user's skip setting (ADR-71), after the files: it wins
+            lines = [line for line in lines if _readable(line)]
             self._specs[folder] = pathspec.GitIgnoreSpec.from_lines(lines) if lines else None
         return self._specs[folder]
 
@@ -90,7 +91,49 @@ class IgnoreRules:
         return self.match(rel, is_dir)
 
 
-_GLOB = re.compile(r"\\(.)|(/?)\*\*(/|$)|\*+|\?|\[([!^]?)(\]?[^\]]*)\]|(.)", re.S)
+def _readable(line: str) -> bool:
+    """Whether pathspec can read an ignore line. It raises on some that git passes over (a lone `!`), and one
+    such line must not stop the index."""
+    try:
+        pathspec.GitIgnoreSpec.from_lines([line])
+    except (ValueError, re.error):
+        return False
+    return True
+
+
+_IN_CLASS = r"\\.|\[:\w*:\]|[^\]\\]"
+_GLOB = re.compile(rf"\\(.)|(/?)\*{{2,}}(/|$)|\*+|\?|\[([!^]?)((?:\]|{_IN_CLASS})(?:{_IN_CLASS})*)\]|(.)", re.S)
+_CLASSES = {  # `[[:alpha:]]`, in ASCII as git reads them
+    "alnum": "0-9A-Za-z",
+    "alpha": "A-Za-z",
+    "blank": r" \t",
+    "cntrl": r"\x00-\x1f\x7f",
+    "digit": "0-9",
+    "graph": "!-~",
+    "lower": "a-z",
+    "print": " -~",
+    "punct": r"!-/:-@\[-`{-~",
+    "space": r"\s",
+    "upper": "A-Z",
+    "xdigit": "0-9A-Fa-f",
+}
+
+
+def _one_of(chars: str) -> str:
+    """What stands between the brackets of `[a-z]`, for `re`: an escaped character is that character, and
+    a range that runs backwards is its first character alone, as in git."""
+
+    def item(m: re.Match[str]) -> str:
+        named, low, high, one = m.groups()
+        if named is not None:
+            if named not in _CLASSES:
+                raise re.error(f"no class {named}")
+            return _CLASSES[named]
+        if low is None:
+            return re.escape(one[-1])
+        return re.escape(low[-1]) + (f"-{re.escape(high[-1])}" if low[-1] <= high[-1] else "")
+
+    return re.sub(r"\[:(\w*):\]|(\\.|[^\\])-(\\.|[^\\])|(\\.|.)", item, chars, flags=re.S)
 
 
 def _rule(line: str) -> tuple[bool, bool, re.Pattern[str]] | None:
@@ -103,20 +146,24 @@ def _rule(line: str) -> tuple[bool, bool, re.Pattern[str]] | None:
     body = text.removesuffix("/")
     if not body or re.search(r"(?<!\\)(\\\\)*\\$", body):  # nothing, or an escape of nothing
         return None
+    if any(m[0] == "[" for m in _GLOB.finditer(body)):  # a bracket that never closes
+        return None
+
+    anchored, body = "/" in body, body.removeprefix("/")
 
     def part(m: re.Match[str]) -> str:
         escaped, before, after, negated, chars, plain = m.groups()
         if escaped is not None or plain is not None:
             return re.escape(escaped or plain)
-        if after is not None and (before or m.start() == 0):
-            return before + ("(?:.*/)?" if after else ".+")  # `a/**/b`, `**/b`, and what is inside `a/**`
+        if after is not None and (before or m.start() == 0 or m.string[m.start() - 1] == "/"):
+            return before + ("(?:.*/)?" if after else ".*")  # `a/**/b`, `**/b`, and what is inside `a/**`
         if chars is not None:
-            return f"[{'^/' if negated else ''}{chars.replace('[', chr(92) + '[')}]"
+            return f"(?!/)[{'^' if negated else ''}{_one_of(chars)}]"
         # Else one star, or two that are not a whole part (`a**/b`).
         return "[^/]" if m[0] == "?" else f"{before or ''}[^/]*{after or ''}"
 
     try:
-        found = re.compile(("" if "/" in body else "(?:.*/)?") + _GLOB.sub(part, body.removeprefix("/")), re.S)
+        found = re.compile(("" if anchored else "(?:.*/)?") + _GLOB.sub(part, body), re.S)
     except re.error:
         return None
     return keep, text.endswith("/"), found
@@ -132,7 +179,7 @@ def gitignored(top: Path, rel: str) -> bool:
     files: list[list[tuple[bool, bool, re.Pattern[str]]]] = []  # from the top folder down to the one looked in
     for i in range(1, len(parts) + 1):
         try:
-            text = top.joinpath(*parts[: i - 1], ".gitignore").read_text("utf-8", "replace")
+            text = top.joinpath(*parts[: i - 1], ".gitignore").read_text("utf-8-sig", "replace")
         except OSError:
             text = ""
         files.append([rule for line in text.split("\n") if (rule := _rule(line)) is not None])

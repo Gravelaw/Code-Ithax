@@ -2446,6 +2446,14 @@ class Store:
         )
         return {str(r[0]): int(r[1]) for r in rows}
 
+    def aside_files(self) -> set[str]:
+        """The paths of tests, generated files and sample projects (under a ``fixtures`` folder)."""
+        rows = self._read(
+            """SELECT p.s FROM idx.files f JOIN idx.strs p ON p.id=f.path_sid
+               WHERE f.is_test_file OR f.is_generated OR '/' || p.s LIKE '%/fixtures/%'"""
+        )
+        return {str(r[0]) for r in rows}
+
     def counts(self) -> dict[str, int]:
         row = self._read(
             """SELECT (SELECT COUNT(*) FROM idx.files) AS files, (SELECT COUNT(*) FROM idx.symbols) AS symbols,

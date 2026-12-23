@@ -15,7 +15,7 @@ import { DependencyTable } from "./overview/DependencyTable.tsx";
 import { isHidden, useHidden } from "./overview/hidden.ts";
 import { modulesKey } from "./overview/key.ts";
 import { fitLabel } from "./overview/label.ts";
-import { BOX, layout, type Placed } from "./overview/layout.ts";
+import { ASIDE, BOX, layout, type Placed } from "./overview/layout.ts";
 import { LinkHead, linkPath } from "./overview/links.tsx";
 import { markStep, markText, OVERLAYS, type OverlayKind, OverlayPanel, overlaySummary } from "./overview/Overlay.tsx";
 import { StartHere, useStartHere } from "./overview/StartHere.tsx";
@@ -791,6 +791,11 @@ export function OverviewScreen() {
                 <LinkHead id="cx-arrow" />
               </defs>
               <g transform={`translate(${PAD} ${PAD})`}>
+                {drawn.asideAt !== undefined && (
+                  <text x={0} y={drawn.asideAt - 16} className="cx-mod-band">
+                    {ASIDE}
+                  </text>
+                )}
                 {[...drawn.links]
                   .sort((x, y) => Number(touches(x)) - Number(touches(y))) // highlighted ones drawn on top
                   .map((l) => {

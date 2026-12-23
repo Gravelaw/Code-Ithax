@@ -166,7 +166,7 @@ function setup(
         return {
           path_prefix: "",
           level: "folder",
-          nodes: [n("hub"), ...Array.from({ length: 45 }, (_, i) => n(`f${i}`))],
+          nodes: [n("hub"), ...Array.from({ length: 45 }, (_, i) => ({ ...n(`f${i}`), aside: i === 44 }))],
           edges: Array.from({ length: 45 }, (_, i) => ({ src: `f${i}`, dst: "hub", kind: "calls", count: 64 })),
           truncated: false,
         };
@@ -263,6 +263,7 @@ describe("overview", () => {
     setup({ busy: true });
     const hub = await screen.findByRole("button", { name: "hub 2 files · 9 symbols" });
     expect(screen.getByText(/45 dependencies are drawn faint/)).toBeTruthy();
+    expect(screen.getByText("Tests, generated files and fixtures")).toBeTruthy(); // f44's band
     const figure = screen.getByRole("figure", { name: "Dependencies between folders" });
     // The arrow head is sized in user units, so the widest edge (6) keeps an 8-unit head.
     expect(figure.querySelector("marker")?.getAttribute("markerUnits")).toBe("userSpaceOnUse");

@@ -507,10 +507,26 @@ def test_sharing_says_when_git_ignores_the_notes_folder(
         ("notes/note.json/", False),  # for a folder of that name
         ("!\n\\\n[\n# notes\n\\#x\n\nnotes  ", True),  # lines that say nothing, then trailing spaces
         ("*.json\n!note.json", False),
+        ("\ufeff.codeithax/", True),  # a byte order mark is not part of the line
+        ("**/**/.codeithax/", True),
+        (".codeithax/**/**/notes/", True),
+        (".codeithax/***/note.json", True),
+        ("[[:alpha:]]ote.json", True),
+        ("[[:digit:]]ote.json", False),
+        ("[\\n]ote.json", True),
+        ("n[a-\\z]te.json", True),
+        ("[n\\]]ote.json", True),
+        ("[!\\]]ote.json", True),
+        (".codeithax[/]notes", False),
+        ("[n-a]ote.json", True),  # a range that runs backwards is its first character
+        ("[z-n]ote.json", False),
+        ("[a\\-z]ote.json", False),  # an escaped dash is a dash
+        ("note.json\n![a", True),  # a bracket that never closes matches nothing
+        ("[note.json", False),
     ],
 )
 def test_ignore_lines_are_read_as_git_reads_them(tmp_path: Path, lines: str, ignored: bool) -> None:
-    (tmp_path / ".gitignore").write_text(lines + "\n")
+    (tmp_path / ".gitignore").write_text(lines + "\n", "utf-8")
     rel = ".codeithax/notes/note.json"
     assert gitignored(tmp_path, rel) is ignored
     if (git := shutil.which("git")) is not None:  # the program agrees
