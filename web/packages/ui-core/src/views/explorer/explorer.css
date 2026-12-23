@@ -250,6 +250,18 @@ textarea.cx-input {
   font-size: var(--type-body-size);
   font-weight: var(--type-label-weight);
 }
+/* What the project's documents say of a symbol, folded above its code. */
+.cx-docs {
+  margin-block: var(--space-2);
+}
+.cx-doc {
+  padding-block: var(--space-2);
+}
+.cx-doc-head,
+.cx-doc .cx-reading {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
 .cx-rel-list {
   margin: 0;
   padding: 0;

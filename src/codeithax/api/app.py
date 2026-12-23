@@ -860,6 +860,12 @@ def create_app(services: Services, token: str, port: int, webui: Path = WEBUI) -
         """A symbol with its children, callers and callees; disputed calls only with include_disputed."""
         return await call(services.get_symbol, ws, id, include_disputed)
 
+    @app.get("/api/v1/ws/{ws}/symbol/docs", response_model=m.SymbolDocsOut)
+    async def symbol_docs(ws: str, id: str, limit: int = 20) -> dict[str, Any]:
+        """The passages of the project's documents (Markdown, reStructuredText) that name a symbol, or link to its
+        file for a module: only where the name can mean nothing else (DOC-08, ADR-91)."""
+        return await call(services.symbol_docs, ws, id, limit)
+
     @app.get("/api/v1/ws/{ws}/symbol/blocks", response_model=m.SymbolBlocksOut)
     async def symbol_blocks(ws: str, id: str) -> dict[str, Any]:
         """A symbol's inner blocks (if, for, while, do, try, with, match, switch) in source order, each with

@@ -411,6 +411,7 @@ describe("index pass", () => {
     const client = new QueryClient();
     const keys: QueryKey[] = [
       ["start-here", "w1", ""],
+      ["symbol-docs", "w1", "py:a.py:f"],
       ["stats", "w1", "folder", true, false],
       ["stats-trend", "w1"],
       ["stats-health", "w1", ""],

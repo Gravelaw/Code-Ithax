@@ -832,6 +832,18 @@ class StartHereStep(BaseModel):
     why: StartHereWhy | None  # for a step found in the code; None for the README's
 
 
+class DocPassage(BaseModel):
+    path: str  # the document
+    line: int  # where it names the symbol
+    heading: str  # the section, '' before the first
+    text: str  # the paragraph, list item or table row, cut to about 400 characters around the name
+
+
+class SymbolDocsOut(BaseModel):
+    items: list[DocPassage]  # one per section, those whose heading has the name first
+    total: int
+
+
 class StartHereOut(BaseModel):
     path: str  # the folder, '' for the project
     doc_path: str  # its README

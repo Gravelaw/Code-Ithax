@@ -423,6 +423,7 @@ The UI and MCP share one service layer. REST handlers and MCP tools are thin wra
 | GET /ws/{ws}/symbols?q=&kind=&lang= | Full-text symbol search; kind and lang take comma-separated lists |
 | GET /ws/{ws}/symbol?id= | Symbol detail: its source span, children, and its relations both ways (`callers` in, `callees` out) of every kind but `contains`, which its children stand for; `disputed` counts the calls left out as disputed (MCP `get_symbol`) |
 | GET /ws/{ws}/symbol/edges?id=&dir=&kinds=&min_confidence= | A symbol's edges of some kinds, one way, each with the other symbol's kind and parent (MCP `symbol_edges`) |
+| GET /ws/{ws}/symbol/docs?id=&limit= | The passages of the project's documents that name a symbol or a module's file (DOC-08, ADR-91); MCP `get_symbol_docs` |
 | GET /ws/{ws}/references?id=&min_confidence=&kinds=&symbol_kinds=&langs=&test_states=&limit=&offset= | Reference sites with confidence, resolver, the using symbol's kind and the file's language; edge kinds, using-symbol kinds, languages and the using symbol's test status (failing, passing, not\_run, untested, as `/tests/status` gives it) filter before paging (MCP `find_references`) |
 | GET /ws/{ws}/editor?id=\|path=, POST /ws/{ws}/editor/open?id=\|path= | Editor links for a symbol, or for a file the index knows (its first line), in VS Code and JetBrains, and running the user's editor command on either (ADR-30) |
 | GET /settings/editor | The user's editor command, read only; `codeithax editor set` sets it (ADR-30; not in MCP) |

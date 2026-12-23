@@ -514,7 +514,7 @@ graph lane (concepts, guided exploring), keep their own lists.
    cluster names a person can recognise, and one-file clusters folded together (done, ADPT-01).
 8. Principal: a warning when shared notes are written to a folder git ignores (done, NOTE-04); a project trend
    filled in from history rather than from the first index onwards (done, STATS-08); decision records and other
-   docs linked to the code they name (needs a spec line).
+   docs linked to the code they name (done, this PR, DOC-08, ADR-91).
 9. Junior: done: progress while coverage of the whole suite is measured (it stayed at 0% for over six
    minutes; TEST-03), and the Jedi check that follows an index pass, the first one too, says "after indexing"
    instead of "because files changed" (IDX-07).

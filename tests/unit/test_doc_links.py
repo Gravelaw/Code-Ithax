@@ -1,0 +1,170 @@
+"""The passages of a project's documents that name a symbol (DOC-08, ADR-91)."""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from codeithax.core.errors import CodeIthaxError
+from codeithax.mcp.lean import unpack
+from codeithax.services import doc_links
+from codeithax.services.core import Services
+from codeithax.services.doc_links import EXCERPT, read_names
+
+CODE = {
+    "app/store.py": (
+        "LIMIT = 3\nclass Store:\n    def replace(self): ...\n    def index(self): ...\n\ndef load_all(): ...\n"
+    ),
+    "app/other.py": "class Cache:\n    def replace(self): ...\n\ndef run(): ...\ndef twice_there(): ...\n",
+    "app/more.py": "def twice_there(): ...\n",
+    "tests/test_store.py": "def load_all(): ...\n",  # a test's helper is no rival of the project's own code
+    "web/store.ts": "export function loadAll() {}\n",
+}
+GUIDE = """# Guide
+
+Prose may say load_all or index and mean nothing by it.
+
+## Loading
+
+`load_all()` reads every row
+and calls `Store.replace` for each.
+
+- first item
+- see `app/store.py` for the
+  rest of it
+
+```python
+load_all()  # `Cache.replace` in an example
+```
+
+## How `loadAll` works
+
+It asks the server. The word `index` or `run` is a word; `run()` is a call.
+
+## Names two things have
+
+`replace`, `twice_there` and `store.py:Store.index`.
+
+| Part | Where |
+| --- | --- |
+| Cache | [the code](../app/other.py#L1), [the web](https://example.org/app/store.py) |
+"""
+
+
+@pytest.fixture
+def services(monkeypatch: pytest.MonkeyPatch) -> Iterator[Services]:
+    monkeypatch.setattr(doc_links, "KEEP_SECONDS", 0.0)
+    s = Services(workers=1)
+    yield s
+    s.close()
+
+
+@pytest.fixture
+def wid(tmp_path: Path, services: Services) -> str:
+    for rel, text in {**CODE, "docs/guide.md": GUIDE}.items():
+        (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / rel).write_text(text)
+    wid = str(services.open_workspace(tmp_path)["id"])
+    services.jobs.wait(services.start_index(wid)["job_id"], timeout=60)
+    return wid
+
+
+def _docs(services: Services, wid: str, symbol: str) -> list[tuple[str, int, str, str]]:
+    out = services.symbol_docs(wid, symbol)
+    assert out["total"] == len(out["items"])
+    return [(d["path"], d["line"], d["heading"], d["text"]) for d in out["items"]]
+
+
+def test_a_symbol_lists_the_passages_that_name_it(services: Services, wid: str) -> None:
+    loading = "`load_all()` reads every row and calls `Store.replace` for each."
+    assert _docs(services, wid, "py:app/store.py:load_all") == [("docs/guide.md", 7, "Loading", loading)]
+    assert _docs(services, wid, "py:app/store.py:Store.replace") == [("docs/guide.md", 8, "Loading", loading)]
+    # A heading that names it gives what the section says first.
+    (section,) = _docs(services, wid, "ts:web/store.ts:loadAll")
+    assert section[1:] == (
+        18,
+        "How loadAll works",
+        "It asks the server. The word `index` or `run` is a word; `run()` is a call.",
+    )
+    assert [d[1] for d in _docs(services, wid, "py:app/other.py:run")] == [20]  # called, so it is code
+    # A file: by its path, or by a link that leads to it; only the list item around it.
+    assert _docs(services, wid, "py:app/store.py:<module>") == [
+        ("docs/guide.md", 11, "Loading", "- see `app/store.py` for the rest of it")
+    ]
+    (row,) = _docs(services, wid, "py:app/other.py:<module>")
+    assert row[1] == 28 and row[3].startswith("| Cache | [the code]")
+
+
+def test_a_name_that_may_mean_something_else_is_left_out(services: Services, wid: str) -> None:
+    assert _docs(services, wid, "py:app/other.py:Cache.replace") == []  # only in an example, or as `replace`
+    assert _docs(services, wid, "py:app/more.py:twice_there") == []  # two files have it
+    assert _docs(services, wid, "py:app/store.py:LIMIT") == []
+    # `index` is a word, unless the file and class are named with it.
+    assert [d[1] for d in _docs(services, wid, "py:app/store.py:Store.index")] == [24]
+    assert _docs(services, wid, "py:tests/test_store.py:load_all") == []  # the project's own code is meant
+
+
+def test_documents_are_read_again_when_they_change(services: Services, wid: str, tmp_path: Path) -> None:
+    symbol = "py:app/store.py:load_all"
+    guide, notes = tmp_path / "docs" / "guide.md", tmp_path / "NOTES.rst"
+    guide.write_text("nothing\n")
+    assert _docs(services, wid, symbol) == []
+    notes.write_text("Loading rows\n------------\n\nUse ``load_all`` once.\n")
+    assert _docs(services, wid, symbol) == [("NOTES.rst", 4, "Loading rows", "Use ``load_all`` once.")]
+    (tmp_path / ".gitignore").write_text("NOTES.rst\n")
+    assert _docs(services, wid, symbol) == []
+    (tmp_path / ".gitignore").unlink()
+    notes.unlink()
+    notes.symlink_to(tmp_path / "app" / "store.py")  # a cloned project chooses its links: never followed
+    assert _docs(services, wid, symbol) == []
+
+
+def test_a_long_row_is_cut_around_the_name_and_a_section_is_listed_once(
+    services: Services, wid: str, tmp_path: Path
+) -> None:
+    row = "| " + "before " * 100 + "`load_all` " + "after " * 100 + "|"
+    (tmp_path / "docs" / "guide.md").write_text(
+        f"# A\n{row}\n\n`load_all`\n\n# About load_all\n`load_all`\n\n# B\n`load_all`\n"
+    )
+    first, second, third = _docs(services, wid, "py:app/store.py:load_all")
+    assert [first[2], second[2], third[2]] == ["About load_all", "A", "B"]
+    assert second[1] == 2 and "`load_all` after" in second[3] and len(second[3]) <= doc_links.EXCERPT + 4
+    assert second[3].startswith("… before") and second[3].endswith("after …")
+    cut = services.symbol_docs(wid, "py:app/store.py:load_all", limit=1)
+    assert cut["total"] == 3 and [d["heading"] for d in cut["items"]] == ["About load_all"]
+
+
+async def test_symbol_docs_over_rest_and_mcp(services: Services, wid: str) -> None:
+    from fastapi.testclient import TestClient
+
+    from codeithax.api.app import create_app
+    from codeithax.mcp.server import LocalBackend, build_mcp
+
+    symbol = "py:app/store.py:load_all"
+    want: dict[str, Any] = services.symbol_docs(wid, symbol)
+    token, port = "t" * 40, 47139
+    with TestClient(create_app(services, token, port), base_url=f"http://127.0.0.1:{port}") as c:
+        auth, at = {"Authorization": f"Bearer {token}"}, f"/api/v1/ws/{wid}/symbol/docs"
+        assert c.get(at, headers=auth, params={"id": symbol}).json() == want
+        assert c.get(at, headers=auth, params={"id": "py:app/store.py:gone"}).status_code == 404
+        assert c.get(at, headers=auth, params={"id": symbol, "limit": 0}).status_code == 400
+    res = await build_mcp(LocalBackend(services)).call_tool("get_symbol_docs", {"workspace": wid, "symbol_id": symbol})
+    out = unpack(json.loads(res.content[0].text))
+    assert [d["heading"] for d in out["items"]] == ["Loading"]
+    with pytest.raises(CodeIthaxError):
+        services.symbol_docs(wid, symbol, limit=101)
+
+
+def test_a_paragraph_of_thousands_of_names_is_read_around_each() -> None:
+    lines = [f"word `name_{i}` and" for i in range(20_000)]
+    names = read_names("log.md", "\n".join(lines))
+    assert len(names) == 20_000 and all(len(m.text) <= EXCERPT + 4 for m in names)
+    middle = names[10_000].text
+    assert middle.startswith("… ") and middle.endswith(" …")
+    assert "`name_9999` and word `name_10000` and word `name_10001`" in middle
+    (one,) = [m for m in read_names("row.md", "| " + "x " * 5000 + "`a_b` " + "y " * 5000) if m.name == "a_b"]
+    assert "x `a_b` y" in one.text and len(one.text) <= EXCERPT + 4

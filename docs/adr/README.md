@@ -85,3 +85,4 @@ checks in AGENTS.md "Code Review Rules" (ADR-26).
 | 88 | JavaScript tests of projects below the workspace folder | [0013](0013-phase-0-foundation-decisions.md#adr-88-javascript-tests-of-projects-below-the-workspace-folder) |
 | 89 | Start here falls back to the places the code gives | [0013](0013-phase-0-foundation-decisions.md#adr-89-start-here-falls-back-to-the-places-the-code-gives) |
 | 90 | A web client's request is a call to the handler of its route | [0013](0013-phase-0-foundation-decisions.md#adr-90-a-web-clients-request-is-a-call-to-the-handler-of-its-route) |
+| 91 | Documents that name a symbol are listed with it | [0013](0013-phase-0-foundation-decisions.md#adr-91-documents-that-name-a-symbol-are-listed-with-it) |

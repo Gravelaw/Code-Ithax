@@ -23,6 +23,7 @@ export const QUERIES = {
   editor: ["index"],
   "symbol-blocks": ["index"],
   "start-here": ["index"],
+  "symbol-docs": ["index"],
   clusters: ["index"],
   // Answers and the project's words are worked out from the index (NAV-05, NAV-06).
   explore: ["index"],

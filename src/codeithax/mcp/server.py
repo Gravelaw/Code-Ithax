@@ -126,6 +126,7 @@ class RemoteBackend:
         "workspace": ("GET", "/api/v1/ws/{workspace}"),
         "search_symbols": ("GET", "/api/v1/ws/{workspace}/symbols"),
         "get_symbol": ("GET", "/api/v1/ws/{workspace}/symbol"),
+        "symbol_docs": ("GET", "/api/v1/ws/{workspace}/symbol/docs"),
         "symbol_edges": ("GET", "/api/v1/ws/{workspace}/symbol/edges"),
         "file_outline": ("GET", "/api/v1/ws/{workspace}/outline"),
         "file_source": ("GET", "/api/v1/ws/{workspace}/source"),
@@ -386,6 +387,14 @@ def build_mcp(backend: Backend, tools: Literal["all", "core"] = "all") -> MCPSer
         return await backend.call(
             "get_symbol", workspace=workspace, symbol_id=symbol_id, include_disputed=include_disputed
         )
+
+    @tool(
+        description="Why a symbol is as it is, in the project's own words: the passages of its documents (decision "
+        "records, guides, READMEs) that name it, with document, line and section. Give a module's ID for its file. "
+        "Cheaper than searching the documents, and only where the name can mean nothing else."
+    )
+    async def get_symbol_docs(*, workspace: str = "", symbol_id: str, limit: int = 10) -> Any:
+        return await backend.call("symbol_docs", workspace=workspace, symbol_id=symbol_id, limit=limit)
 
     @tool(
         description="Edges of a symbol. direction 'in' (who uses it) or 'out' (what it uses); "
