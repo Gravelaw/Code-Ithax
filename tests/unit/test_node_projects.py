@@ -3,6 +3,7 @@ the real ones have their own tests (test_js_test_adapters.py)."""
 
 from __future__ import annotations
 
+import json
 from collections.abc import Iterator
 from pathlib import Path
 from typing import cast
@@ -16,6 +17,7 @@ from codeithax.lang.base import TestResult as Result
 from codeithax.services import testing
 from codeithax.services.core import Services
 from codeithax.services.node_projects import NodeProjects, node_folders
+from codeithax.tests_sub.js import ADAPTERS
 from codeithax.tests_sub.js.adapters import JsAdapter
 
 
@@ -202,9 +204,36 @@ def test_coverage_files_are_named_from_the_workspace_folder(root: Path) -> None:
     assert js.executable_lines(project) == {"docs/docs.ts": [1, 2], "web/web.ts": [1, 2]}
 
 
+@pytest.mark.parametrize("adapter", ADAPTERS)
+def test_a_runner_counts_as_installed_in_its_project_or_hoisted_to_a_folder_above(
+    root: Path, adapter: type[JsAdapter]
+) -> None:
+    """The real adapters: nothing is started to tell."""
+    name = adapter(root).framework
+    for folder in ("web", "docs"):
+        (root / folder).mkdir()
+        (root / folder / "package.json").write_text(json.dumps({"devDependencies": {name: "1"}}))
+
+    def install(at: Path) -> None:
+        (at / "node_modules" / name).mkdir(parents=True)
+        (at / "node_modules" / name / "package.json").write_text(json.dumps({"bin": {name: "run.js"}}))
+        (at / "node_modules" / name / "run.js").write_text("")
+
+    def found() -> tuple[bool, list[str], list[str]]:
+        js = NodeProjects(adapter, root, node_folders(root))
+        return js.detect(SubProject(root, ".", "node")), [p.prefix for p in js._places], js.not_installed
+
+    assert found() == (False, [], ["docs", "web"])
+    install(root / "web")
+    assert found() == (True, ["web/"], ["docs"])
+    install(root)
+    assert found() == (True, ["docs/", "web/"], [])
+
+
 def test_the_services_find_and_run_the_tests_of_a_subfolder(root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(testing, "JS_ADAPTERS", (Runner,))
     monkeypatch.setattr(testing, "CPP_ADAPTERS", ())
+    monkeypatch.setattr(testing, "find_python", lambda _root: None)
     _package(root, "web")
     _package(root, "site", "vitest absent")
     (root / "web" / "a.test.ts").write_text('import { test } from "vitest";\n\ntest("adds", () => {});\n')
@@ -228,5 +257,11 @@ def test_the_services_find_and_run_the_tests_of_a_subfolder(root: Path, monkeypa
         (root / "web" / "package.json").unlink()  # nothing to run: the job still says what it left out
         left = done(services.start_test_discovery(wid)["job_id"])
         assert left["tests"] == 0 and left["not_installed"] == found["not_installed"]
+        for start in (services.start_test_run, services.start_test_coverage):
+            job = start(wid)["job_id"]
+            services.jobs.wait(job, timeout=60)
+            status = services.job_status(wid, job)
+            assert status["state"] == "failed"  # and it blames no missing Python
+            assert status["result"]["error"] == "the packages of site (vitest) are not installed"
     finally:
         services.close()

@@ -705,6 +705,9 @@ def made(sub):
     made[k] = 1
     k.prog, made[k] = "k", 2
     k.set_defaults(func=index)
+    self.p = sub.add_parser("lost")
+    self.p, x = other(), 1
+    self.p.set_defaults(func=index)
 """
     assert [
         (e.kind, e.framework, e.detail, e.line, e.ref_col) for e in PythonAdapter().extract("m.py", src).entries
