@@ -1279,7 +1279,7 @@ describe("explorer", () => {
     // A graph node: its label read out and shown, its colour as an accent, its tooltip on hover.
     // Named by what it shows, in that order (2.5.3).
     const run = await screen.findByRole("button", { name: "function run Entry in main.py" });
-    expect(run.textContent).toBe("function runEntry");
+    expect(run.textContent?.trim()).toBe("function run Entry");
     expect(run.getAttribute("title")).toBe("Starts the app");
     expect(run.getAttribute("style")).toContain("rgb(170, 51, 0)");
     expect(run.textContent).toContain("Entry");

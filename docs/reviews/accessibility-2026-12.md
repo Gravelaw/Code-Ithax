@@ -66,7 +66,8 @@ The same axe rules, by hand, on the built panels:
 | Frame title (4.1.2), serious | JupyterLab's side panel and graph frames had no title | They are titled "Code-Ithax side panel" and "Code-Ithax graph" |
 
 After the fixes, axe reports no violation in either panel, every Tab stop shows its focus, and nothing
-overflows sideways at 320 px. The first two were in the web app too, which shares these views.
+overflows sideways at 320 px. The VS Code run had a labelled node, a note and a traced error to show. The
+first two were in the web app too, which shares these views.
 
 ## Not covered
 

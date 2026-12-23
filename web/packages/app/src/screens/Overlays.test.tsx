@@ -145,7 +145,11 @@ describe("Overlays on the Overview (VIEW-07)", () => {
       );
     await user.click(await box(/^\. 0 of 2/));
     expect(line(/^app uses lib/)?.classList.contains("cx-mod-edge-faint")).toBe(false);
+    expect(line(/^app uses lib/)?.classList.contains("cx-mod-edge-sel")).toBe(false);
     await user.click(await box(/^lib 1 of 6/));
+    // The picked box's own cycle lines take both classes, so they get the accent colour and stay dashed.
+    expect(line(/^app uses lib/)?.classList.contains("cx-mod-edge-cycle")).toBe(true);
+    expect(line(/^app uses lib/)?.classList.contains("cx-mod-edge-sel")).toBe(true);
     expect(line(/^\. uses app/)?.classList.contains("cx-mod-edge-faint")).toBe(true);
     // The server's answer for app still holds the cycle inside lib, which no box here is part of.
     await user.dblClick(await box(/^app 2 of 3/));

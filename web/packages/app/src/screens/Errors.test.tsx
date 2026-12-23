@@ -791,6 +791,9 @@ describe("errors", () => {
         "2 function area suspect 1 in app/area.py:3, step 2 of 2, raised the error",
       ]),
     );
+    // Each name starts with the words the box shows, spaced as it shows them (2.5.3, label in name).
+    for (const b of within(pathOnly).getAllByRole("button"))
+      expect(b.getAttribute("aria-label")?.startsWith(`${b.textContent?.trim()} in `)).toBe(true);
     // The path alone says nothing of what was left out beside each step: none of it is shown.
     expect(
       screen.getByText(/^2 steps from where the trace enters the project to the raise\./).textContent,
