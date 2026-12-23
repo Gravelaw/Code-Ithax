@@ -2230,6 +2230,16 @@
                 "type": "null"
               }
             ]
+          },
+          "test_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -2322,6 +2332,16 @@
             "type": "string"
           },
           "test_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "test_status": {
             "anyOf": [
               {
                 "type": "string"
@@ -3688,6 +3708,10 @@
           "symbol_id": {
             "default": "",
             "type": "string"
+          },
+          "uncommitted": {
+            "default": false,
+            "type": "boolean"
           }
         },
         "type": "object"
@@ -7453,6 +7477,16 @@
                 "type": "null"
               }
             ]
+          },
+          "test_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -9476,7 +9510,7 @@
     },
     "/api/v1/ws/{ws}/errors": {
       "get": {
-        "description": "Traced errors, last seen first, with a count per repeated path (TRACE-10).",
+        "description": "Traced errors, last seen first, with a count per repeated path (TRACE-10); with ``test_id`` those\nits latest run raised (TRACE-01).",
         "operationId": "list_errors_api_v1_ws__ws__errors_get",
         "parameters": [
           {
@@ -9503,6 +9537,15 @@
             "schema": {
               "default": 0,
               "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "test_id",
+            "required": false,
+            "schema": {
+              "default": "",
+              "type": "string"
             }
           }
         ],
@@ -11131,7 +11174,7 @@
     },
     "/api/v1/ws/{ws}/impact": {
       "post": {
-        "description": "What a symbol or a unified diff (new-side lines as indexed) affects: changed symbols, callers, entry\npoints and tests to run, coverage links first (ADPT-03).",
+        "description": "What a symbol, a unified diff (new-side lines as indexed) or the uncommitted changes affect: changed\nsymbols, callers, entry points and tests to run, coverage links first (ADPT-03).",
         "operationId": "impact_api_v1_ws__ws__impact_post",
         "parameters": [
           {

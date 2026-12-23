@@ -1086,6 +1086,11 @@ describe("errors", () => {
     await waitFor(() => expect(history.location.pathname).toBe("/tests"));
     expect(new URLSearchParams(history.location.search).get("test")).toBe("pytest:tests/test_area.py::test_zero");
     cleanup();
+    // Once its test passes the error says so, in the list and on itself.
+    app("/errors?error=e1", { held: [{ ...fromTest, test_status: "passed" }] });
+    expect(await screen.findByText(/^Raised in a test that passes now:/)).toBeTruthy();
+    expect(screen.getAllByText("its test passes now")).toHaveLength(2);
+    cleanup();
     // A pasted error names no test.
     app("/errors?error=e1");
     const pasted = await screen.findByRole("complementary", { name: "Inspector" });

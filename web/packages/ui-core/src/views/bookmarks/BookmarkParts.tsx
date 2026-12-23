@@ -127,33 +127,34 @@ export function useBookmarkWrites(ws: string) {
   return { add, change, remove };
 }
 
-/** In the symbol inspector's heading: Bookmark, or Bookmarked linking to the bookmark. */
+/** In the symbol inspector's heading: Bookmark, which keeps the reader where they are, or Bookmarked, which
+ * opens the bookmark to give it a category or a comment. One button, so it keeps the focus as it changes. */
 export function BookmarkButton({ ws, id }: { ws: string; id: string }) {
   const navigate = useNavigate();
   const marks = useBookmarks(ws, { id });
   const { add } = useBookmarkWrites(ws);
   // `id` narrows to bookmarks on this symbol or a block inside it: only its own counts here.
   const mine = (Array.isArray(marks.data?.items) ? marks.data.items : []).find((b) => b.anchor_symbol === id);
+  // Added and listed: the next press after that bookmark is deleted, here or elsewhere, adds one again.
+  const listed = Boolean(mine) && add.isSuccess;
+  const reset = add.reset;
+  useEffect(() => {
+    if (listed) reset();
+  }, [listed, reset]);
   // Until the bookmarks are read, or when they cannot be, there is no button.
   if (!marks.data || marks.isError) return null;
-  if (mine)
-    return (
-      <Button
-        className="cx-button"
-        onPress={() => navigate({ to: "/bookmarks", search: { mark: mine.id } })}
-        aria-label="Bookmarked: open in Bookmarks"
-      >
-        ★ Bookmarked
-      </Button>
-    );
   return (
     <>
       <Button
         className="cx-button"
-        isDisabled={add.isPending}
-        onPress={() => add.mutate(id, { onSuccess: (b) => navigate({ to: "/bookmarks", search: { mark: b.id } }) })}
+        // Not disabled while it is added: a disabled button loses the focus.
+        onPress={() => {
+          if (mine) navigate({ to: "/bookmarks", search: { mark: mine.id } });
+          else if (!add.isPending && !add.isSuccess) add.mutate(id);
+        }}
+        aria-label={mine ? "Bookmarked: open in Bookmarks" : undefined}
       >
-        ☆ Bookmark
+        {mine ? "★ Bookmarked" : "☆ Bookmark"}
       </Button>
       {add.isError && <span role="alert">Could not add the bookmark. {add.error.message}</span>}
     </>

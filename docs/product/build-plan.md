@@ -518,6 +518,10 @@ graph lane (concepts, guided exploring), keep their own lists.
 9. Junior: done: progress while coverage of the whole suite is measured (it stayed at 0% for over six
    minutes; TEST-03), and the Jedi check that follows an index pass, the first one too, says "after indexing"
    instead of "because files changed" (IDX-07).
+10. The journeys walked again for usage bugs and design problems (owner, 2026-12-23): J1 to J26 in
+   `docs/reviews/journeys-2026-12.md`, with what is fixed and what is open. Done: J1 to J5 (this PR: Impact of
+   the uncommitted changes, the Explorer's folder or file in the address, a bookmark that keeps the reader
+   there, a failing test's error). Next: the empty screens and wording (J6 to J15), then the layout (J16 to J26).
 
 ## Repository layout
 

@@ -133,6 +133,7 @@ class ImpactIn(Body):
     min_confidence: str = "medium"
     limit: int = 500
     include_disputed: bool = False
+    uncommitted: bool = False  # the working folder's changes since the last commit, in place of a diff
 
 
 class QueryIn(Body):
@@ -683,9 +684,10 @@ def create_app(services: Services, token: str, port: int, webui: Path = WEBUI) -
         return await call(services.trace_error, ws, body.trace, body.source)
 
     @app.get("/api/v1/ws/{ws}/errors", response_model=m.ErrorsOut)
-    async def list_errors(ws: str, limit: int = 100, offset: int = 0) -> dict[str, Any]:
-        """Traced errors, last seen first, with a count per repeated path (TRACE-10)."""
-        return await call(services.list_errors, ws, limit, offset)
+    async def list_errors(ws: str, limit: int = 100, offset: int = 0, test_id: str = "") -> dict[str, Any]:
+        """Traced errors, last seen first, with a count per repeated path (TRACE-10); with ``test_id`` those
+        its latest run raised (TRACE-01)."""
+        return await call(services.list_errors, ws, limit, offset, test_id)
 
     @app.get("/api/v1/ws/{ws}/errors/{error_id}", response_model=m.ErrorOut)
     async def get_error(ws: str, error_id: str) -> dict[str, Any]:
@@ -1078,11 +1080,11 @@ def create_app(services: Services, token: str, port: int, webui: Path = WEBUI) -
 
     @app.post("/api/v1/ws/{ws}/impact", response_model=m.ImpactOut)
     async def impact(ws: str, body: ImpactIn) -> dict[str, Any]:
-        """What a symbol or a unified diff (new-side lines as indexed) affects: changed symbols, callers, entry
-        points and tests to run, coverage links first (ADPT-03)."""
+        """What a symbol, a unified diff (new-side lines as indexed) or the uncommitted changes affect: changed
+        symbols, callers, entry points and tests to run, coverage links first (ADPT-03)."""
         return await call(
             services.impact, ws, body.symbol_id, body.diff, body.depth, body.min_confidence, body.limit,
-            body.include_disputed,
+            body.include_disputed, body.uncommitted,
         )  # fmt: skip
 
     @app.post("/api/v1/ws/{ws}/query", response_model=m.QueryOut)

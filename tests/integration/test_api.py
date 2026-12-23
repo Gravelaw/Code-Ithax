@@ -715,8 +715,11 @@ async def test_mcp_resources_and_prompts_over_both_backends(services: Services, 
             assert '"py:pkg/geometry.py:Circle.area"' in changed and '"change": "modified"' in changed
             elsewhere = await mcp.get_prompt("review_change", {"workspace": wid, "path_prefix": "nomatch"})
             assert "Circle.area" not in elsewhere.messages[0].content.text
+            # one impact call for the whole change; a folder's part of it symbol by symbol
+            assert "impact (with uncommitted=true)" in changed and "with its symbol_id" not in changed
+            assert "impact (with its symbol_id)" in elsewhere.messages[0].content.text
             assert (
-                "call impact" in review.messages[0].content.text
+                "Call impact" in review.messages[0].content.text
                 and "Changed symbols" in review.messages[0].content.text
             )
             with pytest.raises(MCPError, match="bad_symbol_id"):

@@ -73,8 +73,9 @@ export const QUERIES = {
   // coverage (TRACE-04, TRACE-05).
   "error-suspects": ["index", "job"],
   "error-graph": ["index", "job"],
-  errors: ["own"],
-  error: ["own"],
+  // Whether the test an error came from passes now.
+  errors: ["job"],
+  error: ["job"],
   "error-hypotheses": ["own"],
   jobs: ["job"],
   job: ["own"], // asked again while it runs
