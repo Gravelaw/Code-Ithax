@@ -437,7 +437,8 @@ export function FocusGraph({
                     aria-current={n.id === f?.root ? "true" : undefined}
                     title={styles.get(n.id)?.tooltip || n.id}
                     style={accent(styles.get(n.id))}
-                    onClick={() => n.id !== f?.root && onSelect(n.id)}
+                    // Also the last symbol, while the one picked by mistake loads.
+                    onClick={() => n.id !== id && onSelect(n.id)}
                   >
                     <span className="cx-kind-tag">{n.kind}</span>{" "}
                     <span className="cx-mono cx-fnode-name">{n.name}</span> <StyleLabel style={styles.get(n.id)} />{" "}

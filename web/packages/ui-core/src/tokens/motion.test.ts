@@ -44,3 +44,9 @@ it("keeps the command palette over the panes, which lie over each other while th
   expect(scrim).toBeGreaterThan(level("../views/motion.css", ".cx-inspector"));
   expect(scrim).toBeGreaterThan(level("../views/frame.css", ".cx-inspector-edge"));
 });
+
+it("brings a new faint line in to its faint strength, not to full strength first", () => {
+  const css = read("../views/overview/overview.css");
+  expect(css).toMatch(/\.cx-mod-edge \{[^}]*opacity: var\(--arrived, 1\);/);
+  expect(css).toMatch(/\.cx-mod-edge-faint \{[^}]*opacity: calc\([\d.]+ \* var\(--arrived, 1\)\);/);
+});

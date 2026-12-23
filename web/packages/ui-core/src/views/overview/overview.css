@@ -91,12 +91,13 @@
 .cx-mod-edge {
   fill: none;
   stroke: var(--edge);
+  opacity: var(--arrived, 1); /* under 1 while a line to a new box comes in */
 }
 .cx-mod-edge-sel {
   stroke: var(--accent);
 }
 .cx-mod-edge-faint {
-  opacity: 0.2;
+  opacity: calc(0.2 * var(--arrived, 1));
 }
 /* Overlays (VIEW-07): a stripe that widens with the share marked, beside the count in words. */
 .cx-mod-mark-1 {

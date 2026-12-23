@@ -69,6 +69,7 @@ type Options = {
   bookmarks?: { anchor_symbol: string; id: string; category?: string; anchor_state?: string }[];
   styleDeleteFails?: boolean;
   flowsCut?: boolean; // the flows through a symbol were cut at a cap
+  focusGate?: { wait?: Promise<void> }; // the focus graph waits for this
   flowsFail?: boolean; // the flows through a symbol cannot be read
   styles?: {
     // A PUT waits for this before it answers, to see the form while the write is under way.
@@ -83,6 +84,7 @@ function setup(path = "/explorer", opts: Options = {}) {
   const fetch = (async (req: Request) => {
     const url = new URL(req.url);
     requests.push(url);
+    if (url.pathname.endsWith("/graph/focus")) await opts.focusGate?.wait;
     if (url.pathname === "/api/v1/ws/w1/bookmarks" && opts.bookmarks) {
       const json = (b: unknown, status = 200) =>
         new Response(JSON.stringify(b), { status, headers: { "content-type": "application/json" } });
@@ -2197,6 +2199,48 @@ describe("focus graph", () => {
     frame(175);
     expect(x()).toBeLessThan(right); // from the callees' column to the middle
     expect(half).toBe((right + x()) / 2);
+  });
+
+  it("marks the symbol picked while its picture loads, and lets the person go back to the last one", async () => {
+    const user = userEvent.setup();
+    const focusGate: { wait?: Promise<void> } = {};
+    setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area&zoom=file", { focusGate });
+    const graph = await screen.findByRole("figure", { name: /Focus graph/ });
+    const section = graph.closest("section");
+    expect(section?.getAttribute("aria-busy")).toBe("false");
+    let answer = () => {};
+    focusGate.wait = new Promise((r) => {
+      answer = r;
+    });
+    const area = within(graph).getByRole("button", { name: "function area in app/area.py" });
+    expect(area.classList.contains("cx-fnode-root")).toBe(false);
+    await user.click(area);
+    await waitFor(() => expect(section?.getAttribute("aria-busy")).toBe("true"));
+    expect(area.classList.contains("cx-fnode-root")).toBe(true);
+    // A wrong pick is undone at once, not after it has loaded.
+    await user.click(within(graph).getByRole("button", { name: "function total_area in app/area.py (in focus)" }));
+    await waitFor(() => expect(section?.getAttribute("aria-busy")).toBe("false"));
+    expect(area.classList.contains("cx-fnode-root")).toBe(false);
+    answer();
+  });
+
+  it("scrolls the symbol in focus into view when another is picked, not when a box folds", async () => {
+    const user = userEvent.setup();
+    setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area&zoom=file");
+    const graph = await screen.findByRole("figure", { name: /Focus graph/ });
+    Object.defineProperty(graph, "clientWidth", { value: 300 });
+    Object.defineProperty(graph, "clientHeight", { value: 1000 });
+    const scrollTo = vi.fn();
+    graph.scrollTo = scrollTo as typeof graph.scrollTo;
+    await user.click(within(graph).getByRole("button", { name: "Collapse main.py (1 symbol)" }));
+    expect(scrollTo).not.toHaveBeenCalled();
+    await user.click(within(graph).getByRole("button", { name: "function area in app/area.py" }));
+    const root = await within(graph).findByRole("button", { name: "function area in app/area.py (in focus)" });
+    const box = root.closest("foreignObject");
+    expect(scrollTo).toHaveBeenCalledTimes(1);
+    // The symbol's column is in the middle of the pane, give or take its inset in its file's box.
+    const middle = 24 + Number(box?.getAttribute("x")) + Number(box?.getAttribute("width")) / 2;
+    expect(Math.abs(scrollTo.mock.calls[0]?.[0].left + 150 - middle)).toBeLessThan(20);
   });
 
   it("scrolls the graph only when the symbol in focus is out of view, and then to its middle", () => {

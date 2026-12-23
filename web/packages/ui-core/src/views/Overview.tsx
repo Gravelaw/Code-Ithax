@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type CSSProperties, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ToggleButton } from "react-aria-components";
 import { must, useApi } from "../api.tsx";
 import { useWorkspace } from "../workspace.ts";
@@ -116,7 +116,7 @@ const EdgeLine = memo(function EdgeLine(props: {
       className={`cx-mod-edge${cycle ? " cx-mod-edge-cycle" : ""}${hot ? " cx-mod-edge-sel" : ""}${faint ? " cx-mod-edge-faint" : ""}`}
       strokeWidth={edgeWidth(l.count)}
       markerEnd="url(#cx-arrow)"
-      style={props.opacity < 1 ? { opacity: props.opacity } : undefined}
+      style={props.opacity < 1 ? ({ "--arrived": props.opacity } as CSSProperties) : undefined}
     >
       <title>{`${props.from} uses ${props.to}: ${num(l.count)} (${l.kinds.join(", ")})${cycle ? ", part of an import cycle" : ""}`}</title>
     </path>
@@ -450,7 +450,8 @@ export function OverviewScreen() {
       : "Back to all folders";
   // Zoom: the buttons, Ctrl or ⌘ with the mouse wheel over the drawing, or + − 0 once it has focus.
   const canvasRef = useRef<HTMLDivElement>(null);
-  const zoomNow = useGlideNumber(zoom, viewKey, (drawn?.placed.length ?? 0) > LIVELY);
+  // This view's zoom: on the pass that finds another view in the address, `zoom` is still the last one's.
+  const zoomNow = useGlideNumber(zoomOf === viewKey ? zoom : 1, viewKey, (drawn?.placed.length ?? 0) > LIVELY);
   // The point that stays where it is while the drawing grows or shrinks: under the pointer for the wheel, else
   // the middle of what is in view.
   const pointAt = useRef<{ x: number; y: number }>(undefined);
@@ -480,6 +481,12 @@ export function OverviewScreen() {
   useLayoutEffect(() => {
     if (hasCanvas) arrive(canvasRef.current?.querySelector("figure"));
   }, [viewKey, hasCanvas]);
+  // Nothing to draw here (every box hidden, a table, a failure): the picture of the last drawing goes at once.
+  const bare = !hasCanvas && (asTable || graph.isError || drawn !== undefined);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once for each view
+  useLayoutEffect(() => {
+    if (bare) endPassage();
+  }, [viewKey, bare]);
   useEffect(() => endPassage, []);
   useEffect(() => {
     const el = canvasRef.current;
