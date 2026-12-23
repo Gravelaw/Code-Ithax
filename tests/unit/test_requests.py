@@ -432,6 +432,24 @@ def test_a_router_has_the_prefixes_of_the_files_that_include_it(tmp_path: Path, 
     assert _links(services, wid, "js:web/a.js:g") == {(13, "item")}
 
 
+def test_a_router_found_by_its_name_alone_is_not_taken(tmp_path: Path, services: Services) -> None:
+    """The file named does not define it, and a file nothing imports has the only one of that name."""
+    files = {
+        "pkg/__init__.py": "X = 1\n",
+        "main.py": "from fastapi import FastAPI\nimport pkg\nfrom pkg import users\napp = FastAPI()\n"
+        "app.include_router(users, prefix='/p')\napp.include_router(pkg.items, prefix='/q')\n",
+        "u.py": "from fastapi import APIRouter\nusers = APIRouter()\nitems = APIRouter()\n"
+        "@users.get('/users')\ndef a(): ...\n@items.get('/items')\ndef b(): ...\n",
+        "m.js": "export const other = 1;\n",
+        "app.js": "import express from 'express';\nimport { shop } from './m';\nconst app = express();\n"
+        "app.use('/x', shop);\n",
+        "r.js": "import { Router } from 'express';\nexport const shop = Router();\n"
+        "export function c(req, res) {}\nshop.get('/shop', c);\n",
+    }
+    wid = _index(services, tmp_path, files)
+    assert _routes(services, wid) == {"a": "GET /users", "b": "GET /items", "c": "GET /shop"}
+
+
 def test_a_changed_prefix_moves_the_routes_of_the_files_it_covers(tmp_path: Path, services: Services) -> None:
     main = "from fastapi import FastAPI\nimport users\napp = FastAPI()\napp.include_router(users.router, prefix='/a')\n"
     users = "from fastapi import APIRouter\nrouter = APIRouter()\n@router.get('/users')\ndef users(): ...\n"
@@ -604,3 +622,21 @@ def test_django_lists_that_are_added_to_others(tmp_path: Path, services: Service
     }
     wid = _index(services, tmp_path, files)
     assert _routes(services, wid) == {"a": "api/a", "b": "api/b", "c": "api/c", "d": "api/d", "e": "l/e"}
+
+
+def test_other_ways_to_mount_and_to_name_a_handler(tmp_path: Path, services: Services) -> None:
+    files = {
+        "main.py": "from fastapi import FastAPI\nfrom core import sub, router, many\napp = FastAPI()\n"
+        "app.mount(path='/s', app=sub)\napp.include_router(router, prefix='/items')\n"
+        + "".join(f"app.include_router(many, prefix='/m{n:02}')\n" for n in range(20)),
+        "core.py": "from fastapi import APIRouter, FastAPI\nsub = FastAPI()\nrouter = APIRouter()\nmany = APIRouter()\n"
+        "@sub.get('/u')\ndef u(): ...\n@many.get('/n')\ndef n(): ...\n",
+        "items.py": "from fastapi import Depends\nfrom core import router\n@router.get('')\ndef items(): ...\n",
+        "app.js": "const app = require('express')();\napp.use('/a', [r]);\nconst r = require('express').Router();\n"
+        "r.get('/l', list);\nr.get('/x', require('./h').list);\nfunction list() {}\n",
+        "h.js": "function list() {}\nmodule.exports = { list };\n",
+    }
+    wid = _index(services, tmp_path, files)
+    routes = _routes(services, wid)
+    assert routes.pop("n") == ", ".join(f"GET /m{n:02}/n" for n in range(16))  # the first 16 addresses
+    assert routes == {"u": "GET /s/u", "items": "GET /items", "list": "GET /a/l"}

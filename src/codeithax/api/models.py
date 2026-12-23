@@ -33,6 +33,7 @@ class LanguageFilesOut(BaseModel):
 class PreciseOut(BaseModel):
     jedi: bool  # the server upgrades Python calls with Jedi after each pass (serve --precise)
     scip_at: str | None  # when the SCIP index now in the index was applied (ADR-70)
+    pyright_at: str | None  # when pyright last checked the Python files, while its answers are held (ADR-93)
 
 
 class WorkspaceDetailOut(WorkspaceOut):

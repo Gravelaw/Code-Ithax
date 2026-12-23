@@ -1,5 +1,5 @@
 import { createApiClient } from "@codeithax/api-client";
-import { jediWords } from "@codeithax/ui-core/views/IndexStatus.tsx";
+import { checkWords } from "@codeithax/ui-core/views/IndexStatus.tsx";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory } from "@tanstack/react-router";
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
@@ -39,8 +39,10 @@ function setup(
   opts: {
     startStatus?: number;
     jobStatus?: number;
+    pyright?: "ok" | "untrusted" | "stopped";
     precise?: boolean;
     preciseStatus?: number;
+    preciseUntrusted?: boolean;
     preciseFails?: boolean;
     editorLinks?: 404;
     fresh?: number;
@@ -54,7 +56,14 @@ function setup(
     const status = url.searchParams.get("status");
     const body = (() => {
       if (url.pathname === "/api/v1/hello")
-        return { version: "0.1.0", capabilities: opts.precise ? ["index.run", "index.precise"] : ["index.run"] };
+        return {
+          version: "0.1.0",
+          capabilities: [
+            "index.run",
+            ...(opts.precise ? ["index.precise"] : []),
+            ...(opts.pyright ? ["index.pyright"] : []),
+          ],
+        };
       if (url.pathname === "/api/v1/ws") return [{ id: "w1", name: "shapes", root: "/src/shapes" }];
       if (url.pathname === "/api/v1/ws/w1/files")
         return {
@@ -66,13 +75,24 @@ function setup(
         };
       if (url.pathname === "/api/v1/ws/w1/index") return { job_id: "j1" };
       if (url.pathname === "/api/v1/ws/w1/jobs/j1") return { state: ++jobPolls > 1 ? "done" : "running" };
-      if (url.pathname === "/api/v1/ws/w1/precise") return { job_id: "p1" };
+      if (url.pathname === "/api/v1/ws/w1/precise")
+        return !opts.preciseUntrusted
+          ? { job_id: "p1" }
+          : { code: "untrusted_workspace", detail: "not trusted", command: "codeithax trust /src/shapes" };
       if (url.pathname === "/api/v1/ws/w1/jobs/p1")
         return ++jobPolls > 1
           ? opts.preciseFails
             ? { state: "failed", result: { error: "the workspace is no longer trusted" } }
             : { state: "done", result: { files: 3, calls: 40, confirmed: 31 } }
           : { state: "running", progress: 0.5 };
+      if (url.pathname === "/api/v1/ws/w1/precise/pyright")
+        return opts.pyright !== "untrusted"
+          ? { job_id: "r1" }
+          : { code: "untrusted_workspace", detail: "not trusted", command: "codeithax trust /src/shapes" };
+      if (url.pathname === "/api/v1/ws/w1/jobs/r1")
+        return opts.pyright === "stopped"
+          ? { state: "cancelled", result: { files: 1, calls: 9, reads: 0, confirmed: 7, cancelled: true } }
+          : { state: "done", result: { files: 3, calls: 40, reads: 0, confirmed: 36, disputed: 2, skipped: 0 } };
       if (url.pathname === "/api/v1/ws/w1/jobs/p1/retry") return { job_id: "p2", retry_of: "p1" };
       if (url.pathname === "/api/v1/ws/w1/jobs/p2")
         return { state: "done", result: { files: 3, calls: 40, confirmed: 31 } };
@@ -95,13 +115,19 @@ function setup(
     const status_ = url.pathname.endsWith("/index")
       ? (opts.startStatus ?? 200)
       : url.pathname.endsWith("/precise")
-        ? (opts.preciseStatus ?? 200)
-        : url.pathname.includes("/jobs/")
-          ? (opts.jobStatus ?? 200)
-          : url.pathname.endsWith("/editor")
-            ? (opts.editorLinks ?? 200)
-            : 200;
-    return new Response(JSON.stringify(status_ === 200 ? body : { status: status_, detail: "boom" }), {
+        ? opts.preciseUntrusted
+          ? 403
+          : (opts.preciseStatus ?? 200)
+        : url.pathname.endsWith("/pyright")
+          ? opts.pyright !== "untrusted"
+            ? 200
+            : 403
+          : url.pathname.includes("/jobs/")
+            ? (opts.jobStatus ?? 200)
+            : url.pathname.endsWith("/editor")
+              ? (opts.editorLinks ?? 200)
+              : 200;
+    return new Response(JSON.stringify(status_ === 200 ? body : { detail: "boom", ...body, status: status_ }), {
       status: status_,
       headers: { "content-type": "application/json" },
     });
@@ -255,26 +281,80 @@ describe("index status", () => {
   });
 });
 
-describe("Jedi check words", () => {
+describe("Pyright check", () => {
+  it("runs beside the Jedi check and reports what it confirmed", async () => {
+    const user = userEvent.setup();
+    const requests = setup({ pyright: "ok" });
+    const inspector = await screen.findByRole("complementary", { name: "Inspector" });
+    await user.click(await within(inspector).findByRole("button", { name: "Check Python calls with Pyright" }));
+    expect(requests.some((r) => r.method === "POST" && r.url.endsWith("/ws/w1/precise/pyright"))).toBe(true);
+    expect((await within(inspector).findByRole("status", {}, { timeout: 3000 })).textContent).toBe(
+      "Pyright confirmed 36 of 40 calls in 3 files; 2 disputed calls are hidden unless Show disputed calls is on.",
+    );
+  });
+
+  it("says what a check that was stopped had confirmed", async () => {
+    const user = userEvent.setup();
+    setup({ pyright: "stopped" });
+    const inspector = await screen.findByRole("complementary", { name: "Inspector" });
+    await user.click(await within(inspector).findByRole("button", { name: "Check Python calls with Pyright" }));
+    expect((await within(inspector).findByRole("status", {}, { timeout: 3000 })).textContent).toBe(
+      "The check was stopped. Pyright confirmed 7 of 9 calls in 1 file.",
+    );
+  });
+
+  it("shows how to trust the folder when it is not trusted", async () => {
+    const user = userEvent.setup();
+    setup({ pyright: "untrusted" });
+    const inspector = await screen.findByRole("complementary", { name: "Inspector" });
+    await user.click(await within(inspector).findByRole("button", { name: "Check Python calls with Pyright" }));
+    expect(await within(inspector).findByText("codeithax trust /src/shapes")).toBeTruthy();
+    expect(within(inspector).queryByRole("button", { name: /Retry/ })).toBeNull();
+    expect(within(inspector).getByText(/^Pyright reads the project's settings, which can run its code/)).toBeTruthy();
+  });
+
+  it("says why Jedi needs trust, which is not Pyright's reason", async () => {
+    const user = userEvent.setup();
+    setup({ precise: true, preciseUntrusted: true });
+    const inspector = await screen.findByRole("complementary", { name: "Inspector" });
+    await user.click(await within(inspector).findByRole("button", { name: "Check Python calls with Jedi" }));
+    expect(await within(inspector).findByText(/^Jedi can load compiled code from this project/)).toBeTruthy();
+    expect(within(inspector).queryByText(/settings/)).toBeNull();
+  });
+});
+
+describe("Check words", () => {
   it("names calls and reads confirmed and calls disputed, and falls back when counts are missing", () => {
-    expect(jediWords({ confirmed: 31, calls: 40, files: 3 })).toBe("Jedi confirmed 31 of 40 calls in 3 files.");
-    expect(jediWords({ confirmed: 31, calls: 40, confirmed_reads: 5, reads: 8, files: 3, disputed: 2 })).toBe(
+    expect(checkWords("Jedi", { confirmed: 31, calls: 40, files: 3 })).toBe(
+      "Jedi confirmed 31 of 40 calls in 3 files.",
+    );
+    expect(checkWords("Jedi", { confirmed: 31, calls: 40, confirmed_reads: 5, reads: 8, files: 3, disputed: 2 })).toBe(
       "Jedi confirmed 31 of 40 calls and 5 of 8 reads in 3 files; 2 disputed calls are hidden unless Show disputed calls is on.",
     );
-    expect(jediWords({ confirmed: 1, calls: 1, reads: 0, confirmed_reads: 0, files: 1, disputed: 1 })).toBe(
+    expect(checkWords("Jedi", { confirmed: 1, calls: 1, reads: 0, confirmed_reads: 0, files: 1, disputed: 1 })).toBe(
       "Jedi confirmed 1 of 1 calls in 1 file; 1 disputed call is hidden unless Show disputed calls is on.",
     );
     expect(
-      jediWords({ confirmed: 4210, calls: 5120, confirmed_reads: 1005, reads: 1200, files: 3, disputed: 1001 }),
+      checkWords("Jedi", {
+        confirmed: 4210,
+        calls: 5120,
+        confirmed_reads: 1005,
+        reads: 1200,
+        files: 3,
+        disputed: 1001,
+      }),
     ).toBe(
       "Jedi confirmed 4,210 of 5,120 calls and 1,005 of 1,200 reads in 3 files; 1,001 disputed calls are hidden unless Show disputed calls is on.",
     );
-    expect(jediWords({ files: 3 })).toBe("The Jedi check finished.");
+    expect(checkWords("Pyright", { confirmed: 4, calls: 5, files: 2, cancelled: true })).toBe(
+      "The check was stopped. Pyright confirmed 4 of 5 calls in 2 files.",
+    );
+    expect(checkWords("Jedi", { files: 3 })).toBe("The Jedi check finished.");
     // Files the Jedi worker did not check are said, after any disputed calls.
-    expect(jediWords({ confirmed: 4, calls: 5, files: 2, skipped: 3 })).toBe(
+    expect(checkWords("Jedi", { confirmed: 4, calls: 5, files: 2, skipped: 3 })).toBe(
       "Jedi confirmed 4 of 5 calls in 2 files; 3 files were not checked.",
     );
-    expect(jediWords({ confirmed: 4, calls: 5, files: 2, disputed: 1, skipped: 1 })).toBe(
+    expect(checkWords("Jedi", { confirmed: 4, calls: 5, files: 2, disputed: 1, skipped: 1 })).toBe(
       "Jedi confirmed 4 of 5 calls in 2 files; 1 disputed call is hidden unless Show disputed calls is on; 1 file was not checked.",
     );
   });

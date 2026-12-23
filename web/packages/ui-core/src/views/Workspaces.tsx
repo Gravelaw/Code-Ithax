@@ -26,7 +26,7 @@ export { ago };
 
 /** The mode in words: structural, or which precise checks the index has had. */
 export function modeWords(p: WorkspaceDetail["precise"]): string {
-  const by = [...(p.jedi ? ["Jedi"] : []), ...(p.scip_at ? ["SCIP"] : [])];
+  const by = [...(p.jedi ? ["Jedi"] : []), ...(p.pyright_at ? ["Pyright"] : []), ...(p.scip_at ? ["SCIP"] : [])];
   return by.length ? `precise · ${by.join(", ")}` : "structural";
 }
 

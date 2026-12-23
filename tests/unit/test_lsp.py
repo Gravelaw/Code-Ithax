@@ -10,6 +10,7 @@ import sys
 import threading
 import time
 from collections.abc import Iterator
+from contextlib import contextmanager, nullcontext
 from pathlib import Path
 
 import pytest
@@ -17,7 +18,7 @@ import pytest
 from codeithax.core.errors import CodeIthaxError
 from codeithax.core.trust import set_trusted
 from codeithax.index.indexer import index_workspace
-from codeithax.index.upgrade import upgrade_with_lsp
+from codeithax.index.upgrade import upgrade_with_lsp, upgrade_with_pyright
 from codeithax.precise import lsp
 from codeithax.store.repo import Store
 
@@ -557,3 +558,196 @@ def test_a_header_declaration_confirms_the_definition_a_call_is_bound_to(tmp_pat
     edges = _edges(store)
     assert edges[(run, area)] == ("high", "lsp", "active")  # kept on the definition in geo.cpp
     assert not any(dst.startswith("cpp:geo.h:area") for src, dst in edges if src == run)
+
+
+def test_a_run_over_the_project_asks_about_every_file(tmp_path: Path, store: Store) -> None:
+    """ADR-93: every file's calls and reads, a server that fails on one file, and files let go of again."""
+    root = _root(tmp_path)
+    (root / "c.py").write_text("from a import gone\n\n\ndef last():\n    gone()\n")
+    (root / "d.py").write_text("X = 1\n")
+    index_workspace(root, store)
+    (root / "c.py").write_text("changed = 1\n")  # not yet indexed again
+    argv, log = _server(tmp_path, {
+        "b.py:1:8": _loc(root, "a.py", 0, 4), "b.py:7:4": _loc(root, "a.py", 0, 4),
+        "b.py:2:4": {"uri": (tmp_path / "lib.py").as_uri(), "range": {"start": {"line": 0, "character": 4}}},
+    })  # fmt: skip
+    client = lsp.LspClient(argv, root)
+    steps: list[float] = []
+    try:
+        rep = upgrade_with_pyright(
+            root, store, threading.Lock(), lambda: nullcontext(client), lambda p, _: steps.append(p)
+        )
+        assert not client._opened  # none is held after its turn
+        assert "textDocument/didClose" in log.read_text()
+        assert (rep.confirmed, rep.disputed, rep.skipped, rep.cancelled) == (2, 1, 1, False), rep
+        assert rep.server == Path(sys.executable).name and rep.looked == 3 and rep.calls >= 3 and steps
+        edges = _edges(store)
+        assert edges[(GO, "py:a.py:helper")] == edges[("py:b.py:other", "py:a.py:helper")] == ("high", "lsp", "active")
+        assert edges[(GO, "py:a.py:gone")][2] == "disputed"  # it is a library's
+        stopped = upgrade_with_pyright(
+            root, store, threading.Lock(), lambda: nullcontext(client), cancelled=lambda: True
+        )
+        assert stopped.cancelled and stopped.files == 0
+    finally:
+        client.close()
+
+
+@pytest.mark.parametrize(
+    ("fails", "raises", "asked"),
+    [
+        ({"a", "c"}, False, 6),  # not in a row: b was answered in between
+        ({"c", "e", "f"}, True, 6),  # d has nothing to ask, so it does not break the row
+        ({"a", "b", "c", "e", "f"}, True, 3),  # it does not try every file of a server that never works
+    ],
+)
+def test_a_run_goes_on_after_a_file_the_server_fails_on(
+    fails: set[str], raises: bool, asked: int, tmp_path: Path, store: Store, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = _root(tmp_path)
+    for name in ("c", "e", "f"):
+        (root / f"{name}.py").write_text("def f():\n    len([])\n")
+    (root / "d.py").write_text("X = 1\n")
+    index_workspace(root, store)
+    argv, _ = _server(tmp_path, {"b.py:1:8": _loc(root, "a.py", 0, 4)})
+    client = lsp.LspClient(argv, root)
+    turns = iter("abcdef")
+    seen: list[str] = []
+    linked: list[int] = []
+    monkeypatch.setattr(store, "relink_tests", lambda: linked.append(1))
+
+    @contextmanager
+    def lease() -> Iterator[lsp.LspClient]:
+        seen.append(next(turns))
+        if seen[-1] in fails:
+            raise lsp.LspError("boom")
+        yield client
+
+    try:
+        if raises:
+            with pytest.raises(lsp.LspError, match="boom"):
+                upgrade_with_pyright(root, store, threading.Lock(), lease)
+        else:
+            rep = upgrade_with_pyright(root, store, threading.Lock(), lease)
+            assert (rep.skipped, rep.confirmed) == (2, 1)
+        assert len(seen) == asked
+        assert bool(linked) == ("b" not in fails)  # what was confirmed before a failure counts for the tests
+    finally:
+        client.close()
+
+
+def test_a_file_whose_question_fails_is_closed_too(tmp_path: Path, store: Store) -> None:
+    root = _root(tmp_path)
+    (root / "c.py").write_text("from a import helper\n\n\ndef last():\n    helper()\n")
+    index_workspace(root, store)
+    argv, log = _server(tmp_path, {"b.py:1:8": "error", "c.py:4:4": _loc(root, "a.py", 0, 4)})
+    client = lsp.LspClient(argv, root)
+    try:
+        rep = upgrade_with_pyright(root, store, threading.Lock(), lambda: nullcontext(client))
+        assert (rep.skipped, rep.confirmed) == (1, 1), rep
+        asked = log.read_text()
+        assert asked.count("textDocument/didOpen") == asked.count("textDocument/didClose") == 2
+        assert not client._opened
+    finally:
+        client.close()
+
+
+def test_a_server_that_fails_on_the_only_files_is_an_error(tmp_path: Path, store: Store) -> None:
+    root = _root(tmp_path)  # two files: fewer than the failures in a row that end a run
+    (root / "c.py").write_text("X = 1\n")  # and one with nothing to ask
+    index_workspace(root, store)
+
+    def lease() -> nullcontext[lsp.LspClient]:
+        if next(turns) == "c":
+            return nullcontext(client)
+        raise lsp.LspError("boom")
+
+    turns = iter("abc")
+    argv, _ = _server(tmp_path, {})
+    client = lsp.LspClient(argv, root)
+    try:
+        with pytest.raises(lsp.LspError, match="boom"):
+            upgrade_with_pyright(root, store, threading.Lock(), lease)
+    finally:
+        client.close()
+
+
+def test_a_run_stops_when_trust_is_withdrawn(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from codeithax.index import upgrade
+    from codeithax.services.core import Services
+
+    root = _root(tmp_path)
+    argv, _ = _server(tmp_path, {})
+    monkeypatch.setattr(lsp, "find_server", lambda _root, _lang: argv)
+    ask = upgrade._ask_file
+    asked: list[str] = []
+
+    def withdraw(*args: object) -> upgrade.LspReport:
+        asked.append(str(args[4]))
+        set_trusted(root, False)
+        return ask(*args)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(upgrade, "_ask_file", withdraw)
+    s = Services(workers=1)
+    try:
+        wid = str(s.open_workspace(root)["id"])
+        s.jobs.wait(s.start_index(wid)["job_id"], timeout=30)
+        set_trusted(root, True)
+        job = s.start_pyright(wid)["job_id"]
+        s.jobs.wait(job, timeout=30)
+        got = s.job_status(wid, job)
+        assert (got["state"], got["result"]["cause"]) == ("failed", "untrusted"), got
+        assert asked == ["a.py"] and not s.lsp._clients  # no other file, and its server is closed
+    finally:
+        s.close()
+
+
+def test_the_pyright_job_needs_trust_and_a_server(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from codeithax.services.core import Services
+
+    root = _root(tmp_path)
+    argv, _ = _server(tmp_path, {"b.py:1:8": _loc(root, "a.py", 0, 4)})
+    s = Services(workers=1)
+    try:
+        wid = str(s.open_workspace(root)["id"])
+        s.jobs.wait(s.start_index(wid)["job_id"], timeout=30)
+        with pytest.raises(CodeIthaxError) as e:
+            s.start_pyright(wid)
+        assert e.value.code == "untrusted_workspace"
+        with pytest.raises(CodeIthaxError):
+            s.start_pyright(wid, "nobody")
+        set_trusted(root, True)
+        monkeypatch.setenv("PATH", str(tmp_path / "nothing"))
+        failed = s.start_pyright(wid)["job_id"]
+        s.jobs.wait(failed, timeout=30)
+        got = s.job_status(wid, failed)
+        assert got["state"] == "failed" and got["result"]["cause"] == "environment"
+        assert "basedpyright-langserver or pyright-langserver was not found" in got["result"]["error"]
+        assert s.workspace(wid)["precise"]["pyright_at"] is None
+        monkeypatch.setattr(lsp, "find_server", lambda _root, _lang: argv)
+        job = s.retry_job(wid, failed)["job_id"]
+        s.jobs.wait(job, timeout=30)
+        got = s.job_status(wid, job)
+        assert got["state"] == "done" and got["result"]["confirmed"] == 1, got
+        assert s.workspace(wid)["precise"]["pyright_at"] == got["finished_at"]
+        with s.workspaces.get(wid).store.tx() as c:  # as after a rebuild and then one symbol's own check
+            c.execute("UPDATE idx.edge_evidence SET recorded_at='9999'")
+        assert s.workspace(wid)["precise"]["pyright_at"] is None
+        with s.workspaces.get(wid).store.tx() as c:
+            c.execute("UPDATE idx.edge_evidence SET recorded_at='2000'")
+        assert s.workspace(wid)["precise"]["pyright_at"] == got["finished_at"]
+        with s.workspaces.get(wid).store.tx() as c:  # clangd's answers for another language are not Pyright's
+            c.execute("UPDATE idx.files SET lang='cpp'")
+        assert s.workspace(wid)["precise"]["pyright_at"] is None
+    finally:
+        s.close()
+
+
+def test_the_projects_own_environment_is_looked_in(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("PATH", str(tmp_path))
+    windows = sys.platform == "win32"
+    bin_ = tmp_path / ".venv" / ("Scripts" if windows else "bin")
+    bin_.mkdir(parents=True)
+    exe = bin_ / ("pyright-langserver.exe" if windows else "pyright-langserver")
+    exe.write_text("")
+    exe.chmod(0o755)
+    assert Path(lsp.find_server(tmp_path, "py")[0]).parent == bin_

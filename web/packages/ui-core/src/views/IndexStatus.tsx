@@ -1,6 +1,6 @@
 import type { components } from "@codeithax/api-client";
 import { keepPreviousData, useInfiniteQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { Button, Cell, Column, Row, Table, TableBody, TableHeader } from "react-aria-components";
 import { must, useApi, useHello } from "../api.tsx";
 import { jobWords, useLiveJob, useWorkspaceLive, watchWords } from "../live.ts";
@@ -11,6 +11,7 @@ import { JobRetry } from "./JobRetry.tsx";
 import { useJobRun } from "./jobs.ts";
 import { Panes } from "./Panes.tsx";
 import { Segmented } from "./Segmented.tsx";
+import { TrustNotice } from "./TrustNotice.tsx";
 import { langName, num, plural } from "./words.ts";
 
 const PAGE = 100;
@@ -45,12 +46,12 @@ function StatusText({ file }: { file: FileItem }) {
   );
 }
 
-/** What a finished Jedi check did: calls and reads it confirmed, calls it disputed, and files its worker
- * did not check (`skipped`, IDX-07). */
-export function jediWords(done: Record<string, number>): string {
-  const n = (k: string) => (typeof done[k] === "number" ? done[k] : undefined);
+/** What a finished Jedi or Pyright check did: calls and reads it confirmed, calls it disputed, and files it did
+ * not check (`skipped`, IDX-07). A run that was stopped says so: what it recorded until then stays. */
+export function checkWords(tool: string, done: Record<string, unknown>): string {
+  const n = (k: string) => (typeof done[k] === "number" ? (done[k] as number) : undefined);
   const [confirmed, calls, files] = [n("confirmed"), n("calls"), n("files")];
-  if (confirmed === undefined || calls === undefined || files === undefined) return "The Jedi check finished.";
+  if (confirmed === undefined || calls === undefined || files === undefined) return `The ${tool} check finished.`;
   const reads = n("reads");
   const readsDone = n("confirmed_reads");
   const disputed = n("disputed") ?? 0;
@@ -63,14 +64,15 @@ export function jediWords(done: Record<string, number>): string {
     (disputed > 0
       ? `; ${plural(disputed, "disputed call is", "disputed calls are")} hidden unless Show disputed calls is on`
       : "") + (skipped > 0 ? `; ${plural(skipped, "file was", "files were")} not checked` : "");
-  return `Jedi confirmed ${parts.join(" and ")} in ${plural(files, "file")}${tail}.`;
+  const stopped = done.cancelled ? "The check was stopped. " : "";
+  return `${stopped}${tool} confirmed ${parts.join(" and ")} in ${plural(files, "file")}${tail}.`;
 }
 
 function percent(p: number | undefined): string {
   return typeof p === "number" ? ` ${Math.round(p * 100)}%` : "";
 }
 
-/** Re-index, and the Jedi check of Python calls where the server offers it (IDX-07). */
+/** Re-index, and the checks of Python calls that the server offers (IDX-07). */
 function WorkspaceActions({ ws }: { ws: string }) {
   const api = useApi();
   const hello = useHello();
@@ -79,13 +81,11 @@ function WorkspaceActions({ ws }: { ws: string }) {
     async () => must((await api.POST("/api/v1/ws/{ws}/index", { params: { path: { ws } } })).data),
     "re-index",
   );
-  const precise = useJobRun(
-    ws,
-    async () => must((await api.POST("/api/v1/ws/{ws}/precise", { params: { path: { ws } } })).data),
-    "Jedi check",
-  );
-  const preciseJob = useLiveJob(ws, "precise");
-  const done = precise.job?.state === "done" ? (precise.job.result as Record<string, number> | null) : undefined;
+  const path = { params: { path: { ws } } };
+  const start = {
+    jedi: async () => must((await api.POST("/api/v1/ws/{ws}/precise", path)).data) as { job_id: string },
+    pyright: async () => must((await api.POST("/api/v1/ws/{ws}/precise/pyright", path)).data) as { job_id: string },
+  };
   return (
     <div className="cx-actions">
       <Button className="cx-button cx-primary" onPress={reindex.run} isDisabled={reindex.running}>
@@ -98,31 +98,73 @@ function WorkspaceActions({ ws }: { ws: string }) {
       )}
       <JobRetry run={reindex} />
       {hello.data?.capabilities?.includes("index.precise") && (
-        <>
-          <p className="cx-reading">
-            Jedi, a tool that works out what each Python name refers to, checks each call and marks the ones it confirms
-            as high confidence.
-          </p>
-          <Button className="cx-button" onPress={precise.run} isDisabled={precise.running || Boolean(preciseJob)}>
-            {precise.running || preciseJob
-              ? `Checking calls with Jedi${percent(preciseJob?.progress)}`
-              : "Check Python calls with Jedi"}
-          </Button>
-          {preciseJob?.detail && <p className="cx-faint">{preciseJob.detail}</p>}
-          {done && (
-            <p className="cx-faint" role="status">
-              {jediWords(done)}
-            </p>
-          )}
-          {precise.error && (
-            <p className="cx-empty" role="alert">
-              {precise.error}
-            </p>
-          )}
-          <JobRetry run={precise} />
-        </>
+        <PythonCheck
+          ws={ws}
+          tool="Jedi"
+          type="precise"
+          start={start.jedi}
+          because="can load compiled code from this project"
+        >
+          Jedi, a tool that works out what each Python name refers to, checks each call and marks the ones it confirms
+          as high confidence.
+        </PythonCheck>
+      )}
+      {hello.data?.capabilities?.includes("index.pyright") && (
+        <PythonCheck
+          ws={ws}
+          tool="Pyright"
+          type="pyright"
+          start={start.pyright}
+          because="reads the project's settings, which can run its code"
+        >
+          Pyright, a type checker, can check the same calls again. It confirms some that Jedi cannot, and takes longer.
+          Install basedpyright or pyright first: the project's own is used, or one on your PATH.
+        </PythonCheck>
       )}
     </div>
+  );
+}
+
+/** A check of every Python call by one tool: what it is, the button, and how the run went. */
+function PythonCheck(props: {
+  ws: string;
+  tool: string;
+  type: string;
+  start: () => Promise<{ job_id: string }>;
+  /** Why it needs trust, after the tool's name. */
+  because: string;
+  children: ReactNode;
+}) {
+  const { ws, tool } = props;
+  const run = useJobRun(ws, props.start, `${tool} check`);
+  const live = useLiveJob(ws, props.type);
+  const ended = run.job?.state === "done" || run.job?.state === "cancelled"; // one stopped keeps what it found
+  const done = ended ? (run.job?.result as Record<string, unknown> | null | undefined) : undefined;
+  return (
+    <>
+      <p className="cx-reading">{props.children}</p>
+      <Button className="cx-button" onPress={run.run} isDisabled={run.running || Boolean(live)}>
+        {run.running || live
+          ? `Checking calls with ${tool}${percent(live?.progress)}`
+          : `Check Python calls with ${tool}`}
+      </Button>
+      {live?.detail && <p className="cx-faint">{live.detail}</p>}
+      {done && (
+        <p className="cx-faint" role="status">
+          {checkWords(tool, done)}
+        </p>
+      )}
+      {run.untrusted ? (
+        <TrustNotice command={run.untrusted} what={tool} because={props.because} />
+      ) : (
+        run.error && (
+          <p className="cx-empty" role="alert">
+            {run.error}
+          </p>
+        )
+      )}
+      {!run.untrusted && <JobRetry run={run} />}
+    </>
   );
 }
 
