@@ -1856,22 +1856,23 @@ class Services:
         return f"vscode:{name}"
 
     def explain_prompt(self, wid: str, error_id: str) -> dict[str, Any]:
-        """The system and user text ``explain_error`` would send, for the editor's model."""
+        """The system and user text ``explain_error`` would send, for the editor's model, with the IDs of the
+        suspects shown, which the answer brings back."""
         ws = self.workspaces.get(wid)
         ws.require_trust("An error explanation", self._EDITOR_TRUST)
         edited = suspects.edits(ws, error_id)
         with ws.store.snapshot():
-            system, user = explain.prompt(explain.context(ws, error_id, edited))
-        return {"system": system, "user": user}
+            context = explain.context(ws, error_id, edited)
+        system, user = explain.prompt(context)
+        return {"system": system, "user": user, "suspects": [s["symbol_id"] for s in context["suspects"]]}
 
-    def explain_answer(self, wid: str, error_id: str, answer: str, model: str) -> dict[str, Any]:
-        """Store what the editor's model answered about an error as suggestions, read as any model's answer is."""
+    def explain_answer(self, wid: str, error_id: str, answer: str, model: str, suspects: list[str]) -> dict[str, Any]:
+        """Store what the editor's model answered about an error as suggestions, read as any model's answer is.
+        It may blame the ``suspects`` it was shown that are still indexed: ranked again, they could be others."""
         ws = self.workspaces.get(wid)
         author = self._editor_author(model)
-        edited = suspects.edits(ws, error_id)
         with ws.store.snapshot():
-            shown = suspects.suspects(ws, error_id, edited, explain.TOP_SUSPECTS)["items"]
-            items = explain.parse(answer, {s["symbol_id"] for s in shown})
+            items = explain.parse(answer, {s.id for s in ws.store.symbols_by_id(suspects)})
             if not items:
                 raise CodeIthaxError("bad_request", "the model gave no hypotheses")
             explain.checkable(ws, items)

@@ -3753,7 +3753,8 @@ helper in `benchmarks/` with any other name. Ruled out: reading `asv.conf.json` 
      editor offers more than one. VS Code asks for consent itself.
   2. The server makes the prompt (`GET /errors/{id}/prompt`, `GET /summaries/prompt`) and reads the answer
      (`POST .../answer`), so redaction, limits and parsing are those of ADR-75 and ADR-76. The prompt needs a trusted
-     workspace, since it goes to a model.
+     workspace, since it goes to a model. The answer brings back the suspects the prompt showed, which are the
+     symbols it may blame while they are indexed.
   3. The answer is a suggestion or a draft like any model's, route `subscription`, author `vscode:<model>`. It needs
      no approval: the user started it. The panel then opens on it.
   4. Any chat model of the editor may be picked, not only Copilot's. The API has no system role, so the

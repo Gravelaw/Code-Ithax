@@ -1060,6 +1060,10 @@ class PromptOut(BaseModel):
     user: str
 
 
+class ExplanationPromptOut(PromptOut):
+    suspects: list[str]  # the symbols the answer may blame, which it brings back
+
+
 class SummaryPromptOut(PromptOut):
     path: str
     source_hash: str  # of what the prompt was made from: the answer brings both back
