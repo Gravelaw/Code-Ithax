@@ -254,7 +254,8 @@ export function FocusGraph({
           {plural(hidden, "linked symbol is", "linked symbols are")} hidden by the Symbols, Language or Tests filter.
         </p>
       )}
-      {drawn && drawnEdges.length === 0 && (
+      {/* Said of the symbol in focus, so not while the picture is still the last one's. */}
+      {drawn && root === id && drawnEdges.length === 0 && (
         <p className="cx-empty">
           {listNarrowed(filters) || hidden > 0
             ? "No links match these filters. Clear filters to see them all."
@@ -263,8 +264,8 @@ export function FocusGraph({
               : "Nothing calls, reads or tests this symbol."}
         </p>
       )}
-      {drawn && <DisputedNote count={disputedIn} direction="in" />}
-      {drawn && <DisputedNote count={disputedOut} direction="out" />}
+      {drawn && root === id && <DisputedNote count={disputedIn} direction="in" />}
+      {drawn && root === id && <DisputedNote count={disputedOut} direction="out" />}
       {drawn && drawnEdges.length > 0 && !asTable && (
         <ScrollCanvas label="Focus graph: callers on the left, callees on the right" margin={PAD}>
           <svg width={drawn.width + PAD * 2} height={(view?.height ?? drawn.height) + PAD * 2}>

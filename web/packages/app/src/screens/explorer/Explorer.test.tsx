@@ -289,6 +289,8 @@ function setup(path = "/explorer", opts: Options = {}) {
             path,
             hop,
           });
+          if (root.endsWith(":lonely"))
+            return { root, hops: 1, nodes: [node(root, "lonely", "app/area.py", 0)], edges: [], truncated: false };
           return {
             root,
             hops: Number(url.searchParams.get("hops") ?? 2),
@@ -2222,6 +2224,24 @@ describe("focus graph", () => {
     await waitFor(() => expect(section?.getAttribute("aria-busy")).toBe("false"));
     expect(area.classList.contains("cx-fnode-root")).toBe(false);
     answer();
+  });
+
+  it("says nothing calls a symbol only of the one it has drawn, not of the next while that loads", async () => {
+    const focusGate: { wait?: Promise<void> } = {};
+    const history = createMemoryHistory({
+      initialEntries: ["/explorer?symbol=py%3Aapp%2Farea.py%3Alonely&zoom=file"],
+    });
+    setup("", { history, focusGate });
+    expect(await screen.findByText("Nothing calls, reads or tests this symbol.")).toBeTruthy();
+    let answer = () => {};
+    focusGate.wait = new Promise((r) => {
+      answer = r;
+    });
+    act(() => history.push("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area&zoom=file"));
+    await waitFor(() => expect(screen.queryByText("Nothing calls, reads or tests this symbol.")).toBeNull());
+    expect(screen.queryByRole("figure", { name: /Focus graph/ })).toBeNull(); // the next one is not here yet
+    answer();
+    expect(await screen.findByRole("figure", { name: /Focus graph/ })).toBeTruthy();
   });
 
   it("scrolls the symbol in focus into view when another is picked, not when a box folds", async () => {

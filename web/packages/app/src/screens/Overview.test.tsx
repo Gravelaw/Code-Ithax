@@ -560,6 +560,30 @@ describe("overview", () => {
     expect([figure.scrollLeft, figure.scrollTop].map(Math.round)).toEqual([72, 38]);
   });
 
+  it("keeps that point through a gliding zoom that starts with the drawing smaller than the pane", async () => {
+    const { frame } = withMotion();
+    setup({ busy: true });
+    await screen.findByRole("button", { name: "hub 2 files · 9 symbols" });
+    const figure = screen.getByRole("figure", { name: "Dependencies between folders" });
+    const width = () => Number(figure.querySelector("svg")?.getAttribute("width"));
+    const pane = width() + 50;
+    placed(figure, 0, 0, pane, 300);
+    // As a browser does, no scrolling past the end of the drawing.
+    let left = 0;
+    Object.defineProperty(figure, "scrollLeft", {
+      get: () => left,
+      set: (to: number) => {
+        left = Math.min(Math.max(0, to), Math.max(0, width() - pane));
+      },
+    });
+    const x = pane / 2;
+    act(() => {
+      figure.dispatchEvent(new WheelEvent("wheel", { deltaY: -100, ctrlKey: true, bubbles: true, clientX: x }));
+    });
+    for (let i = 0; i < 10; i++) frame(15);
+    expect(left).toBeCloseTo(x * 1.25 - x);
+  });
+
   it("goes back from a folder a link opened to all the project's folders", async () => {
     const user = userEvent.setup();
     const requests = setup({ at: "/overview?path=app/api" });
