@@ -3,8 +3,9 @@ import { useQuery } from "@tanstack/react-query";
 import { getRouteApi, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect } from "react";
 import { must, useApi } from "../api.tsx";
-import { KIND_TAG, type OutlineItem } from "../model.ts";
+import { type Edge, KIND_TAG, type OutlineItem } from "../model.ts";
 import { useWorkspace } from "../workspace.ts";
+import { CONFIDENCE_MARK, ConfidenceLegend, means } from "./explorer/Evidence.tsx";
 import { useDefinition } from "./explorer/SourceNames.tsx";
 import { splitDocstring } from "./explorer/SymbolInspector.tsx";
 import { MarkedLines, MarksLegend, useLineMarks } from "./MarkedCode.tsx";
@@ -12,6 +13,7 @@ import { type Note, useNotes } from "./notes/NoteParts.tsx";
 import "./reading.css";
 import { Markdown } from "./notes/markdown.tsx";
 
+const SURE: Edge["confidence"][] = ["low", "medium", "high"];
 const NONE = { id: "", path: "" };
 
 const route = getRouteApi("/read");
@@ -127,9 +129,17 @@ export function ReadingScreen() {
   // The lists hold every incoming relation (imports, reads, tests too); the line counts call sites.
   const callers = s.callers.filter((e) => e.kind === "calls").length;
   // Reading mode never lists disputed calls, so the count says when there are some.
-  const calls = [
-    ...new Map(s.callees.filter((e) => e.kind === "calls" && e.other_id !== s.id).map((e) => [e.other_id, e])).values(),
-  ];
+  // Each function once, at the surest of its calls.
+  const calls = new Map<string, Edge>();
+  for (const e of s.callees) {
+    const had = calls.get(e.other_id);
+    if (
+      e.kind === "calls" &&
+      e.other_id !== s.id &&
+      (!had || SURE.indexOf(e.confidence) > SURE.indexOf(had.confidence))
+    )
+      calls.set(e.other_id, e);
+  }
   const possible = s.disputed?.calls_in ?? 0;
   return (
     <article key={s.id} className="cx-reading-mode" aria-label={`Reading ${s.qualname}`}>
@@ -183,22 +193,24 @@ export function ReadingScreen() {
         </p>
       )}
       <nav className="cx-reading-next" aria-label="Read on">
-        {calls.length > 0 && (
+        {calls.size > 0 && (
           <p>
             <span className="cx-faint">It calls</span>{" "}
-            {calls.map((e) => (
-              <Link
-                key={e.other_id}
-                to="/read"
-                search={{ symbol: e.other_id }}
-                className="cx-link cx-mono"
-                title={e.other_path}
-              >
-                {e.other_name}
-              </Link>
+            {[...calls.values()].map((e) => (
+              <span key={e.other_id}>
+                {CONFIDENCE_MARK[e.confidence] && (
+                  <span className="cx-conf-mark" title={means(e.confidence, e.resolver)}>
+                    {CONFIDENCE_MARK[e.confidence]}
+                  </span>
+                )}
+                <Link to="/read" search={{ symbol: e.other_id }} className="cx-link cx-mono" title={e.other_path}>
+                  {e.other_name}
+                </Link>
+              </span>
             ))}
           </p>
         )}
+        <ConfidenceLegend items={[...calls.values()]} />
         {(before || after) && (
           <p>
             <span className="cx-faint">In this file</span>{" "}

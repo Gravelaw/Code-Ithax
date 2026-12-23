@@ -9,6 +9,14 @@ import { afterEach, describe, expect, it } from "vitest";
 import { App } from "../App.tsx";
 
 const ID = "py:billing/invoice.py:compute_total";
+const call = (name: string, confidence: string) => ({
+  other_id: `py:billing/tax.py:${name}`,
+  other_name: name,
+  other_path: "billing/tax.py",
+  kind: "calls",
+  confidence,
+  resolver: "treesitter",
+});
 const SYMBOL = {
   id: ID,
   kind: "function",
@@ -31,8 +39,9 @@ const SYMBOL = {
   ],
   // Called twice, itself once: one link, to the other function.
   callees: [
-    { other_id: "py:billing/tax.py:tax_for", other_name: "tax_for", other_path: "billing/tax.py", kind: "calls" },
-    { other_id: "py:billing/tax.py:tax_for", other_name: "tax_for", other_path: "billing/tax.py", kind: "calls" },
+    call("tax_for", "high"),
+    call("tax_for", "low"), // a second call, less sure: the surest one counts
+    call("round_to", "low"),
     { other_id: ID, other_name: "compute_total", other_path: "billing/invoice.py", kind: "calls" },
     { other_id: "py:billing/tax.py:RATE", other_name: "RATE", other_path: "billing/tax.py", kind: "reads" },
   ],
@@ -323,8 +332,12 @@ describe("Reading mode", () => {
         within(on)
           .getAllByRole("link")
           .map((a) => a.textContent),
-      ).toEqual(["tax_for", "← Line.net", "refund →"]),
+      ).toEqual(["tax_for", "round_to", "← Line.net", "refund →"]),
     );
+    // A guess is marked as one; what is sure is not.
+    expect(within(on).getByText("?").title).toMatch(/^Low confidence: only the name matches/);
+    expect(within(on).getByText("?").parentElement?.textContent).toBe("?round_to");
+    expect(within(on).getByText(/\? low: only the name matches/)).toBeTruthy();
     await user.keyboard("j");
     const last = await screen.findByRole("article", { name: "Reading refund" });
     await within(last).findByRole("link", { name: /compute_total/ });
@@ -355,6 +368,23 @@ describe("Reading mode", () => {
     answer();
     await new Promise((r) => setTimeout(r, 50));
     expect(history.location.search).toContain("refund");
+  });
+
+  it("stays where Esc went when an answer about a name comes after it", async () => {
+    const user = userEvent.setup();
+    const { history } = setup(`/read?symbol=${encodeURIComponent(ID)}`);
+    const page = await screen.findByRole("article", { name: "Reading compute_total" });
+    const code = await within(page).findByRole("list", { name: "billing/invoice.py, lines 10 to 14" });
+    let answer = () => {};
+    held = new Promise((done) => {
+      answer = done;
+    });
+    await user.click(within(code).getAllByRole("button", { name: "invoice" })[1] as HTMLElement);
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(history.location.pathname).toBe("/explorer"));
+    answer();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(history.location.pathname).toBe("/explorer");
   });
 
   it("says when the symbol is gone", async () => {

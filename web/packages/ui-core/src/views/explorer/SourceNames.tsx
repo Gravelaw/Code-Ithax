@@ -1,5 +1,5 @@
 import { useMutation } from "@tanstack/react-query";
-import { type ReactNode, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { must, useApi } from "../../api.tsx";
 import type { SymbolDetail } from "../../model.ts";
 import { SyntaxText } from "../Syntax.tsx";
@@ -52,6 +52,13 @@ export function useDefinition(ws: string, symbol: Pick<SymbolDetail, "id" | "pat
   const [said, setSaid] = useState<{ id: string; text: string | undefined }>();
   const setNote = (text: string | undefined) => setSaid({ id: symbol.id, text });
   const latest = useRef(0);
+  // Leaving the screen counts as a later click: an answer still on its way must not bring the reader back.
+  useEffect(
+    () => () => {
+      latest.current += 1;
+    },
+    [],
+  );
   const isLatest = (v: { click: number; from: string }) => v.click === latest.current && v.from === symbol.id;
   const lookUp = useMutation({
     mutationFn: async ({ line, column }: { line: number; column: number; click: number; from: string }) =>

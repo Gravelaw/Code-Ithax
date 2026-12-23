@@ -245,6 +245,7 @@ def test_files_are_found_by_any_part_of_their_path_best_first(services: Services
         "fixtures/repo.py",
         "shop/100%_done.py",
         "shop/other.py",
+        "shop/École.py",
     ):
         (root / path).parent.mkdir(parents=True, exist_ok=True)
         (root / path).write_text("x = 1\n")
@@ -270,6 +271,9 @@ def test_files_are_found_by_any_part_of_their_path_best_first(services: Services
     # % and _ are themselves, not wildcards.
     assert find("0%_d") == ["shop/100%_done.py"] and find("r%o") == [] and find("t_er") == []
     assert find("repo", 1) == ["s/repo.pyi"]
+    # Any case of any letter, and a long pasted text is only a search that finds nothing.
+    assert find("École.py") == find("éCOLE") == ["shop/École.py"]
+    assert find("word " * 1200) == []
     [hit] = services.find_files(wid, "other")["items"]
     assert hit == {"path": "shop/other.py", "lang": "py", "symbol_id": "py:shop/other.py:<module>"}
     assert services.get_symbol(wid, hit["symbol_id"])["kind"] == "module"

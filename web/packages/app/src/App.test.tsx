@@ -316,6 +316,34 @@ describe("shell", () => {
     expect(await within(dialog).findByText("Could not search the project. Commands still work.")).toBeTruthy();
   });
 
+  const FAILED: [number, unknown] = [500, { title: "boom", status: 500 }];
+
+  it("says when only the file search failed", async () => {
+    const user = userEvent.setup();
+    renderApp({
+      ...SERVER,
+      "/api/v1/ws/w1/symbols": [200, { items: [], total: 0 }],
+      "/api/v1/ws/w1/files/search": FAILED,
+    });
+    await screen.findByRole("heading", { name: "Explorer" });
+    await user.keyboard("{Control>}k{/Control}");
+    const dialog = await screen.findByRole("dialog", { name: "Command palette" });
+    await user.keyboard("zzz");
+    expect(await within(dialog).findByText("Could not search the project. Commands still work.")).toBeTruthy();
+  });
+
+  it("says that files are missing beside the symbols it found when the file search failed", async () => {
+    const user = userEvent.setup();
+    renderApp({ ...SEARCH, "/api/v1/ws/w1/files/search": FAILED });
+    await screen.findByRole("heading", { name: "Explorer" });
+    await user.keyboard("{Control>}k{/Control}");
+    const dialog = await screen.findByRole("dialog", { name: "Command palette" });
+    await user.keyboard("compute");
+    expect((await within(dialog).findByRole("status")).textContent).toBe(
+      "Could not search the project’s files, so they are missing here.",
+    );
+  });
+
   it("finds only commands with no workspace open", async () => {
     const user = userEvent.setup();
     renderApp({ ...SERVER, "/api/v1/ws": [200, []] });

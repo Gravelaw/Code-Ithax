@@ -1863,15 +1863,15 @@ class Store:
         terms = query.lower().split()
         if not terms:
             return []
-        rows = self._read(
+        rows: Sequence[sqlite3.Row] = self._read(
             f"""SELECT p.s AS path, f.lang, i.s AS id,
                        f.is_test_file OR f.is_generated OR '/' || p.s LIKE '%/fixtures/%' AS side
                 FROM idx.files f JOIN idx.strs p ON p.id=f.path_sid
                 JOIN idx.symbols m ON m.file_id=f.id AND m.kind={int(SymbolKind.MODULE)}
-                JOIN idx.strs i ON i.id=m.sid
-                WHERE {" AND ".join(["instr(lower(p.s), ?)"] * len(terms))}""",
-            tuple(terms),
+                JOIN idx.strs i ON i.id=m.sid"""
         )
+        # Matched here, not in SQL: SQLite's lower() folds ASCII only, and a long text is too many terms.
+        rows = [r for r in rows if all(t in r["path"].lower() for t in terms)]
         whole, last = "/" + query.strip().lower().lstrip("/"), terms[-1]
 
         def order(r: sqlite3.Row) -> tuple[int, bool, int, str]:

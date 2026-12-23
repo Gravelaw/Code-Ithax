@@ -206,6 +206,14 @@ export function CommandPalette({ isOpen, onOpenChange }: { isOpen: boolean; onOp
               )}
             </Menu>
           </Autocomplete>
+          {/* With nothing else to list, the list itself says that the search failed. */}
+          {current && !searching && all.length > 0 && (found.isError || foundFiles.isError) && (
+            <p className="cx-empty" role="status">
+              Could not search the project’s{" "}
+              {found.isError ? (foundFiles.isError ? "symbols or files" : "symbols") : "files"}, so they are missing
+              here.
+            </p>
+          )}
           <p className="cx-palette-keys" aria-hidden="true">
             <span>
               <kbd className="cx-kbd">↑</kbd> <kbd className="cx-kbd">↓</kbd> move
