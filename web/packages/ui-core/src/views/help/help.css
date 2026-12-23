@@ -74,3 +74,8 @@ p.cx-help-screen {
 .cx-help-head .cx-button {
   margin-top: 0; /* in a row of its own height, not under something */
 }
+.cx-menu-what {
+  display: block;
+  color: var(--text-muted);
+  font-size: var(--type-floor);
+}

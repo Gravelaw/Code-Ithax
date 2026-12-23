@@ -24,7 +24,7 @@ import {
   useRouterState,
 } from "@tanstack/react-router";
 import { type ReactNode, useContext, useEffect, useState } from "react";
-import { Button, Focusable, Menu, MenuItem, MenuTrigger, Popover } from "react-aria-components";
+import { Button, Focusable, Menu, MenuItem, MenuTrigger, Popover, Text } from "react-aria-components";
 import { Approvals } from "./Approvals.tsx";
 import { CommandPalette } from "./CommandPalette.tsx";
 import { HelpDialog } from "./HelpDialog.tsx";
@@ -364,8 +364,11 @@ function MenuBar({ counts }: { counts: Record<Counted, number | undefined> }) {
                   onAction={(key) => navigate({ to: key as NavItem["to"] })}
                 >
                   {g.items.map((n) => (
-                    <MenuItem key={n.to} id={n.to} className="cx-menu-item">
-                      {n.label}
+                    <MenuItem key={n.to} id={n.to} className="cx-menu-item" textValue={n.label}>
+                      <Text slot="label">{n.label}</Text>
+                      <Text slot="description" className="cx-menu-what">
+                        {HELP[n.label]?.what}
+                      </Text>
                     </MenuItem>
                   ))}
                 </Menu>

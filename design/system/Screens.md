@@ -15,7 +15,7 @@ How the components come together in each screen. Every web screen uses the same 
 
 **Help** (NAV-08). `views/help/words.ts` holds one text per screen: what it is for, in a sentence, and the words on it
 that a newcomer stops at. It shows in three places: as a tip on the screen's name in the rail or menu bar (after 600 ms,
-and at once on keyboard focus), behind the ? beside the screen's title (in the Explorer's toolbar while a symbol is
+and at once on keyboard focus; under the name in the menu bar's Project menu), behind the ? beside the screen's title (in the Explorer's toolbar while a symbol is
 open), for touch too, and in Help, a dialog with every screen (the one shown is unfolded), the keys and a link to the
 written tutorial; the palette opens it with "help". A new screen needs its text there (a test compares it with the
 navigation), and nothing else explains a word a second time.

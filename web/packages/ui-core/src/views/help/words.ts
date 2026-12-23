@@ -20,7 +20,7 @@ export const HELP: Readonly<Record<string, ScreenWords>> = {
       ["Called by", "The functions that use this one. Look here to see why it exists."],
       ["Calls", "The functions this one uses to do its work."],
       ["Reads", "The constants and variables this code looks at."],
-      ["Covered by", "The tests that run this code."],
+      ["Covered by", "The tests linked to this code: one was seen running it, or its calls or its name lead here."],
       ["Relations", "Every link between this symbol and the rest of the code, in one list."],
       ["High, medium, low", "How sure the app is that a link is right. High was confirmed; low is a guess by name."],
       ["Jedi", "The tool that worked out where a Python name leads. It is named so you know who said so."],
@@ -51,8 +51,11 @@ export const HELP: Readonly<Record<string, ScreenWords>> = {
   Tests: {
     what: "Run the tests, and see which code each one checks.",
     words: [
-      ["Covers", "The code that ran while the test ran."],
-      ["Coverage gaps", "Code that no test runs."],
+      [
+        "Covers",
+        "The code this test is linked to: seen running when coverage was measured, or worked out from its calls or its name.",
+      ],
+      ["Coverage gaps", "Code that no test is linked to."],
       ["Flaky", "A test that passes on some runs and fails on others, with the same code."],
     ],
   },
