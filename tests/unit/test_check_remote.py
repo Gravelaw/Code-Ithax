@@ -5,6 +5,7 @@ from __future__ import annotations
 import importlib.util
 import os
 import shutil
+import subprocess
 import sys
 from pathlib import Path
 from types import ModuleType
@@ -64,3 +65,22 @@ def test_a_server_that_does_not_start_or_is_missing_fails(
     assert "[FAIL] codeithax doctor finds nothing wrong" in out and "[FAIL] the server starts" in out
     assert check.main(["--command", "no-such-program"]) == 1
     assert "Install it on this machine first" in capsys.readouterr().err
+
+
+def test_what_fails_is_named_without_a_path(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    said = f"[ok ] python: 3.13\n[ERR] runtime folder: {tmp_path} is not a folder of this user\n[ERR] fts5\n"
+
+    def doctor(args: list[str], **_: object) -> subprocess.CompletedProcess[str]:
+        return subprocess.CompletedProcess(args, 1, stdout=said, stderr="")
+
+    monkeypatch.setattr(check.subprocess, "run", doctor)
+    monkeypatch.setattr(check, "wait_for", lambda ask, seconds=0.5: None)
+    assert check.main(["--command", sys.executable, "--folder", str(tmp_path)]) == 1
+    out = capsys.readouterr().out
+    assert "finds nothing wrong: runtime folder, fts5, run `codeithax doctor` to see why" in out
+    assert str(tmp_path) not in out
+    assert check.main(["--command", sys.executable, "--folder", str(tmp_path / "missing")]) == 1
+    both = capsys.readouterr()
+    assert "--folder is not a folder" in both.err and str(tmp_path) not in both.out + both.err
