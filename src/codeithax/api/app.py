@@ -168,6 +168,11 @@ class AgentSaveSummary(Body):
     approval_id: str | None = None
 
 
+class AgentSaveExplanation(Body):
+    hypotheses: list[dict[str, Any]]
+    approval_id: str | None = None
+
+
 class SummaryStart(Body):  # where code is sent is set only by `codeithax llm`
     path: str = ""
 
@@ -715,6 +720,23 @@ def create_app(services: Services, token: str, port: int, webui: Path = WEBUI) -
         suspects' code and latest change. ``unsupported`` when no LLM or key is set up; ``busy`` (409)
         while the model works on another request."""
         return await call(services.explain_error, ws, error_id)
+
+    @app.get("/api/v1/ws/{ws}/errors/{error_id}/context", response_model=m.ErrorContextOut)
+    async def error_context(ws: str, error_id: str) -> dict[str, Any]:
+        """What an explanation of an error is written from (ADR-96): the redacted error, its path, the top
+        suspects with their code and latest change, and how to answer; for an agent that explains it."""
+        return await call(services.error_context, ws, error_id)
+
+    @app.post(
+        "/api/v1/ws/{ws}/errors/{error_id}/agent-explain",
+        response_model=m.AgentExplanationOut,
+        response_model_exclude_none=True,
+    )
+    async def agent_save_explanation(ws: str, error_id: str, body: AgentSaveExplanation) -> dict[str, Any]:
+        """An agent's hypotheses about an error under the folder's agent policy (ADR-96): saved as
+        suggestions, refused (policy_denied, not_approved), or pending until the user allows them;
+        `codeithax mcp` sends save_explanation here."""
+        return await call(services.agent_save_explanation, ws, error_id, body.hypotheses, body.approval_id)
 
     @app.get("/api/v1/ws/{ws}/errors/{error_id}/hypotheses", response_model=m.HypothesesOut)
     async def error_hypotheses(ws: str, error_id: str, limit: int = 100) -> dict[str, Any]:

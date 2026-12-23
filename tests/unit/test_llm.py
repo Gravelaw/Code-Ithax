@@ -5,17 +5,20 @@ from __future__ import annotations
 
 import io
 import json
+import os
+import subprocess
 import threading
 import time
 from collections.abc import Iterator
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import httpx
 import keyring
 import pytest
 from keyring.backend import KeyringBackend
-from keyring.errors import NoKeyringError
+from keyring.errors import KeyringLocked, NoKeyringError
 
 from codeithax.api.app import create_app
 from codeithax.cli import main
@@ -312,7 +315,7 @@ async def test_rest_starts_a_summary_but_never_chooses_where_code_goes(
         headers={"Authorization": f"Bearer {token}"},
     ) as c:
         none = (await c.get("/api/v1/llm")).json()
-        assert none["route"] is None and none["cli"] == "codeithax llm set"
+        assert none["route"] is None and none["cli"] == "codeithax llm setup"
         r = await c.post(f"/api/v1/ws/{wid}/summaries", json={"path": "pkg"})
         assert r.status_code == 422 and r.json()["code"] == "unsupported"
         r = await c.post(f"/api/v1/ws/{wid}/summaries", json={"path": "pkg", "base_url": "http://evil/v1"})
@@ -413,3 +416,133 @@ def _held(submit: Any, gate: threading.Event) -> Any:
         return str(submit(wid, store, job_type, later, *a, **kw))
 
     return wrapped
+
+
+def _answers(monkeypatch: pytest.MonkeyPatch, key: str, *answers: str) -> None:
+    left = iter(answers)
+    monkeypatch.setattr("sys.stdin", SimpleNamespace(isatty=lambda: True))
+    monkeypatch.setattr("getpass.getpass", lambda *a: key)
+    monkeypatch.setattr("builtins.input", lambda *a: next(left))
+
+
+def test_setup_checks_the_key_and_saves_the_model_picked(
+    isolated_home: Path, ring: MemoryKeyring, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def refused(provider: str, key: str) -> list[str]:
+        raise llm_client.LlmError("HTTP 401: invalid x-api-key")
+
+    monkeypatch.setattr(llm_client, "models", refused)
+    _answers(monkeypatch, "sk-wrong", "1")
+    assert main(["llm", "setup"]) == 1
+    assert "invalid x-api-key" in capsys.readouterr().out
+    assert llm_config.load() is None and not ring.items  # a key that does not work is not kept
+
+    monkeypatch.setattr(llm_client, "models", lambda provider, key: ["m-1", "m-2"])
+    _answers(monkeypatch, "sk-right", "nine", "2", "0", "2")  # asked again until it is one of the choices
+    assert main(["llm", "setup"]) == 0
+    assert "sk-right" not in capsys.readouterr().out
+    cfg = llm_config.load()
+    assert cfg is not None and (cfg.route, cfg.provider, cfg.model) == ("api_key", "openai", "m-2")
+    assert ring.items == {("codeithax", "openai"): "sk-right"}
+
+    _answers(monkeypatch, "", "3", "", "qwen")
+    assert main(["llm", "setup"]) == 0
+    cfg = llm_config.load()
+    assert cfg is not None and (cfg.route, cfg.model, cfg.base_url) == ("local", "qwen", LOCAL["base_url"])
+    monkeypatch.setattr("sys.stdin", io.StringIO("1\n"))
+    assert main(["llm", "setup"]) == 2  # not a terminal
+
+
+def test_without_a_keychain_the_key_goes_to_a_private_file_only_when_asked(
+    isolated_home: Path, ring: MemoryKeyring, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    file = isolated_home / "keys.json"
+    keyring.set_keyring(NoKeyring())
+    monkeypatch.setattr(llm_client, "models", lambda provider, key: ["m-1"])
+    _answers(monkeypatch, "sk-file", "1", "1", "")
+    assert main(["llm", "setup"]) == 1
+    assert not file.exists() and llm_config.load() is None  # no is the default, and nothing is saved
+    _answers(monkeypatch, "sk-file", "1", "1", "y")
+    assert main(["llm", "setup"]) == 0
+    assert llm_config.get_key("anthropic") == "sk-file" and llm_config.describe()["key_stored"] is True
+    if os.name == "posix":
+        assert file.stat().st_mode & 0o777 == 0o600
+    monkeypatch.setattr("sys.stdin", io.StringIO("sk-two\n"))
+    assert main(["llm", "key", "--provider", "openai", "--file"]) == 0
+    assert (llm_config.get_key("anthropic"), llm_config.get_key("openai")) == ("sk-file", "sk-two")
+    assert main(["llm", "key", "--provider", "openai", "--delete"]) == 0  # there is no keychain to clear
+    assert json.loads(file.read_text()) == {"anthropic": "sk-file"}
+    assert "sk-" not in capsys.readouterr().out
+
+    keyring.set_keyring(ring)
+    llm_config.set_key("anthropic", "sk-ring")  # a key in the keychain takes the file's place
+    assert llm_config.get_key("anthropic") == "sk-ring" and not file.exists()
+
+
+def test_deleting_a_key_says_so_when_a_locked_keychain_may_still_hold_one(
+    isolated_home: Path, ring: MemoryKeyring, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    llm_config.set_key("openai", "in-the-ring")
+    llm_config.set_key_in_file("openai", "in-the-file")
+
+    def locked(*a: str) -> None:
+        raise KeyringLocked("locked")
+
+    monkeypatch.setattr(ring, "delete_password", locked)
+    with pytest.raises(CodeIthaxError, match="may be left in the keychain"):
+        llm_config.set_key("openai", None)
+    assert not (isolated_home / "keys.json").exists()
+
+
+def test_git_never_takes_the_key_file_even_from_a_home_folder_kept_in_git(isolated_home: Path) -> None:
+    isolated_home.mkdir(parents=True, exist_ok=True)
+    ignore = isolated_home / ".gitignore"
+    ignore.write_text("logs/", "utf-8")  # the user's own line, with no newline after it
+    llm_config.set_key_in_file("openai", "k1")
+    llm_config.set_key_in_file("anthropic", "k2")
+    assert ignore.read_text("utf-8").splitlines() == ["logs/", "keys.json", "keys.tmp"]
+    (isolated_home / "keys.tmp").write_text("left by a crash", "utf-8")
+
+    def git(*args: str) -> str:
+        done = subprocess.run(["git", *args], cwd=isolated_home, capture_output=True, text=True, check=True)
+        return done.stdout
+
+    git("init", "-q")
+    git("add", "-A")
+    staged = git("ls-files").split()
+    assert ".gitignore" in staged and not [f for f in staged if f.startswith("keys")]
+
+
+def test_the_models_a_key_may_use_are_listed_and_a_refusal_never_shows_the_key() -> None:
+    seen: list[httpx.Request] = []
+
+    def answer(r: httpx.Request) -> httpx.Response:
+        seen.append(r)
+        return httpx.Response(200, json={"data": [{"id": "m-1"}, {"id": "m-2"}]})
+
+    assert llm_client.models("anthropic", "k1", httpx.MockTransport(answer)) == ["m-1", "m-2"]
+    # Without a limit, Anthropic gives the first 20 and setup would hide the rest.
+    assert str(seen[0].url) == "https://api.anthropic.com/v1/models?limit=1000" and seen[0].headers["x-api-key"] == "k1"
+    assert llm_client.models("openai", "k2", httpx.MockTransport(answer)) == ["m-1", "m-2"]
+    assert str(seen[1].url) == "https://api.openai.com/v1/models" and seen[1].headers["authorization"] == "Bearer k2"
+    said = httpx.Response(401, json={"error": {"message": "bad key sk-long-secret-key"}})
+    with pytest.raises(llm_client.LlmError) as e:
+        llm_client.models("openai", "sk-long-secret-key", httpx.MockTransport(lambda r: said))
+    assert "401" in str(e.value) and "sk-long" not in str(e.value)
+    with pytest.raises(llm_client.LlmError, match="expected shape"):
+        llm_client.models("openai", "k", httpx.MockTransport(lambda r: httpx.Response(200, json=[1])))
+
+
+def test_no_piece_of_a_quoted_key_is_left_in_a_refusal() -> None:
+    key = "plain" + "k" * 60
+    says = "x" * 270 + " refused: " + key  # the key crosses the length a message is cut to
+    cfg = llm_config.check({"route": "api_key", "provider": "openai", "model": "m"})
+    for reply in (httpx.Response(401, json={"error": {"message": says}}), httpx.Response(502, text=says)):
+        transport = httpx.MockTransport(lambda _, reply=reply: reply)
+        for ask in (
+            lambda t=transport: llm_client.complete(cfg, key, "s", "u", transport=t),
+            lambda t=transport: llm_client.models("openai", key, t),
+        ):
+            with pytest.raises(llm_client.LlmError) as e:
+                ask()
+            assert "plain" not in str(e.value) and "refused" in str(e.value)

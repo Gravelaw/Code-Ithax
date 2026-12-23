@@ -712,7 +712,7 @@ A plain `[ ]` is not started. A pull request that finishes or advances a task up
 
 - [x] MCP: run_block (off by default; ADR-58), resources and prompts (ADR-69)
 
-- [ ] LLM summaries on request: provider settings (subscription through MCP sampling or VS Code, own API key, or local model), context builder, README and module drafts with review, get_summary_context and save_summary MCP tools (context builder, drafts with review, the Summaries review screen and the two MCP tools done, ADR-73; API-key and local routes with generation as a job done, ADR-75; subscription route to do)
+- [ ] LLM summaries on request: provider settings (subscription through MCP sampling or VS Code, own API key, or local model), context builder, README and module drafts with review, get_summary_context and save_summary MCP tools (context builder, drafts with review, the Summaries review screen and the two MCP tools done, ADR-73; API-key and local routes with generation as a job done, ADR-75; guided key setup, and a coding agent's plan over MCP for summaries and error explanations done, ADR-96; VS Code's Language Model API to do)
 
 - [x] LLM error assist: explanations and cause hypotheses on request, each turned into a block-runner case or test and run to confirm or rule out; LLM suggestion edges kept separate (explanations with hypotheses stored as suggestions done, ADR-76; checks as block runs done, ADR-77; suggested call targets kept apart from edges done, ADR-78)
 

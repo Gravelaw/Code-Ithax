@@ -6,7 +6,7 @@ import { act, cleanup, render, screen, waitFor, within } from "@testing-library/
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
 import { App } from "../App.tsx";
-import { blockRunOf, noteOf, requestWords } from "./Approvals.tsx";
+import { blockRunOf, noteOf, requestWords, writtenOf } from "./Approvals.tsx";
 
 class FakeSocket implements SocketLike {
   onopen: (() => void) | null = null;
@@ -211,6 +211,38 @@ describe("agent requests", () => {
     setup({ pending: [{ ...REQUEST, ...ask }], answer: 200 });
     const panel = await screen.findByRole("region", { name: "Agent requests" });
     expect(within(panel).getByText(/A whole number here is too large to show exactly/)).toBeTruthy();
+  });
+
+  it("shows every part of the causes and drafts an agent would save", async () => {
+    const causes = {
+      ...REQUEST,
+      tool: "save_explanation",
+      arguments: {
+        error_id: "e1",
+        hypotheses: [
+          { title: "A bad radius", why: "It is text.", symbol_id: "py:m:f", check: null, case: { args: ["1"] } },
+          { why: "Or the caller." },
+        ],
+      },
+    };
+    const draft = {
+      ...REQUEST,
+      id: "a2",
+      tool: "save_summary",
+      arguments: { path: "pkg", markdown: "# pkg\nShapes." },
+    };
+    setup({ pending: [causes, draft], answer: 200 });
+    const panel = await screen.findByRole("region", { name: "Agent requests" });
+    expect(within(panel).getByText("claude-code asks to save these possible causes of an error.")).toBeTruthy();
+    expect(within(panel).getByText("A bad radius")).toBeTruthy();
+    expect(panel.textContent).toContain('It is text.\nsymbol_id: py:m:f\ncase: {"args":["1"]}');
+    expect(within(panel).getByText("Or the caller.")).toBeTruthy();
+    expect(
+      within(panel).getByText("claude-code asks to save this draft README of pkg for you to review."),
+    ).toBeTruthy();
+    expect(panel.textContent).toContain("# pkg\nShapes.");
+    expect(writtenOf({ ...causes, arguments: { hypotheses: "x" } })).toEqual([]);
+    expect(writtenOf(REQUEST)).toBeUndefined();
   });
 
   it("words what an agent asks", () => {
