@@ -493,6 +493,20 @@ class BookmarksOut(BaseModel):
     categories: list[str]  # every category in use, sorted
 
 
+class BlockParamOut(BaseModel):
+    name: str  # as written; a destructured one is its pattern, an unnamed C++ one "argument 2"
+    kind: Literal["positional", "positional_only", "keyword", "rest", "keywords"]
+    type: str | None
+    default: str | None  # as written in the code
+    required: bool
+
+
+class BlockParamsOut(BaseModel):
+    # None: they could not be read for sure, so ask for the whole list.
+    params: list[BlockParamOut] | None
+    init: list[BlockParamOut] | None  # for the instance a method is called on; empty when none is made
+
+
 class BlockCaseOut(BaseModel):
     id: str
     symbol_id: str

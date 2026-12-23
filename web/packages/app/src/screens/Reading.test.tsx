@@ -457,6 +457,18 @@ describe("reading helpers", () => {
     expect(around(20, 24)).toEqual(["compute_total", undefined]);
   });
 
+  it("steps through a notebook's cells and the functions in them", () => {
+    const items = [
+      item("module", "report", 1, 12, [
+        item("cell", "cell[a]", 1, 6, [item("function", "load", 1, 2), item("function", "clean", 4, 6)]),
+        item("cell", "cell[b]", 8, 12),
+      ]),
+    ] as unknown as Parameters<typeof readable>[0];
+    expect(readable(items).map((s) => s.name)).toEqual(["cell[a]", "load", "clean", "cell[b]"]);
+    const { before, after } = neighbours(items, { start_line: 4, end_line: 6 });
+    expect([before?.name, after?.name]).toEqual(["load", "cell[b]"]);
+  });
+
   it("ranks a line's marks failing over covered over not covered", () => {
     const m = lineMarks(new Set([1, 2]), new Set([2]), new Set([2, 3]));
     expect([...m.entries()].sort()).toEqual([

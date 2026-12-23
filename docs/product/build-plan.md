@@ -488,7 +488,7 @@ graph lane (concepts, guided exploring), keep their own lists.
    (done, this PR, NAV-02); the search box finds files by their path, as its hint
    says (done, this PR, NAV-01); the Overview offers a place to start
    when the README links to no code (done, this PR, ADR-89), and opens on the code before fixtures (VIEW-01, ADR-80); the Run tab
-   names a function's parameters instead of asking for a JSON array (RUN-01). Short labels say what they
+   names a function's parameters instead of asking for a JSON array (done, this PR, RUN-01). Short labels say what they
    mean (done, this PR, VIEW-06): kind tags, confidence levels, and the tools that find edges.
 5. Senior: done (this PR): Vitest, Jest and Mocha tests in a subfolder project (`web/`) are found, or the
    Tests screen says they were not looked for (TEST-01, ADR-88). Left: suspects for a failing test include code changed since HEAD (TRACE-05);

@@ -1859,7 +1859,8 @@ class Store:
         """Files whose path has every word of the query in it, in any case, as (path, language, id of its
         module symbol), best first: the file or the end of the path that the query names, then a file name
         that starts with the last word, then one that has it, then a folder's; each with code before tests,
-        fixtures and generated files, and shorter paths first."""
+        fixtures and generated files, and shorter paths first. A last word with a slash (``orders/repo``) is
+        the end of a folder and the start of a file name in it."""
         terms = query.lower().split()
         if not terms:
             return []
@@ -1872,13 +1873,16 @@ class Store:
         )
         # Matched here, not in SQL: SQLite's lower() folds ASCII only, and a long text is too many terms.
         rows = [r for r in rows if all(t in r["path"].lower() for t in terms)]
-        whole, last = "/" + query.strip().lower().lstrip("/"), terms[-1]
+        whole = "/" + query.strip().lower().lstrip("/")
+        folder, slash, last = terms[-1].rpartition("/")
 
         def order(r: sqlite3.Row) -> tuple[int, bool, int, str]:
             path = "/" + r["path"].lower()
-            name = path.rpartition("/")[2]
+            parent, _, name = path.rpartition("/")
             if path.endswith(whole):
                 rank = 0
+            elif not parent.endswith(folder if slash else ""):
+                rank = 3
             elif name.startswith(last):
                 rank = 1
             else:

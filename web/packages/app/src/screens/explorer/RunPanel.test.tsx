@@ -1,5 +1,6 @@
 import { createApiClient } from "@codeithax/api-client";
 import { type BlockResult, parseInputs } from "@codeithax/ui-core/views/explorer/RunPanel.tsx";
+import { fill, type Param, readValue } from "@codeithax/ui-core/views/explorer/runFields.tsx";
 import { runnable } from "@codeithax/ui-core/views/explorer/runnable.ts";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory } from "@tanstack/react-router";
@@ -44,6 +45,17 @@ type Seen = { method: string; url: URL; body: unknown };
 /** Holds the next "slow" start's POST until it is let go. */
 let letGo: () => void = () => {};
 
+/** What GET /blocks/params answers; refused when unset. */
+let params: { params: Param[] | null; init: Param[] | null } | undefined;
+const param = (name: string, rest: Partial<Param> = {}): Param => ({
+  name,
+  kind: "positional",
+  type: null,
+  default: null,
+  required: rest.default == null,
+  ...rest,
+});
+
 type Answer = BlockResult | "untrusted" | "norunner" | "hold" | "slow" | "failed";
 
 function app(id: string, kind: string, results: Answer[] = [], lang = "py", search = "") {
@@ -67,6 +79,8 @@ function app(id: string, kind: string, results: Answer[] = [], lang = "py", sear
     if (p === "/api/v1/ws") return json(200, [{ id: "w1", name: "shapes", root: "/s", watch: "off" }]);
     if (p === "/api/v1/ws/w1/symbol")
       return json(200, symbol(id.split(":").slice(2).join(":"), kind, lang, id.split(":")[1]));
+    if (p === "/api/v1/ws/w1/blocks/params")
+      return params ? json(200, params) : json(400, { status: 400, detail: "not a block" });
     if (p === "/api/v1/ws/w1/blocks/run") {
       const r = results[runs++];
       if (r === "slow") await new Promise<void>((go) => (letGo = go));
@@ -166,7 +180,10 @@ async function runTab() {
   return { user, panel: await within(inspector).findByRole("region", { name: "Run" }) };
 }
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  params = undefined;
+});
 
 describe("block runs", () => {
   it("reads JSON inputs and says what is wrong with them", () => {
@@ -206,6 +223,108 @@ describe("block runs", () => {
       timeout_s: 30,
       max_rss_mb: 512,
     });
+  });
+
+  it("has a field for each parameter, and sends what is filled in (RUN-01)", async () => {
+    params = {
+      params: [param("by", { type: "int" }), param("label", { type: "str", default: "''" })],
+      init: [param("w", { type: "float" })],
+    };
+    const { seen } = app("py:app/area.py:Shape.scale", "method", [RETURNED]);
+    const { user, panel } = await runTab();
+    const made = await within(panel).findByRole("group", { name: "To make the object" });
+    const call = within(panel).getByRole("group", { name: "Arguments" });
+    expect(within(panel).queryByRole("textbox", { name: "Constructor arguments" })).toBeNull();
+    expect(within(panel).queryByRole("textbox", { name: "Keyword arguments" })).toBeNull();
+    expect(within(call).getByRole("textbox", { name: "label str" }).getAttribute("placeholder")).toBe(
+      "'' if left empty",
+    );
+    await user.type(within(call).getByRole("textbox", { name: "by int" }), "3");
+    await user.click(within(panel).getByRole("button", { name: "Run" }));
+    expect((await within(panel).findByRole("alert")).textContent).toBe("w needs a value.");
+    await user.type(within(made).getByRole("textbox", { name: "w float" }), "2.5");
+    await user.type(within(call).getByRole("textbox", { name: "label str" }), "wide one");
+    await user.click(within(panel).getByRole("button", { name: "Run" }));
+    expect(await within(panel).findByText("Returned int in 41 ms.")).toBeTruthy();
+    expect(
+      seen
+        .filter((x) => x.url.pathname.endsWith("/blocks/run"))
+        .map((x) => (x.body as Seen["body"] & { inputs: unknown }).inputs),
+    ).toEqual([{ init_args: [2.5], args: [3, "wide one"] }]);
+  });
+
+  it("asks for the whole list where the parameters are not known", async () => {
+    params = { params: [], init: null };
+    const { seen } = app("py:app/area.py:Child.go", "method", [RETURNED]);
+    const { user, panel } = await runTab();
+    expect(await within(panel).findByText("It takes no arguments.")).toBeTruthy();
+    expect(within(panel).queryByRole("textbox", { name: "Keyword arguments" })).toBeNull();
+    await user.type(within(panel).getByRole("textbox", { name: "Constructor arguments" }), "[[1]");
+    await user.click(within(panel).getByRole("button", { name: "Run" }));
+    await within(panel).findByText("Returned int in 41 ms.");
+    expect(seen.find((x) => x.url.pathname.endsWith("/blocks/run"))?.body).toMatchObject({
+      inputs: { init_args: [1] },
+    });
+  });
+
+  it("reads a typed value by its parameter's type", () => {
+    const read = (typed: string, type: string | null = null) => {
+      const r = readValue(typed, type);
+      return r ? r.value : "?";
+    };
+    expect([read("5"), read("[1, 2]"), read("true"), read("None"), read("False")]).toEqual([
+      5,
+      [1, 2],
+      true,
+      null,
+      false,
+    ]);
+    expect([read("hello"), read('"5"'), read("[1, "), read("-x")]).toEqual(["hello", "5", "?", "?"]);
+    // Text as typed, quotes or not; None only where the type allows it.
+    expect([read("5", "str"), read('"a b"', "str"), read("True", "string"), read("None", "str")]).toEqual([
+      "5",
+      "a b",
+      "True",
+      "None",
+    ]);
+    expect([read("None", "str | None"), read("null", "string | null"), read("5", "const std::string&")]).toEqual([
+      null,
+      null,
+      "5",
+    ]);
+    expect([read("five", "int"), read("a", "list[str]"), read("a", "string[]"), read("a", "Mode")]).toEqual([
+      "?",
+      "?",
+      "?",
+      "a",
+    ]);
+  });
+
+  it("leaves an empty parameter out, and passes the ones after it by name in Python", () => {
+    const ps = [
+      param("a"),
+      param("b", { default: "1" }),
+      param("c", { default: "2" }),
+      param("more", { kind: "rest", required: false }),
+      param("d", { kind: "keyword", default: "3" }),
+      param("rest", { kind: "keywords", required: false }),
+    ];
+    expect(fill(ps, {}, true)).toBe("a needs a value.");
+    expect(fill(ps, { a: "0" }, true)).toEqual({ args: [0], kwargs: {} });
+    expect(fill(ps, { a: "0", c: "9", d: "8", rest: '{"e": 7}' }, true)).toEqual({
+      args: [0],
+      kwargs: { c: 9, d: 8, e: 7 },
+    });
+    expect(fill(ps, { a: "0", b: "1", c: "2", more: "[3, 4]" }, true)).toEqual({ args: [0, 1, 2, 3, 4], kwargs: {} });
+    expect(fill(ps, { a: "0", c: "9" }, false)).toBe("Fill in b too: c comes after it.");
+    expect(fill(ps, { a: "0", more: "[3]" }, true)).toBe("Fill in b too: more comes after it.");
+    expect(fill([param("b", { default: "1", kind: "positional_only" }), param("c")], { c: "9" }, true)).toEqual({
+      args: [],
+      kwargs: { c: 9 },
+    });
+    expect(fill(ps, { a: "0", b: "1", c: "2", more: "3" }, true)).toBe("more takes a JSON array, like [1, 2].");
+    expect(fill(ps, { a: "0", rest: "[1]" }, true)).toBe('rest takes a JSON object, like {"x": 1}.');
+    expect(fill(ps, { a: "{" }, true)).toBe('a: write it as JSON, like 5, true, [1, 2] or {"a": 1}.');
   });
 
   it("shows a raise with its phase and traceback, each limit hit, and a refusal", async () => {

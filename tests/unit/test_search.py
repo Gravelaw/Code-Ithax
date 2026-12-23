@@ -246,6 +246,8 @@ def test_files_are_found_by_any_part_of_their_path_best_first(services: Services
         "shop/100%_done.py",
         "shop/other.py",
         "shop/École.py",
+        "bills/pay/x.py",
+        "shop/bills/payment.py",
     ):
         (root / path).parent.mkdir(parents=True, exist_ok=True)
         (root / path).write_text("x = 1\n")
@@ -267,6 +269,8 @@ def test_files_are_found_by_any_part_of_their_path_best_first(services: Services
     # The end of a path as typed comes first, whatever is shorter; every word must be in the path.
     assert find("Repo.py")[:3] == ["shop/orders/repo.py", "fixtures/repo.py", "s/repo.pyi"]
     assert find("orders/repo.py") == ["shop/orders/repo.py"]
+    # A path typed in part names the file it starts, before a shorter one in a folder of that name.
+    assert find("bills/pay") == ["shop/bills/payment.py", "bills/pay/x.py"]
     assert find("base shop") == ["shop/repo_base.py"]
     # % and _ are themselves, not wildcards.
     assert find("0%_d") == ["shop/100%_done.py"] and find("r%o") == [] and find("t_er") == []
