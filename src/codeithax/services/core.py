@@ -1751,8 +1751,9 @@ class Services:
         cfg, key = self._llm()
 
         def run(ctx: JobContext) -> dict[str, Any]:
+            edited = suspects.edits(ws, error_id)
             with ws.store.snapshot():
-                context = explain.context(ws, error_id)
+                context = explain.context(ws, error_id, edited)
             answer = self._ask_llm(cfg, key, *explain.prompt(context), ctx)
             if answer is None:
                 return {"error_id": error_id}
@@ -1918,12 +1919,18 @@ class Services:
             return history.hotspots(ws, commits, path_prefix, limit)
 
     def graph_changes(
-        self, wid: str, from_rev: str = "HEAD~1", to_rev: str = "HEAD", path_prefix: str = "", limit: int = 1000
+        self,
+        wid: str,
+        from_rev: str = "HEAD~1",
+        to_rev: str = "HEAD",
+        path_prefix: str = "",
+        limit: int = 1000,
+        include_outside: bool = False,
     ) -> dict[str, Any]:
         """Edges added and removed between two versions (HIST-06, ADR-56); ``to_rev`` "working" is the
-        working folder."""
+        working folder; uses of names outside the project only with ``include_outside``."""
         # no snapshot around it: the git reads and parsing would hold the store's read lock (#208 review)
-        return history.graph_changes(self.workspaces.get(wid), from_rev, to_rev, path_prefix, limit)
+        return history.graph_changes(self.workspaces.get(wid), from_rev, to_rev, path_prefix, limit, include_outside)
 
     def uncommitted_changes(self, wid: str, path_prefix: str = "", limit: int = 1000) -> dict[str, Any]:
         """What the working folder changed against HEAD, per symbol (HIST-02, ADR-54)."""
@@ -2111,8 +2118,9 @@ class Services:
         """Parse a pasted stack trace, map its frames to symbols and store it, or count a repeat (ADR-50)."""
         ws = self.workspaces.get(wid)
         err = errors.trace(ws, trace, source)
+        edited = suspects.edits(ws, err["id"])
         with ws.store.snapshot():
-            err["suspects"] = suspects.suspects(ws, err["id"], TRACED_SUSPECTS)["items"]
+            err["suspects"] = suspects.suspects(ws, err["id"], edited, TRACED_SUSPECTS)["items"]
         self.bus.publish("error.traced", ws.id, error=err["id"], repeated=err["repeated"])
         return err
 
@@ -2120,8 +2128,9 @@ class Services:
         """An error's suspects, ranked from the index, the tests' last results and the history as they are
         now (TRACE-05, ADR-52)."""
         ws = self.workspaces.get(wid)
+        edited = suspects.edits(ws, error_id)
         with ws.store.snapshot():
-            return suspects.suspects(ws, error_id, limit)
+            return suspects.suspects(ws, error_id, edited, limit)
 
     def error_graph(
         self, wid: str, error_id: str, around: int = 5, min_confidence: str = "low", include_disputed: bool = False

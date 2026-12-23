@@ -323,6 +323,7 @@ class _Extractor:
         self._setters: set[str] = set()  # and of what sets or deletes one
         # What `self` and `cls` stand for in a function, nested ones too: the class of the method around it.
         self._self_class: dict[str, dict[str, str]] = {}
+        self._receivers: set[int] = set()  # ids of the reads of what a method is called on
         self._self_reads: set[int] = set()  # ids of the `self.x` reads that are no argument
         self._arguments: list[Reference] = []  # dotted arguments of calls whose first name no local hides
         # owner qualname -> (names local to it, names it declares global); module code has neither
@@ -708,12 +709,16 @@ class _Extractor:
                     else:
                         call.qualifier = _dotted(obj)
                     refs.append(call)
-                    # The object is read through the call's qualifier; only a computed one is walked.
+                    # The object is named in the call's qualifier; only a computed one is walked, and only a
+                    # constant's use is a read of its own (`PATTERN.sub(...)`).
                     kids = [c for c in kids if c != fn]
                     if obj is not None and (dotted := _dotted(obj)) is None:
                         kids.append(obj)
                     elif obj is not None and dotted is not None:
                         read_of_self(obj, dotted, hidden)
+                        if not shadowed(dotted.partition(".")[0], hidden):
+                            ref(EdgeKind.READS, obj, dotted)
+                            self._receivers.add(id(refs[-1]))
             elif t == "identifier":
                 if not _is_target(n) and not shadowed(_text(n), hidden):
                     ref(EdgeKind.READS, n, _text(n))
@@ -786,12 +791,24 @@ class _Extractor:
                 if r.qualifier in self._class_members:
                     r.local_target = f"__member__:{r.qualifier}:{r.name}"
 
+        values = {s.qualname for s in self.facts.definitions if s.kind in (SymbolKind.VARIABLE, SymbolKind.CONSTANT)}
+
+        def constant(r: Reference) -> bool:
+            """Whether what a method is called on is a module's constant or variable: one of this file, or an
+            imported name in capitals. Another imported name may as well be a module or a class, whose use
+            the call itself already shows."""
+            if r.qualifier is None and r.name in self._module_names and r.name not in aliases:
+                return self._module_names[r.name] in values
+            return r.name.isupper()
+
         def resolvable(r: Reference) -> bool:
             if r.kind not in (EdgeKind.READS, EdgeKind.WRITES):
                 return True
             if id(r) in self._self_reads:
                 _, cls, attr = str(r.local_target).split(":", 2)
                 return self._class_members.get(cls, {}).get(attr) in self._getters
+            if id(r) in self._receivers and not constant(r):
+                return False
             if r.passed:  # a bare name is kept only when it names a function or class defined around it
                 found = None if r.qualifier else self._enclosing(r.src_qualname, r.name)
                 return bool(r.qualifier) or found not in (None, _HIDDEN, _IMPORTED)

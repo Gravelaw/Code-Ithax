@@ -299,8 +299,12 @@ describe("block runs", () => {
     params = { params: [param("a"), param("b", { default: "1" })], init: [] };
     const { seen } = app("py:app/area.py:area", "function", [RETURNED]);
     const { user, panel } = await runTab();
-    await user.type(await within(panel).findByRole("textbox", { name: "a" }), "2");
+    await within(panel).findByRole("textbox", { name: "a" });
     await user.click(within(panel).getByRole("button", { name: "Write as JSON" }));
+    expect(within(panel).getByRole("alert").textContent).toBe("a needs a value.");
+    await user.type(within(panel).getByRole("textbox", { name: "a" }), "2");
+    await user.click(within(panel).getByRole("button", { name: "Write as JSON" }));
+    expect(within(panel).queryByRole("alert")).toBeNull();
     const list = within(panel).getByRole<HTMLInputElement>("textbox", { name: "Arguments" });
     expect(list.value).toBe("[2]");
     await user.type(list, "{Backspace}, 3, 4]");

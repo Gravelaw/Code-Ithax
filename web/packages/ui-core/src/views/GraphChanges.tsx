@@ -69,6 +69,8 @@ export function GraphChanges({ ws, prefix }: { ws: string; prefix: string }) {
   const api = useApi();
   const navigate = useNavigate();
   const [draft, setDraft] = useState({ from: "HEAD", to: "" });
+  // Uses of names nothing in the project has: counted, and listed only when asked for.
+  const [outside, setOutside] = useState(false);
   const [asked, setAsked] = useState<{ from: string; to: string }>();
   // Why the last edge clicked could not open: its source is not in the index now (deleted since, or only
   // in an older revision), or the check failed. Kept for the comparison it was clicked in only.
@@ -97,7 +99,9 @@ export function GraphChanges({ ws, prefix }: { ws: string; prefix: string }) {
   const gone = blocked?.at === at ? blocked.gone : undefined;
   const openError = blocked?.at === at ? blocked.error : undefined;
   const graph = useQuery({
-    queryKey: ["graph-changes", ws, asked?.from, asked?.to, prefix],
+    queryKey: ["graph-changes", ws, asked?.from, asked?.to, prefix, outside],
+    placeholderData: (last, q) =>
+      q && [ws, asked?.from, asked?.to, prefix].every((x, i) => q.queryKey[i + 1] === x) ? last : undefined,
     enabled: Boolean(asked),
     queryFn: async () =>
       must(
@@ -105,13 +109,20 @@ export function GraphChanges({ ws, prefix }: { ws: string; prefix: string }) {
           await api.GET("/api/v1/ws/{ws}/history/graph", {
             params: {
               path: { ws },
-              query: { from_rev: asked?.from ?? "HEAD", to_rev: asked?.to || "working", prefix },
+              query: {
+                from_rev: asked?.from ?? "HEAD",
+                to_rev: asked?.to || "working",
+                prefix,
+                include_outside: outside,
+              },
             },
           })
         ).data,
       ),
   });
   const g = graph.data;
+  // The answer shown may still be the one from before the choice changed.
+  const listed = graph.isPlaceholderData ? !outside : outside;
   const where = prefix ? ` under ${prefix}` : "";
   const between = asked ? `${asked.from} and ${asked.to || "the working folder"}` : "";
   return (
@@ -162,6 +173,16 @@ export function GraphChanges({ ws, prefix }: { ws: string; prefix: string }) {
               : `${g.added.length} added and ${g.removed.length} removed between ${between}${where}, in ${g.files} ${g.files === 1 ? "file" : "files"} compared.`}
             {g.truncated && " Not all are shown: choose a folder to see the rest."}
           </p>
+          {g.outside > 0 && (
+            <p className="cx-faint">
+              {listed
+                ? `${g.outside} of them ${g.outside === 1 ? "uses a name" : "use names"} from outside the project, such as a library's.`
+                : `${g.outside} more ${g.outside === 1 ? "uses a name" : "use names"} from outside the project, such as a library's.`}{" "}
+              <button type="button" className="cx-link" onClick={() => setOutside(!listed)}>
+                {listed ? "Leave them out" : "Show them"}
+              </button>
+            </p>
+          )}
           {gone && (
             <p className="cx-empty" role="status">
               {`${symbolLabel(gone)} is not in the index now, so it cannot open on the graph.`}

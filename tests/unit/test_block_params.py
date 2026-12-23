@@ -135,6 +135,9 @@ export class A {
   static make(id: number) {}
 }
 export class B { go() {} }
+export class B2 { // a comment
+  go(a: number) { if (a < 3) { return 1; } }
+}
 export class C extends A { go() {} }
 @Component({ selector: "x" })
 export class D extends A { go() {} }
@@ -181,6 +184,7 @@ def test_typescript_parameters_come_from_the_signature(services: Services, tmp_p
     assert of("A.get") == (get, [("host*", "positional", "string", None), ("port", "positional", None, "80")])
     assert of("A.make") == (get, [])
     assert of("B.go") == ([], [])
+    assert of("B2.go")[1] == []  # what its body holds does not matter
     assert of("C.go") == ([], None)
     assert of("D.go") == ([], None)  # `extends` comes after the braces of its decorator
     assert of("E.go") == ([], [])  # and here it is only about the type parameter
@@ -191,6 +195,41 @@ def test_typescript_parameters_come_from_the_signature(services: Services, tmp_p
     assert [p[0] for p in of("url")[0]] == ["u", "b"]
     assert of("G.go") == ([], None)
     assert [of(f"{c}.go")[1] for c in "SR"] == [[], a]  # two on one line
+
+
+def test_a_method_is_found_by_its_class_when_the_file_has_moved(services: Services, tmp_path: Path) -> None:
+    text = """\
+class A:
+    def __init__(self, a): ...
+    def go(self, x): ...
+
+class B:
+    def __init__(self, b): ...
+    def go(self, y): ...
+
+if B:
+    def pick(one): ...
+else:
+    def pick(two): ...
+
+if B:
+    class C:
+        def go(self, three): ...
+else:
+    class C:
+        def go(self, four): ...
+"""
+    wid = _open(services, tmp_path / "q", {"q.py": text})
+
+    def names(symbol: str) -> list[list[str] | None]:
+        out = services.block_params(wid, f"py:q.py:{symbol}")
+        return [None if ps is None else [p["name"] for p in ps] for ps in (out["params"], out["init"])]
+
+    assert names("B.go") == [["y"], ["b"]]
+    assert [names(s)[0] for s in ("pick", "pick~2", "C.go", "C~2.go")] == [["one"], ["two"], ["three"], ["four"]]
+    (tmp_path / "q" / "q.py").write_text("\n" * 2 + text)
+    assert names("B.go") == [["y"], ["b"]]
+    assert names("pick")[0] is names("pick~2")[0] is None  # two of that name, and which is which is not known now
 
 
 def test_javascript_lets_any_argument_be_left_out(services: Services, tmp_path: Path) -> None:

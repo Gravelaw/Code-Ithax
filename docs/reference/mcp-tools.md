@@ -293,7 +293,7 @@ What the name at a line and column of a file refers to: its definition, with how
 
 ## `graph_changes`
 
-Graph changes: the edges (calls, imports, inherits, reads, writes, references) added and removed between two versions, from_rev and to_rev each HEAD, HEAD~N or a commit id, or to_rev 'working' for the working folder; only files under path_prefix that differ are read. A target is an ID when the file defines it or one indexed symbol has that name, else just the name used. A renamed symbol keeps its edges. Reads git and the files only.
+Graph changes: the edges (calls, imports, inherits, reads, writes, references) added and removed between two versions, from_rev and to_rev each HEAD, HEAD~N or a commit id, or to_rev 'working' for the working folder; only files under path_prefix that differ are read. A target is an ID when the file defines it or one indexed symbol has that name, else just the name used. A renamed symbol keeps its edges. Uses of names outside the project (libraries, builtins) are counted in `outside` and listed only with include_outside. Reads git and the files only.
 
 | Parameter | Required | Description |
 |---|---|---|
@@ -302,6 +302,7 @@ Graph changes: the edges (calls, imports, inherits, reads, writes, references) a
 | `to_rev` |  |  |
 | `path_prefix` |  |  |
 | `limit` |  |  |
+| `include_outside` |  |  |
 
 ## `hotspots`
 

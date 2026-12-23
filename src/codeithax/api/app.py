@@ -524,11 +524,17 @@ def create_app(services: Services, token: str, port: int, webui: Path = WEBUI) -
 
     @app.get("/api/v1/ws/{ws}/history/graph", response_model=m.GraphChangesOut)
     async def graph_changes(
-        ws: str, from_rev: str = "HEAD~1", to_rev: str = "HEAD", prefix: str = "", limit: int = 1000
+        ws: str,
+        from_rev: str = "HEAD~1",
+        to_rev: str = "HEAD",
+        prefix: str = "",
+        limit: int = 1000,
+        include_outside: bool = False,
     ) -> dict[str, Any]:
         """Edges added and removed between two versions (HEAD, HEAD~N or a commit id; ``to_rev``
-        "working": the working folder) in files under ``prefix`` (HIST-06, ADR-56)."""
-        return await call(services.graph_changes, ws, from_rev, to_rev, prefix, limit)
+        "working": the working folder) in files under ``prefix`` (HIST-06, ADR-56). Uses of names
+        that nothing in the project has are counted in ``outside``, and listed with ``include_outside``."""
+        return await call(services.graph_changes, ws, from_rev, to_rev, prefix, limit, include_outside)
 
     @app.get("/api/v1/ws/{ws}/history/uncommitted", response_model=m.UncommittedOut)
     async def uncommitted(ws: str, prefix: str = "", limit: int = 1000) -> dict[str, Any]:
