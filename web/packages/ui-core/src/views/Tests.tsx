@@ -107,6 +107,17 @@ export function groupTests(
  * drawn before "Show more": a project's thousands of tests at once make every click slow (NFR-15). */
 export const DRAWN = 100;
 
+/** `openAtFirst`, decided once for each workspace and filter: results that arrive later and other picks fold
+ * nothing, and a pick opens its file. */
+function useFirstOpen(key: string, groups: { file: string; tests: TestRow[] }[], selected?: string): Set<string> {
+  const [first, setFirst] = useState({ key: "", files: new Set<string>() });
+  const same = first.key === key;
+  const picked = groups.find((g) => g.tests.some((t) => t.id === selected))?.file;
+  if (groups.length > 0 && !same) setFirst({ key, files: openAtFirst(groups, selected) });
+  else if (same && picked && !first.files.has(picked)) setFirst({ key, files: new Set(first.files).add(picked) });
+  return first.files;
+}
+
 /** The files that start open: failing ones and the picked test's, then the others in order while the tests
  * drawn stay within DRAWN. The rest start folded, with their counts. */
 export function openAtFirst(groups: { file: string; tests: TestRow[] }[], selected?: string): Set<string> {
@@ -434,7 +445,7 @@ export function TestsScreen() {
   const ws = workspace?.id;
   const [show, setShow] = useState<Show>("all");
   const [view, setView] = useState<View>("list");
-  // Files the person folded or unfolded; the others follow openAtFirst.
+  // Files the person folded or unfolded; the others follow useFirstOpen.
   const [folds, setFolds] = useState<Record<string, boolean>>({});
   const [name, setName] = useState("");
   const navigate = useNavigate();
@@ -463,7 +474,7 @@ export function TestsScreen() {
   // Until the flaky list is read, the Flaky filter cannot say that no test is flaky.
   const flakyUnknown = listed && show === "flaky" && !flakyQuery.data;
   const groups = listed ? groupTests(rows, show, flaky, name) : [];
-  const first = openAtFirst(groups, selected);
+  const first = useFirstOpen(JSON.stringify([ws, show, name]), groups, selected);
   // Each view's count, on its tab (the name filter does not change them).
   const counts = Object.fromEntries(
     (["all", "failed", "flaky", "broken", "none"] as const).map((v) => [

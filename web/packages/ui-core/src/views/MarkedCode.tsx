@@ -80,9 +80,15 @@ export function useLineMarks(ws: string, id: string, s: SymbolDetail | undefined
   return { tests, measured, marks: lineMarks(covered, failing, missed) };
 }
 
-/** A wrapped line goes on two characters past its own indentation, so the code keeps its shape. */
+const TAB = 4; // tab-size in reading.css
+
+/** A wrapped line goes on past its own indentation, so the code keeps its shape: by two characters, or to the
+ * next tab stop when tabs indent it, because the browser counts tab stops from the padding. */
 function hang(text: string) {
-  const at = (text.match(/^\s*/)?.[0] ?? "").replaceAll("\t", "    ").length + 2; // tab-size 4 in reading.css
+  const indent = text.match(/^\s*/)?.[0] ?? "";
+  let at = 0;
+  for (const c of indent) at += c === "\t" ? TAB - (at % TAB) : 1;
+  at += indent.includes("\t") ? TAB - (at % TAB) : 2;
   return { paddingLeft: `${at}ch`, textIndent: `-${at}ch` };
 }
 

@@ -168,6 +168,10 @@ describe("note lines", () => {
     expect(plainLine("## **Why** it _waits_ on `lock`\nmore")).toBe("Why it _waits_ on lock");
     expect(plainLine("- see [the ADR](docs/a.md) and *this*")).toBe("see the ADR and this");
     expect(plainLine("__init__ calls a * b * c in **kwargs")).toBe("__init__ calls a * b * c in **kwargs");
+    expect(plainLine("Returns x**2 + y**2, not `a**b**c`")).toBe("Returns x**2 + y**2, not a**b**c");
+    expect(plainLine("handlers[name](event) is **called `f[i](x)` twice**")).toBe(
+      "handlers[name](event) is called f[i](x) twice",
+    );
   });
 
   it("names a file's own code by the file", () => {

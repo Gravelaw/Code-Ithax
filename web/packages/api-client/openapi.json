@@ -2578,6 +2578,78 @@
         ],
         "type": "object"
       },
+      "ExplorerViewIn": {
+        "additionalProperties": false,
+        "description": "As sent: a mistyped field is refused. A stored file is read leniently (``ExplorerView``).",
+        "properties": {
+          "disputed": {
+            "type": "boolean"
+          },
+          "hide_langs": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "kinds": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "min_confidence": {
+            "enum": [
+              "high",
+              "medium",
+              "low"
+            ],
+            "type": "string"
+          },
+          "mode": {
+            "enum": [
+              "graph",
+              "code",
+              "split"
+            ],
+            "type": "string"
+          },
+          "symbol": {
+            "type": "string"
+          },
+          "symbols": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "tests": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "zoom": {
+            "enum": [
+              "project",
+              "file",
+              "function"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "symbol",
+          "zoom",
+          "mode",
+          "kinds",
+          "min_confidence",
+          "symbols",
+          "hide_langs",
+          "disputed",
+          "tests"
+        ],
+        "type": "object"
+      },
       "FileStatusItemOut": {
         "properties": {
           "error": {
@@ -4766,6 +4838,61 @@
       },
       "OverviewView": {
         "description": "What the Overview shows: the folder, the level, what it marks and the boxes hidden from it.",
+        "properties": {
+          "direct": {
+            "type": "boolean"
+          },
+          "hidden": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "level": {
+            "enum": [
+              "folder",
+              "file",
+              "cluster"
+            ],
+            "type": "string"
+          },
+          "min_confidence": {
+            "enum": [
+              "high",
+              "medium",
+              "low"
+            ],
+            "type": "string"
+          },
+          "overlay": {
+            "default": "none",
+            "enum": [
+              "none",
+              "cycles",
+              "unused",
+              "untested"
+            ],
+            "type": "string"
+          },
+          "prefix": {
+            "type": "string"
+          },
+          "table": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "prefix",
+          "level",
+          "direct",
+          "min_confidence",
+          "table",
+          "hidden"
+        ],
+        "type": "object"
+      },
+      "OverviewViewIn": {
+        "additionalProperties": false,
         "properties": {
           "direct": {
             "type": "boolean"
@@ -7417,10 +7544,10 @@
           "state": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/ExplorerView"
+                "$ref": "#/components/schemas/ExplorerViewIn"
               },
               {
-                "$ref": "#/components/schemas/OverviewView"
+                "$ref": "#/components/schemas/OverviewViewIn"
               }
             ]
           }

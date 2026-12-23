@@ -92,7 +92,7 @@ function setup(path: string, symbolStatus = 200, stale = false, isTest = false, 
                 "    sub = sum(invoice)",
                 "    if invoice.eu:",
                 "        sub += 1",
-                "    return sub",
+                "\treturn sub",
               ],
               stale,
             },
@@ -228,6 +228,12 @@ describe("Reading mode", () => {
     // A wrapped line goes on past its own indentation.
     const text = within(code).getAllByRole("listitem")[3]?.querySelector("code") as HTMLElement;
     expect([text.style.paddingLeft, text.style.textIndent]).toEqual(["10ch", "-10ch"]);
+    // After a tab, to a whole tab stop, where the browser draws the tab at its full width.
+    const tabbed = within(code)
+      .getAllByRole("listitem")
+      .map((l) => l.querySelector("code"))
+      .find((c) => c?.textContent === "\treturn sub") as HTMLElement;
+    expect([tabbed.style.paddingLeft, tabbed.style.textIndent]).toEqual(["8ch", "-8ch"]);
   });
 
   it("goes back to the Explorer on Esc, and R opens it from the Explorer", async () => {

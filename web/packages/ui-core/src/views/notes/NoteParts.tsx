@@ -48,14 +48,17 @@ export function symbolName(id: string): string {
 }
 
 /** A note's first line in a list, without the Markdown marks around its words (`__` is left: in notes on code
- * it is `__init__` more often than bold). */
+ * it is `__init__` more often than bold). Code between backticks stays as written, and so do `x**2` and
+ * `calls[name](event)`. */
 export function plainLine(body: string): string {
+  const code: string[] = [];
   return (body.trim().split("\n")[0] ?? "")
+    .replace(/`([^`]+)`/g, (_, text: string) => `\uE000${code.push(text) - 1}\uE001`) // set aside, put back last
     .replace(/^\s*(#{1,6}|[-*+>]|\d+[.)])\s+/, "")
-    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
-    .replace(/(\*\*|~~)(?=\S)(.+?)(?<=\S)\1/g, "$2")
+    .replace(/(?<![\w\])\uE001])!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/(?<!\w)(\*\*|~~)(?=\S)(.+?)(?<=\S)\1(?!\w)/g, "$2")
     .replace(/(?<![\w*])\*(?=\S)([^*]+?)(?<=\S)\*(?![\w*])/g, "$1")
-    .replace(/`([^`]+)`/g, "$1");
+    .replace(/\uE000(\d+)\uE001/g, (_, at: string) => code[Number(at)] ?? "");
 }
 
 /** Notes, newest first, narrowed by symbol, status, anchor state, author, tag and folder (`GET /notes`). */

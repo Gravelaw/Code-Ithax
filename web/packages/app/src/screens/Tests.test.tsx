@@ -404,6 +404,10 @@ describe("Tests screen", () => {
     await user.click(within(c).getByRole("button", { name: "Show 100 more of 250 tests" }));
     await user.click(within(c).getByRole("button", { name: "Show 50 more of 250 tests" }));
     expect(within(c).getAllByRole("row")).toHaveLength(251);
+    // Picking a test there folds no other file.
+    await user.click(within(c).getByRole("button", { name: /^test_7$/ }));
+    await screen.findByRole("complementary", { name: "Inspector" });
+    expect(open()).toEqual(["tests/a.py", "tests/c.py", "tests/d.py"]);
     await user.click(fold("tests/a.py"));
     expect(open()).toEqual(["tests/c.py", "tests/d.py"]);
     // A filter that leaves few tests opens what it finds, but not a file the person folded.

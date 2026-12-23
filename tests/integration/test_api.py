@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 from collections.abc import Iterator
 from pathlib import Path
@@ -939,13 +940,13 @@ def test_a_body_with_an_unknown_field_is_refused(client: TestClient, services: S
 
 def test_every_request_body_refuses_unknown_fields(services: Services) -> None:
     api = create_app(services, TOKEN, PORT).openapi()
-    loose = []
-    for path, ops in api["paths"].items():
-        for method, op in ops.items():
-            schema = op.get("requestBody", {}).get("content", {}).get("application/json", {}).get("schema", {})
-            for ref in [schema, *schema.get("anyOf", [])]:
-                if "$ref" in ref:
-                    model = api["components"]["schemas"][ref["$ref"].rsplit("/", 1)[-1]]
-                    if model.get("additionalProperties") is not False:
-                        loose.append(f"{method} {path}")
-    assert loose == []
+    bodies = [op["requestBody"] for ops in api["paths"].values() for op in ops.values() if "requestBody" in op]
+    # The models of every body and those inside them, such as a saved view's state.
+    found: set[str] = set()
+    left = bodies
+    while left:
+        names = set(re.findall(r"#/components/schemas/(\w+)", json.dumps(left))) - found
+        found |= names
+        left = [api["components"]["schemas"][n] for n in names]
+    assert {"ViewIn", "OverviewViewIn"} <= found
+    assert [n for n in sorted(found) if api["components"]["schemas"][n].get("additionalProperties") is not False] == []

@@ -201,20 +201,23 @@ function Location({ ws, workspaces, trail }: { ws: Workspace; workspaces: Worksp
 const FURTHEST = "codeithax.furthest";
 
 /** Whether there is a step to go forward to. A browser does not say, so the furthest step reached is kept for
- * the tab (a reload keeps the steps too): a new page drops the steps after it, Back and Forward keep them. */
+ * the tab: a new page drops the steps after it, Back and Forward keep them. It is kept with the step the
+ * person was on: a reload comes back to that step, and an address typed in the same tab starts afresh. */
 function useCanGoForward(history: RouterHistory): boolean {
-  const [furthest, setFurthest] = useState(() =>
-    Math.max(history.location.state.__TSR_index, Number(sessionStorage.getItem(FURTHEST))),
-  );
-  useEffect(
-    () =>
-      history.subscribe(({ location, action }) => {
-        if (action.type !== "PUSH") return;
-        sessionStorage.setItem(FURTHEST, String(location.state.__TSR_index));
-        setFurthest(location.state.__TSR_index);
-      }),
-    [history],
-  );
+  const [furthest, setFurthest] = useState(() => {
+    const { __TSR_index: at, __TSR_key: step } = history.location.state;
+    const [kept, on] = (sessionStorage.getItem(FURTHEST) ?? "").split(" ");
+    return on && on === step ? Math.max(at, Number(kept)) : at;
+  });
+  useEffect(() => {
+    const keep = (state: RouterHistory["location"]["state"]) =>
+      sessionStorage.setItem(FURTHEST, `${furthest} ${state.__TSR_key}`);
+    keep(history.location.state);
+    return history.subscribe(({ location, action }) => {
+      if (action.type === "PUSH") setFurthest(location.state.__TSR_index);
+      keep(location.state);
+    });
+  }, [history, furthest]);
   return history.location.state.__TSR_index < furthest;
 }
 

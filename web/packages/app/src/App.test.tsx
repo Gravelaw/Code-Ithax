@@ -3,7 +3,13 @@ import { applyTheme, useLayout, useTheme } from "@codeithax/ui-core/theme.ts";
 import { recentOf, TRAIL_KEPT, tailOf, useTrail } from "@codeithax/ui-core/trail.ts";
 import { ScreenError } from "@codeithax/ui-core/views/Fallback.tsx";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { createMemoryHistory, createRootRoute, createRouter, RouterProvider } from "@tanstack/react-router";
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRouter,
+  type RouterHistory,
+  RouterProvider,
+} from "@tanstack/react-router";
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -16,7 +22,7 @@ type Routes = Record<string, [number, unknown]>;
 const asked: URL[] = [];
 
 /** `held`: paths whose answer waits for its promise. */
-function renderApp(routes: Routes, path = "/", held: Record<string, Promise<void>> = {}) {
+function renderApp(routes: Routes, at: string | RouterHistory = "/", held: Record<string, Promise<void>> = {}) {
   asked.length = 0;
   const fetch = (async (req: Request) => {
     asked.push(new URL(req.url));
@@ -26,12 +32,13 @@ function renderApp(routes: Routes, path = "/", held: Record<string, Promise<void
   }) as unknown as typeof globalThis.fetch;
   const api = createApiClient({ baseUrl: "http://127.0.0.1:1", fetch });
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  render(
+  const history = typeof at === "string" ? createMemoryHistory({ initialEntries: [at] }) : at;
+  const { unmount } = render(
     <QueryClientProvider client={client}>
-      <App api={api} history={createMemoryHistory({ initialEntries: [path] })} />
+      <App api={api} history={history} />
     </QueryClientProvider>,
   );
-  return { client };
+  return { client, history, unmount };
 }
 
 const SERVER: Routes = {
@@ -501,6 +508,22 @@ describe("shell chrome", () => {
     await user.click(screen.getByRole("link", { name: "Impact" }));
     await waitFor(() => expect(location.textContent).toBe("billing/Impact"));
     expect(forward.disabled).toBe(true);
+  });
+
+  it("keeps Forward over a reload, and starts afresh at an address typed in the same tab", async () => {
+    const user = userEvent.setup();
+    const forward = async () => (await screen.findByRole("button", { name: "Forward" })) as HTMLButtonElement;
+    const { history, unmount } = renderApp(CHROME, "/tests");
+    await user.click(await screen.findByRole("link", { name: "Impact" }));
+    await user.click(screen.getByRole("button", { name: "Back" }));
+    const now = await forward();
+    await waitFor(() => expect(now.disabled).toBe(false));
+    unmount();
+    const reloaded = renderApp(CHROME, history);
+    expect((await forward()).disabled).toBe(false);
+    reloaded.unmount();
+    renderApp(CHROME, "/tests");
+    expect((await forward()).disabled).toBe(true);
   });
 
   it("says an address has no screen, with the way back in", async () => {
