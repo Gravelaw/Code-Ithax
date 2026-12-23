@@ -435,6 +435,8 @@ describe("index pass", () => {
       ["error-suspects", "w1", "e1", 20],
       ["error-graph", "w1", "e1"],
     ];
+    // An error's line, the editor's link and suggested callers follow the code as it moves.
+    keys.push(["error-line", "w1", "a.py", 3], ["editor", "w1", "py:a.py:f"], ["call-suggestions", "w1", "py:a.py:f"]);
     keys.push(["views", "w1"]); // a pull brings saved views with the code
     // Edges too: with no precise check after the pass, nothing else would read them again.
     keys.push(["modules", "w1", "", "folder"], ["focus", "w1", "py:a.py:f"], ["references", "w1", "py:a.py:f"]);

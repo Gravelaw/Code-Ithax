@@ -293,7 +293,8 @@ describe("shell", () => {
     await user.keyboard("{Control>}k{/Control}");
     const dialog = await screen.findByRole("dialog", { name: "Command palette" });
     await user.keyboard("a/run.py");
-    await within(dialog).findByText("a/run.py");
+    const file = await within(dialog).findByText("a/run.py");
+    expect(file.closest('[role="menuitem"]')?.textContent).toContain("Python");
     expect(groups(dialog).at(-1)).toEqual(["Files", ["a/run.py", "billing/compute.py"]]);
     expect(
       asked

@@ -458,8 +458,8 @@ Phase 6 accessibility item, not here.
    came with its new layout (task 8).
 6. Done (this PR): shared frontend code. `ui-core/src/queries.ts` names every cached answer and what
    puts it out of date, and a query it does not name does not compile; the end of an index pass and of a job
-   refresh only their own workspace, and four answers no event refreshed are read again after an index pass
-   (C2). One copy of `Segmented`, of the number, plural and language words (`views/words.ts`), of a test's name
+   refresh only their own workspace, and an error's line, the editor's link and suggested callers are read
+   again after an index pass too (C2). One copy of `Segmented`, of the number, plural and language words (`views/words.ts`), of a test's name
    and status (`views/testRow.tsx`), of an entry point's words and of the module drawings' lines (C3, D19, D20);
    no screen imports another screen's helpers or a stylesheet (C5). Kind names came with #370.
 7. Done (#368): each screen's code is loaded when it is first opened (C1: the first script went from 998

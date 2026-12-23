@@ -1,4 +1,4 @@
-/** Counts and names in the words every screen uses (Screens.md "Numbers and names"). */
+/** Counts and names in the words every screen uses (Screens.md "Numbers and languages in words"). */
 const en = new Intl.NumberFormat("en");
 
 /** A count as it is read: 1,420, never 1420. */
