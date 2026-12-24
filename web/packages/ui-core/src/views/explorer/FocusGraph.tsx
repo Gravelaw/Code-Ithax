@@ -15,7 +15,7 @@ import { num, plural } from "../words.ts";
 import { DisputedNote, useHiddenCalls } from "./disputed.tsx";
 import { ConfidenceLegend, ConfirmHint, Evidence, RESOLVER_WORDS } from "./Evidence.tsx";
 import { disputedParam, type Filters, kindsParam, listNarrowed, showsSymbol } from "./FocusFilters.tsx";
-import { EdgeHeads, EdgeKey, edgeClass, HEAD, SURENESS, spread } from "./focus/edges.tsx";
+import { EdgeHeads, EdgeKey, edgeClass, HEAD, SURENESS, sides, spread } from "./focus/edges.tsx";
 import { type Anchor, boxKey, classKey, collapse, layout, SIZE } from "./focus/layout.ts";
 
 type Focus = components["schemas"]["FocusGraphOut"];
@@ -200,9 +200,7 @@ export function FocusGraph({
       to: l.b.box ?? l.edge.dst,
     }))
     .sort((l, m) => touches(l.edge) - touches(m.edge));
-  const offs = spread(
-    lines.map((l) => ({ ...l, side: l.a.column !== l.b.column && l.a.x <= l.b.x ? "left" : "right" })),
-  );
+  const offs = spread(lines.map((l) => ({ ...l, ...sides(l.a, l.b) })));
   return (
     <section ref={section} className="cx-focus" aria-labelledby="cx-focus-title" aria-busy={root !== id}>
       <h2 id="cx-focus-title" className="cx-focus-title">

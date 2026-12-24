@@ -5,7 +5,6 @@ import { useMemo, useState } from "react";
 import { ToggleButton } from "react-aria-components";
 import { must, useApi } from "../api.tsx";
 import type { TestRow } from "../model.ts";
-import { CONFIDENCE_MARK } from "./explorer/Evidence.tsx";
 import { testName, testStatus } from "./testRow.tsx";
 import { num, plural } from "./words.ts";
 
@@ -92,7 +91,8 @@ const LINKED_BY: Record<string, string> = { static: "a call", naming: "its name"
 
 /** The Test map (spec "Graph pane modes", TEST-02, TEST-03, TEST-05; Screens.md "Tests"): the tests on
  * the left, the functions and methods under a folder or file on the right, a line for each link. A line
- * takes its test's last result as its colour, live while a run goes; a low-confidence link is dashed.
+ * takes its test's last result as its colour, live while a run goes; how sure the link is shows in the line itself:
+ * thick when confirmed, dashed for a guess (ADR-100).
  * Hovering or focusing either end lights its lines. A test opens in the inspector, where it can run; a
  * symbol opens on the Explorer. "Show as table" lists the same links as rows. */
 export function TestMap({
@@ -168,7 +168,8 @@ export function TestMap({
       {layout && layout.lines.length > 0 && !table && (
         <>
           <p className="cx-faint cx-tmap-legend">
-            A line's colour is its test's last result; a dashed line is a low-confidence link.
+            A line's colour is its test's last result. A thick line is a confirmed link, a thin one likely, a dashed one
+            a guess.
           </p>
           <div className={`cx-tmap${hot ? " cx-tmap-hot" : ""}`} style={{ height }}>
             <ul className="cx-tmap-col" aria-label="Tests">
@@ -211,19 +212,6 @@ export function TestMap({
                   );
                 })}
               </svg>
-              {/* The confidence mark at each line's midpoint, as on the Focus graph. It is HTML over the
-                  drawing, because the drawing stretches sideways and would stretch text with it. */}
-              {layout.lines.map((l) =>
-                CONFIDENCE_MARK[l.link.confidence] ? (
-                  <span
-                    key={`${l.link.test_id}\u0000${l.link.symbol_id}`}
-                    className="cx-tmap-mark"
-                    style={{ top: ((l.from + l.to) * ROW) / 2 + ROW / 2 }}
-                  >
-                    {CONFIDENCE_MARK[l.link.confidence]}
-                  </span>
-                ) : null,
-              )}
             </div>
             <ul className="cx-tmap-col" aria-label="Functions">
               {layout.symbols.map(({ symbol, tone }) => (

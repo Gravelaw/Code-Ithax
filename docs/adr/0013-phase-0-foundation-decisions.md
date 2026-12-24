@@ -3850,4 +3850,5 @@ helper in `benchmarks/` with any other name. Ruled out: reading `asv.conf.json` 
 - Consequences: a read and a write, or a call and an import, look alike until pointed at. The lines of the symbol in
   focus are no longer in the accent colour; they are drawn over the others. A call on an error path is drawn
   confirmed, because the trace shows it. Lists keep `~` and `?` beside the confidence word.
+  On the Test map the colour stays the test's result, and the line's weight and dashes say how sure the link is.
 - Rules out: marks or words on lines; a head per kind; colour for anything but certainty in these two drawings.
