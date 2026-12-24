@@ -380,7 +380,8 @@ describe("errors", () => {
     expect(within(list).getAllByRole("listitem")[0]?.textContent).toContain("w is reset to zero");
     expect(seen.find((x) => x.url.pathname.endsWith("/explain"))?.method).toBe("POST");
     await user.click(within(list).getAllByRole("button", { name: "area" })[0] as HTMLElement);
-    expect(history.location.pathname).toBe("/explorer");
+    await waitFor(() => expect(history.location.search).toContain("at="));
+    expect(history.location.pathname).toBe("/errors");
   });
 
   it("says how to set up a model, when it is busy, and when an explanation was stopped (TRACE-06)", async () => {
@@ -606,11 +607,12 @@ describe("errors", () => {
     expect(screen.getByRole("list", { name: "Errors list" }).closest(".cx-errors-side")).toBeTruthy();
     // Tracing is the task this screen is for: its one primary button.
     expect(screen.getByRole("button", { name: "Trace" }).className).toContain("cx-primary");
-    // Only mapped frames are buttons; one opens on the graph.
+    // Only mapped frames are buttons.
     expect(within(frames).getAllByRole("button")).toHaveLength(2);
     await user.click(within(frames).getByRole("button", { name: /area/ }));
-    await waitFor(() => expect(history.location.pathname).toBe("/explorer"));
-    expect(new URLSearchParams(history.location.search).get("symbol")).toBe("py:app/area.py:area");
+    // Its code shows beside the list, which stays (Beside.test.tsx shows the code itself).
+    await waitFor(() => expect(new URLSearchParams(history.location.search).get("at")).toBe("py:app/area.py:area"));
+    expect(history.location.pathname).toBe("/errors");
   });
 
   it("goes to the picked error's headline when it is under the list, and stays when it is beside it (NFR-11)", async () => {
@@ -795,8 +797,9 @@ describe("errors", () => {
     // Fewer than asked for: nothing more to show.
     expect(within(inspector).queryByRole("button", { name: "Show more suspects" })).toBeNull();
     await user.click(within(list).getByRole("button", { name: /reset/ }));
-    await waitFor(() => expect(history.location.pathname).toBe("/explorer"));
-    expect(new URLSearchParams(history.location.search).get("symbol")).toBe("py:app/area.py:reset");
+    // Its code shows beside the list, which stays (Beside.test.tsx shows the code itself).
+    await waitFor(() => expect(new URLSearchParams(history.location.search).get("at")).toBe("py:app/area.py:reset"));
+    expect(history.location.pathname).toBe("/errors");
   });
 
   it("asks for more suspects when a full page came back, and says when none or no failing test", async () => {
@@ -909,8 +912,9 @@ describe("errors", () => {
     await user.click(screen.getByRole("button", { name: "Show as graph" }));
     const again = await screen.findByRole("figure", { name: /^Error path/ });
     await user.click(within(again).getByRole("button", { name: /^function cli/ }));
-    await waitFor(() => expect(history.location.pathname).toBe("/explorer"));
-    expect(new URLSearchParams(history.location.search).get("symbol")).toBe("py:cli.py:cli");
+    // Its code shows beside the list, which stays (Beside.test.tsx shows the code itself).
+    await waitFor(() => expect(new URLSearchParams(history.location.search).get("at")).toBe("py:cli.py:cli"));
+    expect(history.location.pathname).toBe("/errors");
   });
 
   it("says when no frame maps to a symbol or the path cannot be drawn", async () => {

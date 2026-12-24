@@ -5,6 +5,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { Button } from "react-aria-components";
 import { must, useApi } from "../../api.tsx";
 import { said } from "../Announcer.tsx";
+import { CodeBeside } from "../explorer/Beside.tsx";
 import { localDate } from "../explorer/History.tsx";
 import { MoveTo } from "../notes/MoveTo.tsx";
 import { pathOf } from "../notes/marks.tsx";
@@ -165,19 +166,21 @@ export function BookmarkButton({ ws, id }: { ws: string; id: string }) {
   );
 }
 
-/** One bookmark: its symbol, category and comment to edit, Show on graph, and Delete after a confirm. */
+/** One bookmark: its code first, then its category and comment to edit, Move, and Delete after a confirm. */
 export function BookmarkView({
   ws,
   mark,
   categories,
+  onSymbol,
   onDeleted,
 }: {
   ws: string;
   mark: Bookmark;
   categories: string[];
+  /** Opens the code of a name pressed in the bookmark's. */
+  onSymbol: (id: string) => void;
   onDeleted: () => void;
 }) {
-  const navigate = useNavigate();
   const client = useQueryClient();
   const list = useId();
   const { change, remove } = useBookmarkWrites(ws);
@@ -223,13 +226,11 @@ export function BookmarkView({
           again.
         </p>
       )}
-      <p>
-        <span className="cx-mono">{symbolName(mark.anchor_symbol)}</span>
-        <span className="cx-faint">
-          {" "}
-          · {mark.anchor_state === "moved" ? "followed its symbol after a move or rename · " : ""}
-          {localDate(mark.updated_at)}
-        </span>
+      <CodeBeside ws={ws} id={mark.anchor_symbol} onSymbol={onSymbol} />
+      <p className="cx-faint">
+        On <span className="cx-mono">{symbolName(mark.anchor_symbol)}</span> ·{" "}
+        {mark.anchor_state === "moved" ? "followed its symbol after a move or rename · " : ""}
+        {localDate(mark.updated_at)}
       </p>
       <form
         className="cx-note-form"
@@ -282,12 +283,6 @@ export function BookmarkView({
           <button type="submit" className="cx-button" disabled={change.isPending}>
             Save
           </button>
-          <Button
-            className="cx-button"
-            onPress={() => navigate({ to: "/explorer", search: { symbol: mark.anchor_symbol, view: "graph" } })}
-          >
-            Show on graph
-          </Button>
           <Button
             className="cx-button"
             isDisabled={change.isPending}

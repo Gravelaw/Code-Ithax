@@ -49,7 +49,7 @@ combined graph and code view in the browser app (ADPT-06, #97).
       links; files go by their names; Folder is a choice on the screens it narrows (VIEW-03, NAV-01, NAV-04).
       Done in the PR that adds this item.
    2. A bookmark, note, test, error step and Impact caller show their code beside the list (ADPT-08, NOTE-01,
-      TEST-01, TRACE-04, ADPT-03).
+      TEST-01, TRACE-04, ADPT-03). Done in the PR after it.
    3. Screens open on their most useful answer: the first screen on the project, Impact on the uncommitted
       changes, Tests on the list (found on opening a trusted project), Changes without the compare form open,
       Errors on the newest error.

@@ -10,6 +10,7 @@ import { ErrorPath } from "./errors/ErrorPath.tsx";
 import { Hypotheses } from "./errors/Hypotheses.tsx";
 import { errorMeaning } from "./errors/meaning.ts";
 import { type Suspects, useSuspects } from "./errors/suspects.ts";
+import { Beside } from "./explorer/Beside.tsx";
 import { useFilesSide, useFollow } from "./files/FilesPane.tsx";
 
 export type { Suspects };
@@ -196,12 +197,14 @@ function SuspectList(props: {
 
 /** What the headline and the path in the main pane do not say about a traced error: the line that failed,
  * its suspects, what may explain it, and its frames from the outermost call to
- * the one that raised it, each opening on the Explorer when it maps to a symbol. */
+ * the one that raised it, each showing its code here when it maps to a symbol. */
 export function ErrorView(props: {
   ws: string;
   id: string;
   suspects: number;
   onMoreSuspects: () => void;
+  /** Shows the code of a frame, suspect or explanation in the inspector. */
+  onSymbol: (id: string) => void;
   onDeleted: () => void;
 }) {
   const { ws, id, onDeleted } = props;
@@ -243,25 +246,14 @@ export function ErrorView(props: {
           {e.count > 1 && " (the latest)"}
         </p>
       )}
-      <SuspectList
-        ws={ws}
-        id={e.id}
-        limit={props.suspects}
-        onMore={props.onMoreSuspects}
-        onOpen={(symbol) => navigate({ to: "/explorer", search: { symbol } })}
-      />
-      <Hypotheses
-        ws={ws}
-        id={e.id}
-        errorType={e.error_type}
-        onOpen={(symbol) => navigate({ to: "/explorer", search: { symbol } })}
-      />
+      <SuspectList ws={ws} id={e.id} limit={props.suspects} onMore={props.onMoreSuspects} onOpen={props.onSymbol} />
+      <Hypotheses ws={ws} id={e.id} errorType={e.error_type} onOpen={props.onSymbol} />
       <h3>Frames</h3>
       <p className="cx-faint">{`${num(mapped)} of ${plural(e.frames.length, "frame")} mapped to symbols, outermost first.`}</p>
       <ol className="cx-rel-list" aria-label="Frames">
         {e.frames.map((f) => (
           <li key={f.idx}>
-            <FrameRow frame={f} onOpen={(symbol) => navigate({ to: "/explorer", search: { symbol } })} />
+            <FrameRow frame={f} onOpen={props.onSymbol} />
           </li>
         ))}
       </ol>
@@ -326,7 +318,9 @@ export function ErrorsScreen() {
   const { workspace } = useWorkspace();
   const ws = workspace?.id ?? "";
   const navigate = useNavigate();
-  const selected = route.useSearch().error;
+  const { error: selected, at: given } = route.useSearch();
+  const onAt = (at?: string) =>
+    void navigate({ to: "/errors", resetScroll: false, search: { error: selected, ...(at ? { at } : {}) } });
   const select = (error?: string) => navigate({ to: "/errors", resetScroll: false, search: error ? { error } : {} });
   const [draft, setDraft] = useState("");
   // The draft and the selection belong to the workspace they were made in.
@@ -339,6 +333,7 @@ export function ErrorsScreen() {
     if (draftOf) setLeftBehind(selected);
   }
   const shown = selected && selected !== leftBehind ? selected : undefined;
+  const at = shown && given;
   // How many suspects the shown error lists (20, then 50): the list and the path's marks share it, and
   // another error starts again at 20.
   const [suspectLimit, setSuspectLimit] = useState(20);
@@ -394,7 +389,8 @@ export function ErrorsScreen() {
   const total = list.data?.pages[0]?.total ?? 0;
   // Files beside the list: it opens to where the shown error was raised while Sync is on.
   const err = useTracedError(ws, shown);
-  const raised = shown && err.data && err.data.id === shown ? raisedIn(err.data.frames) : undefined;
+  const frames: Frame[] = (shown && err.data?.id === shown && err.data?.frames) || [];
+  const raised = at ?? raisedIn(frames);
   useFollow(ws, raised ? { symbol: raised } : undefined);
   const side = useFilesSide(ws, { selected: raised });
   const headline = useRef<HTMLDivElement>(null);
@@ -402,6 +398,7 @@ export function ErrorsScreen() {
   return (
     <Panes
       picked={shown}
+      inspectorFor={at}
       pickedIn={headline}
       pickedReady={!headlineLoads}
       title="Errors"
@@ -410,14 +407,23 @@ export function ErrorsScreen() {
       inspector={
         ws ? (
           shown ? (
-            <ErrorView
-              key={shown}
+            <Beside
               ws={ws}
-              id={shown}
-              suspects={suspectLimit}
-              onMoreSuspects={() => setSuspectLimit(50)}
-              onDeleted={() => select()}
-            />
+              at={at}
+              onAt={onAt}
+              item="the error"
+              lines={frames.filter((f) => f.symbol_id === at).map((f) => f.line)}
+            >
+              <ErrorView
+                key={shown}
+                ws={ws}
+                id={shown}
+                suspects={suspectLimit}
+                onMoreSuspects={() => setSuspectLimit(50)}
+                onSymbol={onAt}
+                onDeleted={() => select()}
+              />
+            </Beside>
           ) : undefined
         ) : undefined
       }
@@ -494,13 +500,7 @@ export function ErrorsScreen() {
           {shown && ws ? (
             <>
               <ErrorHeadline ws={ws} id={shown} />
-              <ErrorPath
-                key={shown}
-                ws={ws}
-                id={shown}
-                suspects={suspectLimit}
-                onOpen={(symbol) => navigate({ to: "/explorer", search: { symbol } })}
-              />
+              <ErrorPath key={shown} ws={ws} id={shown} suspects={suspectLimit} onOpen={onAt} />
             </>
           ) : (
             <p className="cx-empty">Select an error, or trace a new one, to see the path it took.</p>

@@ -1,6 +1,5 @@
 import type { components } from "@codeithax/api-client";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 import { ToggleButton } from "react-aria-components";
 import { must, useApi } from "../api.tsx";
@@ -101,15 +100,16 @@ export function TestMap({
   live,
   selected,
   onSelect,
+  onSymbol,
 }: {
   ws: string;
   prefix: string;
   live: TestRow[];
   selected?: string;
   onSelect: (test: string) => void;
+  onSymbol: (id: string) => void;
 }) {
   const api = useApi();
-  const navigate = useNavigate();
   const [table, setTable] = useState(false);
   const [hot, setHot] = useState<string | null>(null);
   const map = useQuery({
@@ -121,7 +121,6 @@ export function TestMap({
   const byId = useMemo(() => new Map(live.map((t) => [t.id, t])), [live]);
   const layout = useMemo(() => (map.data ? mapLayout(map.data, byId) : null), [map.data, byId]);
   const where = map.data?.path_prefix ? `under ${map.data.path_prefix}` : "in the project";
-  const openSymbol = (symbol: string) => navigate({ to: "/explorer", search: { symbol } });
   const untested = layout?.symbols.filter((s) => s.tone === "untested").length ?? 0;
   const lit = (l: MapLayout["lines"][number]) => hot === l.link.test_id || hot === l.link.symbol_id;
   // Both ends of every lit line, so a hovered test lights its functions and a hovered function its tests.
@@ -162,9 +161,7 @@ export function TestMap({
           No test is linked to these functions yet. Find tests, then measure coverage to link them by what they run.
         </p>
       )}
-      {layout && layout.lines.length > 0 && table && (
-        <MapTable layout={layout} onSelect={onSelect} onOpen={openSymbol} />
-      )}
+      {layout && layout.lines.length > 0 && table && <MapTable layout={layout} onSelect={onSelect} onOpen={onSymbol} />}
       {layout && layout.lines.length > 0 && !table && (
         <>
           <p className="cx-faint cx-tmap-legend">
@@ -220,7 +217,7 @@ export function TestMap({
                     type="button"
                     className="cx-tmap-node cx-mono"
                     title={`${symbol.path}:${symbol.start_line}`}
-                    onClick={() => openSymbol(symbol.id)}
+                    onClick={() => onSymbol(symbol.id)}
                     {...ends(symbol.id)}
                   >
                     <span

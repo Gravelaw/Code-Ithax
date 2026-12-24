@@ -2,7 +2,7 @@ import { createApiClient } from "@codeithax/api-client";
 import { treeDraws } from "@codeithax/ui-core/views/explorer/FileTree.tsx";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory } from "@tanstack/react-router";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { App } from "../App.tsx";
@@ -219,11 +219,32 @@ function setup(at: string, opts: { lateWorkspaces?: boolean; marks?: boolean } =
           qualname: name,
           kind: "function",
           docstring: null,
-          callers: [],
+          // The file area is in reads it at its top level.
+          callers:
+            id === AREA
+              ? [
+                  {
+                    other_id: MODEL,
+                    other_name: "model",
+                    other_path: path,
+                    other_kind: "module",
+                    other_parent: null,
+                    kind: "calls",
+                    confidence: "high",
+                    resolver: "imports",
+                    line: 1,
+                    args: null,
+                    disputed: false,
+                  },
+                ]
+              : [],
           callees: [],
           children: [],
         };
       }
+      // A name the index has no definition for: the server answers with the code around it.
+      if (p === "/api/v1/ws/w1/definition")
+        return { match: "enclosing", name: "ratio", symbol: sym(MODEL, "model", "module") };
       if (p === "/api/v1/ws/w1/errors") {
         const { frames: _f, raw_trace: _r, ...summary } = ERROR;
         return { items: [summary], total: 1 };
@@ -236,7 +257,7 @@ function setup(at: string, opts: { lateWorkspaces?: boolean; marks?: boolean } =
           start_line: 3,
           end_line: 3,
           total_lines: 9,
-          lines: ["return 1 / 0"],
+          lines: ["return ratio / 0"],
           stale: false,
         };
       if (p === "/api/v1/ws/w1/errors/e1/graph")
@@ -496,6 +517,40 @@ describe("the Files pane on other screens", () => {
     await waitFor(() => expect(row(tree, "model.py").getAttribute("aria-selected")).toBe("true"));
     await user.click(within(tree).getByText("model.py"));
     await waitFor(() => expect(history.location.href).toBe("/explorer?in=app%2Fcore%2Fmodel.py"));
+  });
+
+  it("opens a folder reached on another screen, also one folded by hand before", async () => {
+    const user = userEvent.setup();
+    const { history } = setup("/explorer");
+    const files = () => screen.findByRole("treegrid", { name: "Files" });
+    await user.click(await within(await files()).findByText("app/"));
+    await user.click(within(await files()).getByText("app/"));
+    expect(row(await files(), "app/").getAttribute("aria-expanded")).toBe("false");
+    act(() => history.push("/flows"));
+    await screen.findByRole("heading", { level: 1, name: "Flows" });
+    await user.click(within(await files()).getByText("app/"));
+    await user.click(within(await files()).getByText("app/"));
+    expect(row(await files(), "app/").getAttribute("aria-expanded")).toBe("false");
+    act(() => history.push("/overview?path=app"));
+    await waitFor(async () => expect(row(await files(), "app/").getAttribute("aria-expanded")).toBe("true"));
+  });
+
+  it("says so when a name in a file has no definition, and stays in the file", async () => {
+    const user = userEvent.setup();
+    const { history } = setup("/explorer?in=app%2Fcore%2Fmodel.py");
+    const code = await screen.findByRole("list", { name: "Code of app/core/model.py" });
+    await user.click(within(code).getByRole("button", { name: "ratio" }));
+    expect(await screen.findByText("No definition found for ratio.")).toBeTruthy();
+    expect(history.location.search).toBe("?in=app%2Fcore%2Fmodel.py");
+  });
+
+  it("opens a file named in a function's relations as a file", async () => {
+    const user = userEvent.setup();
+    const { history } = setup(`/explorer?symbol=${encodeURIComponent(AREA)}`);
+    const inspector = await screen.findByRole("complementary", { name: "Inspector" });
+    const callers = await within(inspector).findByRole("region", { name: "Called by" });
+    await user.click(within(callers).getByRole("button", { name: /model/ }));
+    await waitFor(() => expect(history.location.search).toBe("?in=app%2Fcore%2Fmodel.py"));
   });
 
   it("folds no folder on a click on the open function's row", async () => {

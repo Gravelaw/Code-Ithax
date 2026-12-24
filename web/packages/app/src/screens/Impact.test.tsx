@@ -203,10 +203,10 @@ describe("impact", () => {
     expect(seen.find((s) => s.url.pathname.endsWith("/tests/run"))?.body).toEqual({
       test_ids: ["pytest:tests/test_area.py::test_area", "pytest:tests/test_main.py::test_main"],
     });
-    // A caller opens on the graph.
     await user.click(within(screen.getByRole("region", { name: "Callers" })).getByRole("button", { name: /main/ }));
-    await waitFor(() => expect(history.location.pathname).toBe("/explorer"));
-    expect(new URLSearchParams(history.location.search).get("symbol")).toBe("py:main.py:main");
+    // Its code shows beside the list, which stays (Beside.test.tsx shows the code itself).
+    await waitFor(() => expect(new URLSearchParams(history.location.search).get("at")).toBe("py:main.py:main"));
+    expect(history.location.pathname).toBe("/impact");
   });
 
   it("weighs the uncommitted changes without a diff to paste, from an address Back and a reload keep", async () => {
@@ -252,6 +252,7 @@ describe("impact", () => {
     // Not "Tests a caller · test_main", which names the test as its own caller.
     expect(rows("Tests to run")[1]).toBe("test_main tests/test_main.py Reaches the changed code");
     await user.click(within(screen.getByRole("region", { name: "Callers" })).getByRole("button", { name: /main/ }));
+    await user.click(await screen.findByRole("button", { name: "Open in Explorer" }));
     await waitFor(() => expect(history.location.pathname).toBe("/explorer"));
     history.back();
     await screen.findByRole("region", { name: "Tests to run" });

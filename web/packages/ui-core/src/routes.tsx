@@ -116,22 +116,23 @@ export function makeRouteTree(Root: () => ReactNode) {
     getParentRoute: () => root,
     path: "/tests",
     component: onDemand(() => import("./views/Tests.tsx"), "TestsScreen"),
+    // ?at=<id>, here and on the lists below, is the symbol whose code is shown in the inspector (`Beside`).
     // ?test=<id> is the selected test, so the symbol inspector can link to one; the rest filter the list.
-    validateSearch: (s: Given) => text(s, "test", "view", "show", "name", "in"),
+    validateSearch: (s: Given) => text(s, "test", "at", "view", "show", "name", "in"),
   });
   const notes = createRoute({
     getParentRoute: () => root,
     path: "/notes",
     component: onDemand(() => import("./views/Notes.tsx"), "NotesScreen"),
     // ?note=<id> is the selected note, so a note is a link; ?show=, ?find= and ?in=<folder> filter the list.
-    validateSearch: (s: Given) => text(s, "note", "show", "find", "in"),
+    validateSearch: (s: Given) => text(s, "note", "at", "show", "find", "in"),
   });
   const bookmarks = createRoute({
     getParentRoute: () => root,
     path: "/bookmarks",
     component: onDemand(() => import("./views/Bookmarks.tsx"), "BookmarksScreen"),
     // ?mark=<id> is the selected bookmark; ?category=, ?review= and ?in=<folder> filter the list.
-    validateSearch: (s: Given) => ({ ...text(s, "mark", "category", "in"), ...on(s, "review") }),
+    validateSearch: (s: Given) => ({ ...text(s, "mark", "at", "category", "in"), ...on(s, "review") }),
   });
   const flows = createRoute({
     getParentRoute: () => root,
@@ -153,7 +154,7 @@ export function makeRouteTree(Root: () => ReactNode) {
     // either a pasted diff is. ?depth= is how many calls up the callers go, ?unsure= shows the callers that are not
     // confirmed.
     validateSearch: (s: Given) => ({
-      ...text(s, "symbol"),
+      ...text(s, "symbol", "at"),
       ...(typeof s.depth === "number" ? { depth: s.depth } : {}),
       ...on(s, "changes", "unsure"),
     }),
@@ -169,9 +170,8 @@ export function makeRouteTree(Root: () => ReactNode) {
     getParentRoute: () => root,
     path: "/errors",
     component: onDemand(() => import("./views/Errors.tsx"), "ErrorsScreen"),
-    // ?error=<id> is the selected traced error.
-    validateSearch: (s: Record<string, unknown>): { error?: string } =>
-      typeof s.error === "string" ? { error: s.error } : {},
+    // ?error=<id> is the selected traced error, ?at=<id> the symbol whose code is shown beside it.
+    validateSearch: (s: Given) => text(s, "error", "at"),
   });
   const indexStatus = createRoute({
     getParentRoute: () => root,

@@ -8,6 +8,7 @@ import { useLiveJob } from "../live.ts";
 import { useWorkspace } from "../workspace.ts";
 import { useSetSearch } from "./address.ts";
 import { entryKey } from "./entry.ts";
+import { Beside } from "./explorer/Beside.tsx";
 import { useFilesSide, useFollow } from "./files/FilesPane.tsx";
 import { JobRetry } from "./JobRetry.tsx";
 import { useJobRun } from "./jobs.ts";
@@ -122,7 +123,11 @@ export function ImpactScreen() {
     ["tests", "test-gaps", "tests-flaky", "test-history", "impact"],
   );
   const busy = Boolean(useLiveJob(ws, "tests.run")) || run.running;
-  const open = (id: string) => navigate({ to: "/explorer", search: { symbol: id } });
+  // A row shows its code beside the list, whatever kind it is; where else it opens stands under the code.
+  const at = asked ? search.at : undefined;
+  const open = (id?: string) => void set({ at: id }, true);
+  const test = r?.tests.find((t) => t.symbol_id === at);
+  const entry = r?.flows.find((f) => f.entry.id === at)?.entry;
   const depthField = (
     <label className="cx-field-label">
       Callers up to
@@ -143,16 +148,42 @@ export function ImpactScreen() {
     </label>
   );
   // Files opens to the symbol weighed while Sync is on; a symbol picked there is weighed here.
-  useFollow(ws, symbol ? { symbol } : undefined);
+  const target = at ?? symbol;
+  useFollow(ws, target ? { symbol: target } : undefined);
   const side = useFilesSide(ws, {
-    selected: symbol || undefined,
-    onSymbol: (id) => set({ symbol: id, changes: undefined }, true),
+    selected: target || undefined,
+    onSymbol: (id) => set({ symbol: id, changes: undefined, at: undefined }, true),
   });
   return (
     <Panes
       title="Impact"
       side={side}
       meta={r ? `${num(r.changed.length)} changed · ${plural(r.tests.length, "test")} to run` : undefined}
+      picked={at}
+      inspectorFor={at}
+      inspector={
+        ws && at ? (
+          <Beside
+            ws={ws}
+            at={at}
+            onAt={open}
+            links={
+              <>
+                {test && (
+                  <Button className="cx-button" onPress={() => navigate({ to: "/tests", search: { test: test.id } })}>
+                    Open in Tests
+                  </Button>
+                )}
+                {entry && (
+                  <Button className="cx-button" onPress={() => navigate({ to: "/flows", search: { entry: entry.id } })}>
+                    Open in Flows
+                  </Button>
+                )}
+              </>
+            }
+          />
+        ) : undefined
+      }
     >
       <p className="cx-intro">
         What a change reaches: the tests to run first, the symbols it changes, their callers and the entry points among
@@ -274,7 +305,10 @@ export function ImpactScreen() {
                         type="button"
                         className="cx-edge-row"
                         title={t.id}
-                        onClick={() => navigate({ to: "/tests", search: { test: t.id } })}
+                        aria-current={at !== undefined && t.symbol_id === at ? "true" : undefined}
+                        onClick={() =>
+                          t.symbol_id ? open(t.symbol_id) : navigate({ to: "/tests", search: { test: t.id } })
+                        }
                       >
                         <span className="cx-mono">{testName(t).name}</span>{" "}
                         <span className="cx-faint">{testName(t).file}</span>{" "}
@@ -292,7 +326,13 @@ export function ImpactScreen() {
             <ul className="cx-rel-list">
               {r.changed.map((c) => (
                 <li key={c.id}>
-                  <button type="button" className="cx-edge-row" title={c.id} onClick={() => open(c.id)}>
+                  <button
+                    type="button"
+                    className="cx-edge-row"
+                    title={c.id}
+                    aria-current={c.id === at ? "true" : undefined}
+                    onClick={() => open(c.id)}
+                  >
                     <span className="cx-kind-tag">{c.kind}</span> <span className="cx-mono">{c.name}</span>{" "}
                     <span className="cx-faint">
                       {c.path}
@@ -350,7 +390,13 @@ export function ImpactScreen() {
             <ul className="cx-rel-list">
               {r.affected.map((a) => (
                 <li key={a.id}>
-                  <button type="button" className="cx-edge-row" title={a.id} onClick={() => open(a.id)}>
+                  <button
+                    type="button"
+                    className="cx-edge-row"
+                    title={a.id}
+                    aria-current={a.id === at ? "true" : undefined}
+                    onClick={() => open(a.id)}
+                  >
                     <span className="cx-kind-tag">{a.kind}</span> <span className="cx-mono">{a.name}</span>{" "}
                     <span className="cx-faint">{`${a.path} · ${distanceText(a.depth, shortName(a.via))}`}</span>
                   </button>
@@ -373,7 +419,8 @@ export function ImpactScreen() {
                   <button
                     type="button"
                     className="cx-edge-row"
-                    onClick={() => navigate({ to: "/flows", search: { entry: f.entry.id } })}
+                    aria-current={f.entry.id === at ? "true" : undefined}
+                    onClick={() => open(f.entry.id)}
                   >
                     <span className="cx-mono">{f.entry.name}</span>{" "}
                     <span className="cx-faint">

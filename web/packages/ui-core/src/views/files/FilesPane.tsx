@@ -70,10 +70,9 @@ export const resetFilesPane = () =>
 /** Opens the rows the symbol being revealed is in and ends the reveal, so the person can fold it again. */
 const openRows = (ids: string[]) => set({ expanded: new Set([...state.expanded, ...ids]), symbol: undefined });
 export const setExpanded = (expanded: Set<string>) => set({ expanded });
-/** The folder row last clicked: showing that folder must not open again what the click folded. */
-let clicked: string | undefined;
+/** The folder a click is taking `screen` to: showing it there must not open again what the click folded. */
+let clicked: { row: string; screen: string } | undefined;
 const toggleRow = (id: string) => {
-  clicked = id;
   const expanded = new Set(state.expanded);
   if (!expanded.delete(id)) expanded.add(id);
   set({ expanded });
@@ -96,7 +95,10 @@ export function rowsToOpen(t: Target): string[] {
 /** Opens the tree down to a target, picks its row on `screen` and scrolls it into view. */
 export function reveal(t: Target, screen: string) {
   const rows = rowsToOpen(t);
-  const expanded = new Set([...state.expanded, ...(rows.at(-1) === clicked ? rows.slice(0, -1) : rows)]);
+  const expanded = new Set([
+    ...state.expanded,
+    ...(rows.at(-1) === clicked?.row && screen === clicked?.screen ? rows.slice(0, -1) : rows),
+  ]);
   clicked = undefined;
   const pick = (place: Place | undefined) => ({ ...state.places, [screen]: place });
   // A symbol keeps the folder or file row last picked: the Explorer shows its summary again once the
@@ -234,7 +236,10 @@ export function useFilesSide(
   const screen = useScreen();
   const { keepPlace = false, onPath } = opts;
   useEffect(() => {
-    if (!keepPlace) return () => setPlace(screen, undefined);
+    return () => {
+      clicked = undefined;
+      if (!keepPlace) setPlace(screen, undefined);
+    };
   }, [keepPlace, screen]);
   useScrollTo(s.scrollTo, Boolean(ws && files.data));
   // The tree is drawn again only when what it shows changed, not each time its screen is: a hover on the
@@ -272,6 +277,8 @@ export function useFilesSide(
           onSelectPath={(path, folder) => {
             if (folder) toggleRow(`#dir:${path}`);
             if (now.current.onPath) {
+              // Only a click that moves the screen: a second one on the folder shown is followed by no reveal.
+              if (folder && path !== selectedPath?.path) clicked = { row: `#dir:${path}`, screen };
               if (now.current.within === undefined) setPlace(screen, { path, folder });
               now.current.onPath({ path, folder });
             } else if (!folder) void navigate({ to: "/explorer", search: { in: path } });

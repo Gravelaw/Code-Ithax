@@ -1,5 +1,5 @@
 import { useQueries, useQuery } from "@tanstack/react-query";
-import type { ReactNode } from "react";
+import { type ReactNode, useEffect, useRef } from "react";
 import { must, useApi } from "../api.tsx";
 import type { SymbolDetail } from "../model.ts";
 import { SourceLine } from "./explorer/SourceNames.tsx";
@@ -105,6 +105,7 @@ export function MarkedLines({
   aside,
   path,
   scroll,
+  pointed,
   onName,
 }: {
   label: string;
@@ -116,12 +117,22 @@ export function MarkedLines({
   path?: string;
   /** Long lines scroll sideways instead of wrapping (no notes in the margin). */
   scroll?: boolean;
+  /** Lines tinted, with the first of them scrolled to. */
+  pointed?: number[] | undefined;
   /** Makes the names in the code clickable: called with the line and the 1-based column. */
   onName?: (line: number, column: number) => void;
 }) {
   const toks = highlight(lines, langOf(path));
+  const list = useRef<HTMLOListElement>(null);
+  const first = pointed?.length ? Math.min(...pointed) : undefined;
+  useEffect(() => {
+    const row = first === undefined ? undefined : list.current?.querySelector<HTMLElement>(`li[value="${first}"]`);
+    // Only the code's own box scrolls, not the page.
+    if (row && list.current) list.current.scrollTop = row.offsetTop - list.current.clientHeight / 2;
+  }, [first]);
   return (
     <ol
+      ref={list}
       className={scroll ? "cx-reading-code cx-reading-scroll" : "cx-reading-code"}
       aria-label={label}
       // A box that scrolls takes focus, so the arrow keys scroll it (2.1.1).
@@ -131,7 +142,7 @@ export function MarkedLines({
         const line = start + i;
         const mark = marks.get(line);
         return (
-          <li key={line} className="cx-reading-line" value={line}>
+          <li key={line} className="cx-reading-line" value={line} aria-current={pointed?.includes(line) || undefined}>
             {mark ? (
               <span
                 className={`cx-reading-mark cx-reading-${mark}`}

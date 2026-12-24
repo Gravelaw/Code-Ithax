@@ -295,15 +295,14 @@ describe("notes", () => {
     focusManager.setFocused(undefined);
   });
 
-  it("shows a note that needs review with its banner, and opens its symbol on the graph", async () => {
+  it("shows a note that needs review with its banner, and opens its symbol in the Explorer", async () => {
     const user = userEvent.setup();
     const { history } = app([note("n2", { anchor_state: "needs_review" })], "/notes?note=n2");
     const inspector = await screen.findByRole("complementary", { name: "Inspector" });
     expect((await within(inspector).findByRole("status")).textContent).toContain("Needs review");
-    await user.click(within(inspector).getByRole("button", { name: "Show on graph" }));
+    await user.click(within(inspector).getByRole("button", { name: "Open in Explorer" }));
     await waitFor(() => expect(history.location.pathname).toBe("/explorer"));
     expect(history.location.search).toContain("py%3Aapp%2Fa.py%3AShape.area");
-    expect(history.location.search).toContain("view=graph"); // the Explorer opens on the code otherwise
   });
 
   it("moves a note to another symbol, and shows the block a note is on (NOTE-01, ADR-49)", async () => {

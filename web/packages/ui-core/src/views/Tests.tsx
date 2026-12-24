@@ -8,6 +8,7 @@ import { jobWords, useLiveJob } from "../live.ts";
 import type { TestRow } from "../model.ts";
 import { useWorkspace } from "../workspace.ts";
 import { among, useAddress, useTyped } from "./address.ts";
+import { Beside, CodeBeside } from "./explorer/Beside.tsx";
 import { OpenInEditor } from "./explorer/OpenInEditor.tsx";
 import { FolderFilter } from "./FolderFilter.tsx";
 import { useFilesSide, useFollow } from "./files/FilesPane.tsx";
@@ -277,9 +278,8 @@ type Covered = components["schemas"]["CoveredSymbolOut"];
  * test, its test class or its file's module (ADR-33), the same rule as a symbol's Tests tab, with a
  * thin bar for the share of each symbol's lines the test ran (`GET /tests/coverage`). Each symbol
  * opens on the graph. */
-function LinkedSymbols({ ws, id }: { ws: string; id: string }) {
+function LinkedSymbols({ ws, id, onSymbol }: { ws: string; id: string; onSymbol: (id: string) => void }) {
   const api = useApi();
-  const navigate = useNavigate();
   const links = useQuery({
     queryKey: ["test-links", ws, id],
     retry: false,
@@ -332,11 +332,7 @@ function LinkedSymbols({ ws, id }: { ws: string; id: string }) {
             const pct = c ? Math.round(c.line_ratio * 100) : undefined;
             return (
               <li key={r.id}>
-                <button
-                  type="button"
-                  className="cx-edge-row"
-                  onClick={() => navigate({ to: "/explorer", search: { symbol: r.id } })}
-                >
+                <button type="button" className="cx-edge-row" onClick={() => onSymbol(r.id)}>
                   <span className="cx-mono">{r.name}</span>
                   {r.path && <span className="cx-faint">{r.path}</span>}
                   {r.confidence && <span className="cx-faint">{r.confidence} confidence</span>}
@@ -397,9 +393,8 @@ function TestError({ ws, id }: { ws: string; id: string }) {
 }
 
 /** One test: its last result and message, where it is, and a button to run it again (TEST-04, TEST-05). */
-function TestDetails({ ws, test }: { ws: string; test: TestRow }) {
+function TestDetails({ ws, test, onSymbol }: { ws: string; test: TestRow; onSymbol: (id: string) => void }) {
   const api = useApi();
-  const navigate = useNavigate();
   const { file, name } = testName(test);
   const again = useJobRun(
     ws,
@@ -442,6 +437,7 @@ function TestDetails({ ws, test }: { ws: string; test: TestRow }) {
       {test.collect_error && <pre className="cx-code">{test.collect_error}</pre>}
       {test.last_message && <pre className="cx-code">{test.last_message}</pre>}
       {failing(test) && <TestError ws={ws} id={test.id} />}
+      {test.symbol_id && <CodeBeside ws={ws} id={test.symbol_id} onSymbol={onSymbol} />}
       <dl className="cx-kv">
         <dt>File</dt>
         <dd>
@@ -474,17 +470,9 @@ function TestDetails({ ws, test }: { ws: string; test: TestRow }) {
         >
           {measure.running ? "Measuring coverage" : "Measure coverage"}
         </Button>
-        {test.symbol_id && (
-          <Button
-            className="cx-button"
-            onPress={() => navigate({ to: "/explorer", search: { symbol: test.symbol_id ?? "", view: "graph" } })}
-          >
-            Show on graph
-          </Button>
-        )}
       </div>
       <TestRuns ws={ws} id={test.id} />
-      <LinkedSymbols ws={ws} id={test.id} />
+      <LinkedSymbols ws={ws} id={test.id} onSymbol={onSymbol} />
       {[again, measure].map((r) => (
         <Fragment key={r.what}>
           {r.error && (
@@ -504,16 +492,19 @@ export function TestsScreen() {
   const api = useApi();
   const { workspace } = useWorkspace();
   const ws = workspace?.id;
-  const [search, set] = useAddress(route.useSearch(), ws ?? "", ["in"]);
+  const [search, set] = useAddress(route.useSearch(), ws ?? "", ["in", "at"]);
   const prefix = search.in ?? "";
   const discover = useDiscovery(ws ?? "");
   const show = among(SHOWS, search.show, "all");
   const view = among(VIEWS, search.view, "list");
   const filter = useTyped(search.name ?? "", ws ?? "", (text) => set({ name: text || undefined }));
   const name = filter.value;
-  const navigate = useNavigate();
   const selected = search.test;
-  const setSelected = (test: string) => set({ test }, true);
+  const at = search.at;
+  const setSelected = (test: string, at?: string) => void set({ test, at }, true);
+  const onAt = (id?: string) => void set({ at: id }, true);
+  // A function of the other views is no test's: its code shows on its own.
+  const onSymbol = (id: string) => void set({ test: undefined, at: id }, true);
   const tests = useQuery({
     queryKey: ["tests", ws],
     enabled: Boolean(ws),
@@ -548,11 +539,13 @@ export function TestsScreen() {
   const chosen = rows.find((t) => t.id === selected);
   const count = (f: (t: TestRow) => boolean) => rows.filter(f).length;
   // Files opens to the test picked while Sync is on.
-  useFollow(ws, selected ? { symbol: selected } : undefined);
-  const side = useFilesSide(ws, { selected });
+  const target = at ?? selected;
+  useFollow(ws, target ? { symbol: target } : undefined);
+  const side = useFilesSide(ws, { selected: target });
   return (
     <Panes
       picked={selected}
+      inspectorFor={at}
       title="Tests"
       side={side}
       meta={
@@ -562,9 +555,11 @@ export function TestsScreen() {
       }
       inspector={
         ws ? (
-          chosen ? (
-            // Keyed by test, so a run started for one test never shows on another.
-            <TestDetails key={chosen.id} ws={ws} test={chosen} />
+          chosen || at ? (
+            <Beside ws={ws} at={at} onAt={onAt} item={chosen && "the test"}>
+              {/* Keyed by test, so a run started for one test never shows on another. */}
+              {chosen && <TestDetails key={chosen.id} ws={ws} test={chosen} onSymbol={onAt} />}
+            </Beside>
           ) : undefined
         ) : undefined
       }
@@ -606,10 +601,10 @@ export function TestsScreen() {
           />
         </div>
       )}
-      {ws && view === "gaps" && <TestGaps ws={ws} prefix={prefix} />}
-      {ws && view === "unreached" && <TestUnreached ws={ws} prefix={prefix} />}
+      {ws && view === "gaps" && <TestGaps ws={ws} prefix={prefix} onSymbol={onSymbol} />}
+      {ws && view === "unreached" && <TestUnreached ws={ws} prefix={prefix} onSymbol={onSymbol} />}
       {ws && view === "map" && (
-        <TestMap ws={ws} prefix={prefix} live={rows} selected={selected} onSelect={setSelected} />
+        <TestMap ws={ws} prefix={prefix} live={rows} selected={selected} onSelect={setSelected} onSymbol={onSymbol} />
       )}
       {tests.isError && <p className="cx-empty">Could not load the tests. {tests.error.message}</p>}
       {tests.data && rows.length === 0 && listed && <p className="cx-empty">{emptyText(discover.job)}</p>}
@@ -653,7 +648,7 @@ export function TestsScreen() {
                 flaky={flaky}
                 selected={selected}
                 onSelect={setSelected}
-                onOpen={(symbol) => navigate({ to: "/explorer", search: { symbol } })}
+                onOpen={setSelected}
               />
             );
           })}
@@ -663,8 +658,8 @@ export function TestsScreen() {
   );
 }
 
-/** What a test covers (TEST-02, `covers` on GET /tests): its strongest two linked symbols, each opening on
- * the Explorer, then how many more. */
+/** What a test covers (TEST-02, `covers` on GET /tests): its strongest two linked symbols, each showing
+ * its code in the inspector, then how many more. */
 function Covers({ test, onOpen }: { test: TestRow; onOpen: (symbol: string) => void }) {
   const c = test.covers;
   // A server from before `covers` sends none: say nothing rather than "Nothing linked".
@@ -694,7 +689,8 @@ function TestFile(props: {
   flaky: Set<string>;
   selected?: string;
   onSelect: (id: string) => void;
-  onOpen: (symbol: string) => void;
+  /** Selects the test with the code of a symbol it covers in the inspector. */
+  onOpen: (test: string, symbol: string) => void;
 }) {
   const { file, tests, open, onFold, flaky, selected, onSelect, onOpen } = props;
   const [limit, setLimit] = useState(DRAWN);
@@ -732,7 +728,7 @@ function TestFile(props: {
             <td>
               <StatusDot test={t} />
             </td>
-            <td>{!broken(t) && <Covers test={t} onOpen={onOpen} />}</td>
+            <td>{!broken(t) && <Covers test={t} onOpen={(symbol) => onOpen(t.id, symbol)} />}</td>
             <td className="cx-num">{duration(t.last_duration_ms)}</td>
             <td className="cx-faint">{t.last_run_at ? <When iso={t.last_run_at} /> : ""}</td>
           </tr>
