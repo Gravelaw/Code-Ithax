@@ -25,7 +25,7 @@ const USES: [string, string, number][] = [
 ];
 const RUN = "py:app/a.py:run";
 
-function setup(at = "/overview", opts: { fail?: string; capped?: boolean; lines?: number } = {}) {
+function setup(at = "/overview", opts: { fail?: string; capped?: boolean; lines?: number; twins?: boolean } = {}) {
   const asked: URL[] = [];
   const sym = (id: string, name: string, kind: string) => ({
     id,
@@ -88,20 +88,21 @@ function setup(at = "/overview", opts: { fail?: string; capped?: boolean; lines?
         return { items: [], total: 0, categories: [] };
       if (p !== "/graph/modules") return {};
       const level = q.get("level") ?? "folder";
-      if (level === "cluster")
+      if (level === "cluster") {
+        // Under a folder the server leaves out clusters with nothing in it, and counts only what is in it.
+        const under = Boolean(q.get("prefix"));
+        const twin = opts.twins ? [{ name: "other", folder: "web" }] : [];
+        const all = [{ name: "core", folder: "" }, { name: "other", folder: "lib" }, ...twin];
+        const nodes = all.map((n, i) => ({ id: `cluster:c${i + 1}`, ...n, files: under ? 1 : 2, symbols: 3 }));
+        const link = (dst: string, count: number) => ({ src: "cluster:c1", dst, kind: "calls", count });
         return {
-          path_prefix: "",
+          path_prefix: q.get("prefix") ?? "",
           level,
-          nodes: ["core", "other"].map((name, i) => ({
-            id: `cluster:c${i + 1}`,
-            name,
-            folder: "",
-            files: 2,
-            symbols: 3,
-          })),
-          edges: [{ src: "cluster:c1", dst: "cluster:c2", kind: "calls", count: 5 }],
+          nodes: under ? nodes.slice(0, 1) : nodes,
+          edges: under ? [] : [link("cluster:c2", 5), ...(opts.twins ? [link("cluster:c3", 2)] : [])],
           truncated: false,
         };
+      }
       // As the server does: only boxes under the prefix, and only the lines between them.
       const prefix = q.get("prefix") ?? "";
       const shown = PATHS.filter((f) => !prefix || f.startsWith(`${prefix}/`));
@@ -119,14 +120,15 @@ function setup(at = "/overview", opts: { fail?: string; capped?: boolean; lines?
             external_in: 0,
             external_out: 0,
           })),
-        edges: USES.filter(([a, b]) => shown.includes(a) && shown.includes(b) && of(a) !== of(b)).map(
-          ([a, b, count]) => ({
-            src: of(a),
-            dst: of(b),
-            kind: "calls",
-            count,
-          }),
-        ),
+        // None of them is a high-confidence one.
+        edges: USES.filter(
+          ([a, b]) => q.get("min_confidence") !== "high" && shown.includes(a) && shown.includes(b) && of(a) !== of(b),
+        ).map(([a, b, count]) => ({
+          src: of(a),
+          dst: of(b),
+          kind: "calls",
+          count,
+        })),
         truncated: Boolean(opts.capped) && !prefix,
       };
     })();
@@ -317,6 +319,26 @@ describe("a picked box's details on the Overview (VIEW-01; owner, 2026-12-24)", 
     expect(await rows(panel, "Uses")).toEqual(["other5 uses"]);
     await user.click(within(panel).getByRole("button", { name: /^other/ }));
     expect(await rows(await details("other"), "Used by")).toEqual(["core5 uses"]);
+  });
+
+  it("says a filter left the uses out, never that there are none", async () => {
+    const user = userEvent.setup();
+    setup("/overview?confidence=high");
+    await user.click(await box(/^app 2 files/));
+    const panel = await details("app");
+    expect(await within(panel).findAllByText(/^None this certain\. Choose All edges under Filters/)).toHaveLength(2);
+    expect(within(panel).queryByText(/^Nothing/)).toBeNull();
+  });
+
+  it("counts and names clusters in the whole project when the map shows one folder", async () => {
+    const user = userEvent.setup();
+    setup("/overview?level=cluster&path=app", { twins: true });
+    await user.click(await box(/^core 1 file/));
+    const panel = await details("core");
+    expect(await within(panel).findByText("2 files · 3 symbols")).toBeTruthy();
+    expect(await rows(panel, "Files")).toEqual(["app/a.py", "lib/l0.py"]);
+    // Two clusters with one name, neither on the map.
+    expect(await rows(panel, "Uses")).toEqual(["other (lib)5 uses", "other (web)2 uses"]);
   });
 
   it("shows a hidden folder again when its files are asked for on the map", async () => {

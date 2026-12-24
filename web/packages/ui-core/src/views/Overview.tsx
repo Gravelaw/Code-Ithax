@@ -20,6 +20,7 @@ import { modulesKey } from "./overview/key.ts";
 import { fitLabel } from "./overview/label.ts";
 import { ASIDE, BOX, layout, type Placed } from "./overview/layout.ts";
 import { LinkHead, linkPath } from "./overview/links.tsx";
+import { clusterNames } from "./overview/names.ts";
 import { markStep, markText, OVERLAYS, type OverlayKind, OverlayPanel, overlaySummary } from "./overview/Overlay.tsx";
 import { arrive, endPassage, leave } from "./overview/passage.ts";
 import { StartHere, useStartHere } from "./overview/StartHere.tsx";
@@ -335,28 +336,7 @@ export function OverviewScreen() {
   }, [level, noteMarks, bookmarkItems]);
   const notesIn = (id: string) => (level === "cluster" ? undefined : notesByBox.get(id));
   const bookmarksIn = (id: string) => (level === "cluster" ? undefined : bookmarkCounts.get(id));
-  // Cluster nodes are named by the server; their ids ("cluster:<id>") are not for people. Names come from
-  // shared words, so two clusters can share one: those also carry their folder.
-  const names = useMemo(() => {
-    const named = (graph.data?.nodes ?? []).filter((n) => n.name);
-    const uses = new Map<string, number>();
-    for (const n of named) uses.set(n.name as string, (uses.get(n.name as string) ?? 0) + 1);
-    const where = (n: (typeof named)[number]) => n.folder || ROOT;
-    const pairs = new Map<string, number>();
-    for (const n of named) pairs.set(`${n.name}\n${where(n)}`, (pairs.get(`${n.name}\n${where(n)}`) ?? 0) + 1);
-    // Clusters that share their folder too are numbered, in the server's order (largest first).
-    const seen = new Map<string, number>();
-    return new Map(
-      named.map((n) => {
-        if ((uses.get(n.name as string) ?? 0) < 2) return [n.id, n.name as string];
-        const pair = `${n.name}\n${where(n)}`;
-        const of = pairs.get(pair) ?? 1;
-        const k = (seen.get(pair) ?? 0) + 1;
-        seen.set(pair, k);
-        return [n.id, of > 1 ? `${n.name} (${where(n)}, ${k} of ${of})` : `${n.name} (${where(n)})`];
-      }),
-    );
-  }, [graph.data]);
+  const names = useMemo(() => clusterNames(graph.data?.nodes ?? [], ROOT), [graph.data]);
   const folderOf = new Map((graph.data?.nodes ?? []).map((n) => [n.id, n.folder ?? ""]));
   // In full, for lists that stand apart from the folder shown.
   const full = (id: string) => names.get(id) ?? (id === "." ? ROOT : id);

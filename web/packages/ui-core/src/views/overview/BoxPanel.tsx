@@ -12,6 +12,7 @@ import { useFiles } from "../files/FilesPane.tsx";
 import { MarkedLines } from "../MarkedCode.tsx";
 import { langName, num, plural } from "../words.ts";
 import { mergeEdges } from "./layout.ts";
+import { clusterNames } from "./names.ts";
 
 type Level = "folder" | "file" | "cluster";
 type Confidence = "low" | "medium" | "high";
@@ -48,47 +49,53 @@ function Rows<T>(props: { title: string; items: T[]; none: string; row: (item: T
   );
 }
 
+/** The whole project's boxes of a level and the links between them. The drawing leaves out what is hidden or
+ * outside the folder it shows. */
+function useWhole(ws: string, level: Level, confidence: Confidence, enabled = true) {
+  const api = useApi();
+  return useQuery({
+    queryKey: ["modules", ws, "whole", level, confidence],
+    enabled,
+    queryFn: async () => {
+      const query = { prefix: "", level, min_confidence: confidence, limit: MOST };
+      const data = must((await api.GET("/api/v1/ws/{ws}/graph/modules", { params: { path: { ws }, query } })).data);
+      return { nodes: data.nodes, links: mergeEdges(data.edges), truncated: data.truncated };
+    },
+  });
+}
+
 type RelationsProps = {
   ws: string;
   id: string;
   level: Level;
   confidence: Confidence;
   name: (id: string) => string;
+  root: string;
   onBox: (id: string, level: Level) => void;
 };
 
-/** What a folder, file or cluster uses and what uses it, most uses first. In the whole project: the drawing
- * leaves out what is hidden or outside the folder it shows. */
-function Relations({ ws, id, level, confidence, name, onBox }: RelationsProps) {
-  const api = useApi();
-  const whole = useQuery({
-    queryKey: ["modules", ws, "whole", level, confidence],
-    queryFn: async () => {
-      const query = { prefix: "", level, min_confidence: confidence, limit: MOST };
-      const data = must((await api.GET("/api/v1/ws/{ws}/graph/modules", { params: { path: { ws }, query } })).data);
-      return {
-        names: new Map(data.nodes.map((n) => [n.id, n.name])),
-        links: mergeEdges(data.edges),
-        truncated: data.truncated,
-      };
-    },
-  });
+/** What a folder, file or cluster uses and what uses it in the whole project, most uses first. */
+function Relations({ ws, id, level, confidence, name, root, onBox }: RelationsProps) {
+  const whole = useWhole(ws, level, confidence);
   if (whole.isError) return <p className="cx-empty">Could not load what it uses. {whole.error.message}</p>;
   if (!whole.data) return <p className="cx-empty cx-wait">Loading what it uses.</p>;
-  const { names, links, truncated } = whole.data;
-  // A cluster that is not on the drawing has its name from here.
-  const label = (x: string) => (name(x) === x ? (names.get(x) ?? x) : name(x));
-  if (truncated && !names.has(id))
+  const { nodes, links, truncated } = whole.data;
+  // Two clusters can share a name, one of them off the drawing: all their names are from here.
+  const names = clusterNames(nodes, root);
+  const label = (x: string) => names.get(x) ?? name(x);
+  if (truncated && !nodes.some((n) => n.id === id))
     return (
       <p className="cx-empty">
         Not counted for this {level}: only the {num(MOST)} {level}s with the most symbols are. Open one of its symbols
         for what that uses.
       </p>
     );
+  // Links left out by the filter are not links that do not exist.
+  const filtered = "None this certain. Choose All edges under Filters to count the rest.";
   const list = (title: string, none: string, mine: typeof links, other: "src" | "dst") => (
     <Rows
       title={title}
-      none={none}
+      none={confidence === "low" ? none : filtered}
       items={mine.sort((a, b) => b.count - a.count)}
       row={(l) => (
         <li key={l[other]}>
@@ -271,6 +278,20 @@ function FilesIn({ ws, id, level, onFile }: { ws: string; id: string; level: Lev
   );
 }
 
+/** How big a box is. A cluster in the whole project, as its list of files is: the drawing counts only what is
+ * in the folder it shows. */
+function Size(props: { ws: string; box: { id: string; files: number; symbols: number }; level: Level }) {
+  const { ws, box, level } = props;
+  const whole = useWhole(ws, level, "low", level === "cluster");
+  const size = level === "cluster" ? whole.data?.nodes.find((n) => n.id === box.id) : box;
+  if (!size) return whole.isPending ? <p className="cx-faint">Counting its files.</p> : null;
+  return (
+    <p className="cx-faint">
+      {plural(size.files, "file")} · {plural(size.symbols, "symbol")}
+    </p>
+  );
+}
+
 /** How many times the details were drawn, for the test that a hover on the map does not draw them again. */
 export const panelDraws = { count: 0 };
 
@@ -304,7 +325,16 @@ export const BoxPanel = memo(function BoxPanel(props: {
   }, [steps.length]);
   const name = (id: string) => props.names.get(id) ?? (id === "." ? props.root : id);
   const relations = (id: string, of: Level) => (
-    <Relations key={id} ws={ws} id={id} level={of} confidence={props.confidence} name={name} onBox={props.onBox} />
+    <Relations
+      key={id}
+      ws={ws}
+      id={id}
+      level={of}
+      confidence={props.confidence}
+      name={name}
+      root={props.root}
+      onBox={props.onBox}
+    />
   );
   const file = (path: string) => (
     <FileDetails key={path} ws={ws} path={path} onSymbol={onSymbol} relations={relations(path, "file")} />
@@ -345,9 +375,7 @@ export const BoxPanel = memo(function BoxPanel(props: {
       ) : (
         <>
           <h2 className="cx-symbol-name">{name(box.id)}</h2>
-          <p className="cx-faint">
-            {plural(box.files, "file")} · {plural(box.symbols, "symbol")}
-          </p>
+          <Size ws={ws} box={box} level={level} />
           <div className="cx-place-actions">
             <button type="button" className="cx-button" onClick={props.onOpen}>
               Show its files on the map
