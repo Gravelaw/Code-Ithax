@@ -379,9 +379,7 @@ describe("the extension", () => {
       line: 8,
       character: 6,
     })) as Hover;
-    expect(hover.contents.value).toBe(
-      "**Code-Ithax** function `pkg.m.f`\n\nResolved by import, high confidence.\n\n1 caller, 0 callees, 1 test, not run.",
-    );
+    expect(hover.contents.value).toBe("**Code-Ithax** function `pkg.m.f`\n\n1 caller, 0 callees, 1 test, not run.");
   });
 
   it("starts only the program named in the user's own settings, and says what failed", async () => {

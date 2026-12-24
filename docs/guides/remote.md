@@ -64,7 +64,8 @@ remote setup, check these by hand on a small Python project with one test:
 
 1. Open a Python file. The status bar shows Code-Ithax connected, and `server.json` exists on the remote
    (`$XDG_RUNTIME_DIR/codeithax/` or `~/.codeithax/run/`), not on your laptop.
-2. CodeLens above a function counts its callers and callees; a hover says how a name was resolved.
+2. CodeLens above a function counts its callers and callees; a hover names what the name under the cursor stands
+   for, and says when it is not sure.
 3. Trust the folder (`codeithax trust <folder>` on the remote). Refresh in the Testing view lists the test,
    and running it reports a result; the lens above the tested function then shows it.
 4. **Code-Ithax: Show in graph** opens the panel on the function under the cursor and follows the cursor.

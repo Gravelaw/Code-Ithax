@@ -53,7 +53,7 @@ The server prints an address like `http://127.0.0.1:53817/launch?token=…`. Ope
 the terminal open: the server runs until you press Ctrl+C there.
 
 Code-Ithax indexes the project straight away. A project this size takes a second or two. The bar at the
-bottom of the window shows what it is doing, for example "Checking calls with Jedi", and then "Watching
+bottom of the window shows what it is doing, for example "Checking Python calls", and then "Watching
 for changes": from now on, every file you save is indexed again.
 
 ## 3. See the map

@@ -45,8 +45,8 @@ the table view.
 - `count` sets the width (thicker for more calls) and shows a `CountPill`. This is for aggregated
   Overview edges; a Focus graph line merged by a folded box keeps its kind's stroke and gives its count
   and weakest confidence in its title (ADR-31).
-- Always give a `title`: hovering an edge names it in words, with its resolver and confidence:
-  "compute_total calls apply_discount at line 121 · jedi · high".
+- Always give a `title`: hovering an edge names it in words, and says when it is not sure:
+  "compute_total calls apply_discount at line 121 · likely".
 - Callers sit to the left and callees to the right, so direction reads without the arrow.
 - The snapshot in `bundle.js` predates this table: it knows `call`, `read`, `test`, `library` and an
   `inferred` kind. `web/ui-core` implements the table above with `kind` and `confidence` props.

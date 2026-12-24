@@ -4,7 +4,7 @@ Callers, callees, tests and notes from the local Code-Ithax server, beside your 
 
 - **CodeLens** over each function, method, class and test: its callers, callees and linked tests, with
   failing and not-run counts.
-- **Hovers** that say how a name was resolved.
+- **Hovers** that name what a name stands for, and say when it is not sure.
 - **Gutter marks** for test results, open notes and lines no test reaches.
 - **The Testing view** with the tests the server found, run through the server.
 - **Notes as comment threads**, pinned to their symbol as the code moves.

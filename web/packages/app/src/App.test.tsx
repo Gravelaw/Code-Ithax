@@ -171,7 +171,7 @@ describe("shell", () => {
 
   it("lists the screens in a menu bar at the top when Settings says so, and back in the rail", async () => {
     const user = userEvent.setup();
-    renderApp(SERVER, "/settings");
+    renderApp({ ...SERVER, "/api/v1/ws/w1/notes": [200, { items: [], total: 18 }] }, "/settings");
     await user.click(await screen.findByRole("radio", { name: "In a menu bar at the top" }));
     const bar = screen.getByRole("navigation", { name: "Screens" });
     expect(bar.classList.contains("cx-menubar")).toBe(true);
@@ -183,6 +183,10 @@ describe("shell", () => {
         .getAllByRole("link")
         .map((a) => a.textContent),
     ).toEqual(["Tests", "Changes", "Errors"]);
+    // What the person kept stands open here, with its count: the bar has the room the rail has not.
+    expect(within(within(bar).getByRole("group", { name: "Keep" })).getAllByRole("link")).toHaveLength(2);
+    const count = await within(bar).findByTitle("18 open notes");
+    expect(count.closest("a")).toBe(within(bar).getByRole("link", { name: /^Notes/ }));
     // The upkeep screens are a menu that names the one shown.
     const project = within(bar).getByRole("button", { name: /^Project: Settings/ });
     expect(project.getAttribute("aria-current")).toBe("page");

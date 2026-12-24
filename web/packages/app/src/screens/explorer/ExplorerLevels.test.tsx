@@ -857,6 +857,21 @@ describe("call cards", () => {
     expect(screen.queryByText("No caller found.")).toBeNull();
   });
 
+  it("keeps the keyboard in the toolbar when the button that closed the filters or the legend goes away", async () => {
+    const user = userEvent.setup();
+    setup(`/explorer?symbol=${encodeURIComponent(ID)}&view=graph`);
+    await screen.findByRole("region", { name: /^Called by/ });
+    await user.keyboard("f");
+    await user.click(await screen.findByRole("button", { name: /^Filters/ }));
+    expect(screen.queryByRole("button", { name: /^Filters/ })).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: /^Options/ }));
+    await options(user);
+    await user.click(screen.getByRole("button", { name: /^Legend/ }));
+    await user.click(screen.getByRole("button", { name: "Fewer options" }));
+    await user.click(screen.getByRole("button", { name: /^Legend/ }));
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: /^Options/ }));
+  });
+
   it("zooms one level at a time and stops at the ends", () => {
     expect(zoomed("function", 1)).toBe("function");
     expect(zoomed("function", -1)).toBe("file");

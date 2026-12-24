@@ -330,7 +330,7 @@ system's `GraphEdge` component and the `graph` tokens implement it.
 
 - Every edge ends in the same arrowhead, outside the box it points to. Nothing is written on a line; a key under the graph names what is in it.
 - Each colour meets 4.5:1 on every ground, so a guess is never drawn fainter. Edges with no confidence (Project level, Overview) use the `edge` colour.
-- Hovering any edge names it in words, with its resolver and confidence ("compute\_total calls apply\_discount at line 121 · jedi · high").
+- Hovering any edge names it in words, and says when it is not sure ("compute\_total calls apply\_discount at line 121 · likely"). What found a link is said in plain words when hovering its label in a list or table.
 
 ### Inspector tabs (for the selected symbol)
 

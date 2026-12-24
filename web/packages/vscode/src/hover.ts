@@ -20,9 +20,10 @@ export function hoverMarkdown(
   if (def.symbol === null || detail === null || (def.match !== "reference" && def.match !== "definition")) return null;
   const s = def.symbol;
   const lines = [`**Code-Ithax** ${s.kind} ${code(s.qualname)}`];
-  if (def.match === "reference" && def.confidence) {
-    lines.push(`Resolved ${def.how ? `by ${def.how}, ` : ""}${def.confidence} confidence.`);
-  }
+  // Said only when it is not sure, in the app's words.
+  if (def.match === "reference" && def.confidence === "medium")
+    lines.push("Likely this one, but nothing confirmed it.");
+  if (def.match === "reference" && def.confidence === "low") lines.push("A guess: only the name matches.");
   const { callers, callees } = callsOf(detail);
   const calls =
     s.kind === "class" || s.kind === "struct"
