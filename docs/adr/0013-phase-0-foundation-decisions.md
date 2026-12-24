@@ -430,7 +430,8 @@ level 3) puts callers on the left, callees on the right and each symbol inside i
   the nearest placed symbol it is linked to, left of it if it calls that symbol, right if it is called.
   Every symbol the server returns is drawn. Breadth-first walks: linear in nodes and edges.
 - Edges follow the one edge table (`design/system/components/GraphEdge/README.md`): line style for the
-  kind, `~` and `?` at the midpoint for confidence, words on hover. A table view lists the same edges.
+  kind, `~` and `?` at the midpoint for confidence, words on hover (edge styles: replaced by ADR-100). A
+  table view lists the same edges.
 - Clicking a symbol focuses it (the Explorer's `?symbol=` selection), so the graph never needs
   expand and collapse in place.
 - No graph library, worker or layout engine is added. Compound layouts with free placement (Test map,
@@ -637,7 +638,8 @@ a column, and a person who only cares about one file's links has no way to set t
   with a count in its hover text, which also names the weakest confidence in words. The line keeps
   that weakest confidence, so a `~` or `?` mark is never lost. It keeps the stroke of its kind, with no
   `CountPill` or wider stroke: the GraphEdge count rule is for aggregated Overview edges, and a merged
-  line here stands for a few edges a person can unfold at once. The legend explains only the lines on
+  line here stands for a few edges a person can unfold at once (edge styles: replaced by ADR-100; the line keeps
+  the colour of its weakest confidence). The legend explains only the lines on
   screen. Edges inside one folded box are not drawn. The table view still lists every edge.
 - Folds belong to the symbol in focus: focusing another symbol, or coming back to an earlier one,
   starts with every box open.

@@ -27,6 +27,14 @@ describe("where the lines of a graph start and end", () => {
     const many = spread(Array.from({ length: 7 }, () => line("a", "b", "sure"))).map((o) => o.start);
     expect([Math.min(...many), Math.max(...many), new Set(many).size]).toEqual([-9, 9, 7]);
   });
+
+  it("parts lines that go opposite ways between two boxes, clear of each other's heads", () => {
+    const [there, back] = spread([line("a", "b", "sure"), line("b", "a", "guess", "right")]);
+    expect([there, back]).toEqual([
+      { start: -9, end: 0 },
+      { start: 9, end: 0 },
+    ]);
+  });
 });
 
 it("draws an unknown kind as a use", () => {

@@ -60,24 +60,27 @@ const SLOT = 9;
 
 /** How far above or below the middle of its boxes each line starts and ends, so that no line or head hides
  * another: heads that meet at one side of a box share a point when they are equally sure and stand apart when
- * they are not, and lines between the same two boxes leave from places of their own. */
+ * they are not, and lines between the same two boxes leave from places of their own, further out when some
+ * go the other way, so that none starts under the head of another. */
 export function spread(lines: Line[]): { start: number; end: number }[] {
   const order: Sureness[] = ["sure", "likely", "guess"];
   const heads = new Map<string, Set<Sureness>>();
-  const pairs = new Map<string, number>();
+  const pairs = new Map<string, { n: number; from: string; both: boolean }>();
   const target = (l: Line) => `${l.side} ${l.to}`;
-  const pair = (l: Line) => `${l.from} ${l.to}`;
+  const pair = (l: Line) => [l.from, l.to].sort().join(" ");
   for (const l of lines) {
     heads.set(target(l), (heads.get(target(l)) ?? new Set()).add(l.sureness));
-    pairs.set(pair(l), (pairs.get(pair(l)) ?? 0) + 1);
+    const p = pairs.get(pair(l)) ?? { n: 0, from: l.from, both: false };
+    pairs.set(pair(l), { ...p, n: p.n + 1, both: p.both || p.from !== l.from });
   }
   const drawn = new Map<string, number>();
-  const slot = (i: number, n: number) => (i - (n - 1) / 2) * Math.min(SLOT, (2 * SLOT) / Math.max(1, n - 1));
+  const slot = (i: number, n: number, gap = SLOT) => (i - (n - 1) / 2) * Math.min(gap, (2 * SLOT) / Math.max(1, n - 1));
   return lines.map((l) => {
     const here = order.filter((s) => heads.get(target(l))?.has(s));
     const i = drawn.get(pair(l)) ?? 0;
     drawn.set(pair(l), i + 1);
-    return { start: slot(i, pairs.get(pair(l)) ?? 1), end: slot(here.indexOf(l.sureness), here.length) };
+    const p = pairs.get(pair(l));
+    return { start: slot(i, p?.n ?? 1, p?.both ? 2 * SLOT : SLOT), end: slot(here.indexOf(l.sureness), here.length) };
   });
 }
 

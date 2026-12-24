@@ -67,6 +67,10 @@ export function foldLines(edges: DrawnEdge[], anchors: Map<string, Anchor>) {
   return [...lines.values()];
 }
 
+/** Whether the Jedi check, which reads Python alone, could firm up any of these edges. */
+export const jediCanHelp = (edges: { src: string; confidence: string }[]) =>
+  edges.some((e) => e.confidence !== "high" && e.src.startsWith("py:"));
+
 /** The path of a line from one anchor to another: from the right edge of its start to the left edge of
  * its end, or the other way for a line going left; between two symbols in one column it loops out to
  * the right, whatever their indent (rows of a class box sit further in). It stops short of its end by the
@@ -405,7 +409,7 @@ export function FocusGraph({
         <EdgeKey
           lines={lines.map((l) => ({ kind: l.edge.kind, sureness: l.sureness, disputed: l.disputed === l.count }))}
         >
-          {lines.some((l) => l.sureness !== "sure" && l.edge.src.startsWith("py:")) && <ConfirmHint />}
+          {jediCanHelp(lines.map((l) => l.edge)) && <ConfirmHint />}
         </EdgeKey>
       )}
     </section>

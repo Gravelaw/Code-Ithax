@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { NO_FILTERS } from "./FocusFilters.tsx";
-import { filterFocus } from "./FocusGraph.tsx";
+import { filterFocus, jediCanHelp } from "./FocusGraph.tsx";
 
 const node = (id: string, kind: string, hop: number) => ({ id, name: id, kind, path: "a.py", parent: null, hop });
 const edge = (src: string, dst: string) => ({
@@ -34,4 +34,10 @@ describe("focus graph filters", () => {
     expect(shown.drawn.placed.map((p) => p.id)).toEqual(["py:a.py:f"]);
     expect(shown.hidden).toBe(2);
   });
+});
+
+it("points to the Jedi check only for an unconfirmed Python link", () => {
+  expect(jediCanHelp([{ src: "py:a.py:f", confidence: "low" }])).toBe(true);
+  expect(jediCanHelp([{ src: "py:a.py:f", confidence: "high" }])).toBe(false);
+  expect(jediCanHelp([{ src: "ts:a.ts:f", confidence: "low" }])).toBe(false);
 });

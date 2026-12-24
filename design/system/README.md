@@ -120,7 +120,7 @@ WCAG 2.1 AA in both themes: text 4.5:1; control borders, graph edges, chart mark
 
 - Selection: `accent-soft` fill plus the `selection-bar` and `aria-selected`.
 - Coverage marks in the code gutter (4px): covered and passing is a solid bar, covered by a failing test is a broken bar, not covered is a hollow bar in `line-control`. The gutter has a legend and each line's mark is in its accessible name.
-- Edges: line style for kind, `~` and `?` for confidence, words on hover and in the inspector's Relations list.
+- Edges: line style for the sort of link; line weight and a filled or hollow head, beside colour, for confidence; words on hover and in the inspector's Relations list.
 - Status: a dot plus a word (`StatusDot`).
 
 ## Performance budgets

@@ -433,6 +433,13 @@ describe("Explorer zoom levels", () => {
       "cx-level-count",
       "cx-level-count",
     ]);
+    // The lines of the open file have heads in their own colour, from a marker that is there.
+    for (const line of project.querySelectorAll(".cx-mod-edge")) {
+      const id = /^url\(#(.*)\)$/.exec(line.getAttribute("marker-end") ?? "")?.[1] ?? "";
+      const head = project.querySelector(`marker[id="${id}"] path`)?.getAttribute("class");
+      expect(head).toBe(line.classList.contains("cx-mod-edge-sel") ? "cx-mk cx-mk-hot" : "cx-mk");
+    }
+    expect(project.querySelectorAll(".cx-mod-edge-sel").length).toBeGreaterThan(0);
   });
 
   it("opens another file's summary from the Project level, and deep links to a level", async () => {
