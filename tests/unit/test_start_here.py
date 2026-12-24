@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import time
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -51,11 +52,25 @@ README = """\
          "Sells pears."),
         ("<!-- note\n\nhidden -->\n\nSells figs.\n", "Sells figs."),
         ("# Only a title\n", ""),
+        ("Shop\n====\nSells apples.\n", "Sells apples."),  # under an underlined heading
+        ("Sells apples.\n## Install\nRun pip.\n", "Sells apples."),
+        ("Sells apples:\n- red\n- green\n", "Sells apples:"),
+        ("[ci]: https://x\n[shop]: y\n\nSells apples.\n", "Sells apples."),
+        ("Use `__init__` and snake__case, 2 * 3.\n", "Use __init__ and snake__case, 2 * 3."),
+        ("*Shop* sells _figs_ and **`a_b`**.\n", "Shop sells figs and a_b."),
+        ("See [apples](https://x/a_(b)), ripe.\n", "See apples, ripe."),
         ("word " * 100, ("word " * 60).strip() + "…"),
     ],
 )  # fmt: skip
 def test_about_is_the_readmes_first_paragraph_of_prose(readme: str, about: str) -> None:
     assert _about(readme) == about
+
+
+@pytest.mark.parametrize("piece", ["[", "![", "<!--", "[a](", "`", "*", "_a", "```\n"])
+def test_a_hostile_readme_takes_no_time(piece: str) -> None:
+    start = time.perf_counter()
+    _about(piece * (64_000 // len(piece)))
+    assert time.perf_counter() - start < 1  # 13 s before the patterns were bounded
 
 
 def test_steps_follow_the_readme_and_keep_only_indexed_files_and_folders(tmp_path: Path, services: Services) -> None:
@@ -86,6 +101,7 @@ def test_steps_follow_the_readme_and_keep_only_indexed_files_and_folders(tmp_pat
     # A folder's own README links relative to that folder.
     inner = services.start_here(wid, "src/operators/")
     assert inner["path"] == "src/operators" and inner["doc_path"] == "src/operators/README.md"
+    assert inner["about"] == "Read add first."
     assert [s["path"] for s in inner["steps"]] == ["src/operators/test_add.py"]
 
     # No README: found is false and there are no steps.

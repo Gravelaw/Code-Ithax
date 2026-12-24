@@ -82,10 +82,10 @@ export function SymbolSearch(props: {
     },
   });
   return (
-    <section className="cx-search-panel" aria-label="Symbol search">
+    <section className="cx-search-panel" aria-label="Search">
       <SearchField value={text} onChange={setText} className="cx-field">
-        <Label className="cx-field-label">Find a symbol</Label>
-        <Input className="cx-input" placeholder="Name or qualified name" />
+        <Label className="cx-field-label">Find a function or class</Label>
+        <Input className="cx-input" placeholder="Its name, or a part of it" />
       </SearchField>
       {/* The facets narrow the results, so they show once there is something to narrow (or one is on). */}
       {(text.trim() || kinds.size > 0 || langs.size > 0) && (
@@ -124,7 +124,7 @@ export function SymbolSearch(props: {
             }}
             renderEmptyState={() => (
               <p className="cx-empty">
-                {results.isFetching ? "Searching." : `No symbols match “${q}” with these filters.`}
+                {results.isFetching ? "Searching." : `Nothing matches “${q}” with these filters.`}
               </p>
             )}
           >

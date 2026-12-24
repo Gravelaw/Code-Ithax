@@ -109,13 +109,13 @@ describe("language server check (IDX-07, ADR-72)", () => {
 
   it("says what a check found, changed or stopped", () => {
     expect(lspWords(DONE)).toBe(
-      "basedpyright-langserver answered for 4 of 5 calls and reads, confirmed 2 calls and 1 read; 1 guessed call is now disputed and hidden unless Show disputed calls is on.",
+      "basedpyright-langserver answered for 4 of 5 calls and reads, confirmed 2 calls and 1 read; 1 guessed call is now not confirmed, and hidden unless Show calls that are not confirmed is on.",
     );
     expect(lspWords({ ...DONE, disputed: 0, confirmed: 1, confirmed_reads: 0 })).toBe(
       "basedpyright-langserver answered for 4 of 5 calls and reads, confirmed 1 call and 0 reads.",
     );
     expect(lspWords({ server: "clangd", sites: 0 })).toBe(
-      "clangd had nothing to check: this symbol makes no calls or reads the index knows.",
+      "clangd had nothing to check: this code makes no calls or reads the index knows.",
     );
     expect(lspWords({ ...DONE, changed: true })).toMatch(/^The file changed since it was indexed/);
     expect(lspWords({ ...DONE, cancelled: true })).toMatch(/^The check was stopped/);

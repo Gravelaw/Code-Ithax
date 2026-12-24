@@ -7,7 +7,7 @@ import { KIND_MEANS, KindTag } from "./KindTag.tsx";
 describe("the short kind before a name", () => {
   it("says its full word", () => {
     expect(renderToStaticMarkup(createElement(KindTag, { kind: "module" }))).toBe(
-      '<abbr class="cx-kind-tag" title="module: a whole file of code">mod</abbr>',
+      '<abbr class="cx-kind-tag" title="a whole file of code">mod</abbr>',
     );
   });
 

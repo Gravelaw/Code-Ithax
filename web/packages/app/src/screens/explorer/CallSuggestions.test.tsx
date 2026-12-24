@@ -160,7 +160,7 @@ describe("suggested call targets (TRACE-09, ADR-78)", () => {
     expect([start?.method, start?.url.searchParams.get("id")]).toEqual(["POST", "py:app/area.py:area"]);
     await waitFor(() => expect(within(list).getAllByRole("listitem")).toHaveLength(2));
     const gone = within(list).getAllByRole("listitem")[0] as HTMLElement;
-    expect(gone.textContent).toContain("log at line 7 may call log (no longer in the index) in app/old:v1.py");
+    expect(gone.textContent).toContain("log at line 7 may call log (no longer in the project) in app/old:v1.py");
     expect(within(gone).queryByRole("button")).toBeNull();
     expect(within(list).getAllByText("Suggestion")).toHaveLength(2);
     await user.click(within(list).getByRole("button", { name: "scale" }));

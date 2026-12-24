@@ -350,6 +350,7 @@ system's `GraphEdge` component and the `graph` tokens implement it.
 - The same click does the same thing on every screen. A file in Files always opens its code; narrowing a list to a folder is a control of its own.
 - What looks like a link or a button does something. The folders and the file in the path at the top open what they name.
 - Each screen opens on its most useful answer, with the rarer controls one step away.
+- The words on the screens are ones a newcomer knows: function or class, file, where it starts, the last commit, likely, a guess. The API, the command line and these docs keep the exact terms (symbol, entry point, HEAD, confidence).
 - Selecting a symbol anywhere (tree, graph, search, test list) selects it everywhere.
 - Test results mark graph nodes with a small status dot and a label: pass, fail, not run. Status colours are muted and appear only where state matters.
 - Every list has keyboard navigation. Every action has a command palette entry.

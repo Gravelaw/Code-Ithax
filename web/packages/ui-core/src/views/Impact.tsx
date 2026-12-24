@@ -7,6 +7,7 @@ import { must, useApi } from "../api.tsx";
 import { useLiveJob } from "../live.ts";
 import { useWorkspace } from "../workspace.ts";
 import { useAddress } from "./address.ts";
+import { ChangeParts } from "./ChangeParts.tsx";
 import { entryKey } from "./entry.ts";
 import { Beside } from "./explorer/Beside.tsx";
 import { SymbolSearch } from "./explorer/SymbolSearch.tsx";
@@ -197,9 +198,10 @@ export function ImpactScreen() {
         ) : undefined
       }
     >
+      <ChangeParts at="impact" />
       <p className="cx-intro">
-        What a change reaches: the tests to run first, the symbols it changes, their callers and the entry points among
-        them.
+        What a change reaches: the tests to run first, the code it changes, what calls that code, and the places where
+        the program starts among them.
       </p>
       <div className="cx-note-filters">
         <p className="cx-impact-of">
@@ -227,9 +229,11 @@ export function ImpactScreen() {
             my uncommitted changes
           </button>
         )}
-        <button type="button" className="cx-link" aria-expanded={finding} onClick={() => setChoosing(!finding)}>
-          {symbol ? "another function" : "a function"}
-        </button>
+        {!unchanged && !noGit && (
+          <button type="button" className="cx-link" aria-expanded={choosing} onClick={() => setChoosing(!choosing)}>
+            {symbol ? "another function" : "a function"}
+          </button>
+        )}
         {!pasting && (
           <button type="button" className="cx-link" onClick={() => weigh({ paste: true })}>
             a pasted diff
@@ -269,7 +273,7 @@ export function ImpactScreen() {
       )}
       {impact.isError &&
         (impact.error instanceof ApiError && impact.error.problem.status === 404 ? (
-          <p className="cx-empty">This symbol is no longer in the index.</p>
+          <p className="cx-empty">This function or class is no longer in the project.</p>
         ) : noGit ? (
           <p className="cx-empty">
             This folder is not in a git repository, so your changes are not known. Choose a function above to see what
@@ -284,11 +288,11 @@ export function ImpactScreen() {
             <p className="cx-empty">
               {changes
                 ? "You have no uncommitted changes to a function, class or other code. Choose one above to see what changing it would reach."
-                : "The change touches no indexed symbol."}
+                : "The change touches no function, class or other code."}
             </p>
           )}
           {r.unindexed.length > 0 && (
-            <p className="cx-faint">{`Not in the index, so not followed: ${r.unindexed.join(", ")}.`}</p>
+            <p className="cx-faint">{`Not read as code, so not followed: ${r.unindexed.join(", ")}.`}</p>
           )}
           {r.unread.length > 0 && (
             <p className="cx-faint">
@@ -296,7 +300,7 @@ export function ImpactScreen() {
             </p>
           )}
           {r.truncated && (
-            <p className="cx-faint">Not everything is shown: a limit cut the changed symbols, callers or tests.</p>
+            <p className="cx-faint">Not everything is shown: a limit cut the changed code, callers or tests.</p>
           )}
           {!unchanged && (
             <>
@@ -383,14 +387,15 @@ export function ImpactScreen() {
                       : (r.unfollowed ?? 0) > 0
                         ? "No caller found."
                         : r.changed.some((c) => NAMED_ONLY.has(c.kind))
-                          ? "No caller found. Code that only names a changed class or module is not listed."
+                          ? "No caller found. Code that only names a changed class or file is not listed."
                           : "Nothing calls or reads the changed code."}
                   </p>
                 )}
                 {hidden > 0 && (
                   <p className="cx-warn-note">
                     {hidden === 1 ? "1 possible caller is" : `${num(hidden)} possible callers are`} left out, because
-                    the index is not sure of {hidden === 1 ? "it" : "them"}. Entry points and tests may be missing too.{" "}
+                    the index is not sure of {hidden === 1 ? "it" : "them"}. Starting points and tests may be missing
+                    too.{" "}
                     <button type="button" className="cx-link" onClick={() => void set({ unsure: true })}>
                       Include {hidden === 1 ? "it" : "them"}
                     </button>
@@ -407,7 +412,7 @@ export function ImpactScreen() {
                 {(r.unfollowed ?? 0) > 0 && (
                   <p className="cx-warn-note">
                     {r.unfollowed === 1 ? "1 call" : `${num(r.unfollowed)} calls`} named like the changed code or its
-                    callers could not be followed, so callers, entry points and tests may be missing.
+                    callers could not be followed, so callers, starting points and tests may be missing.
                   </p>
                 )}
                 <ul className="cx-rel-list">
@@ -427,13 +432,13 @@ export function ImpactScreen() {
                   ))}
                 </ul>
               </section>
-              <section aria-label="Entry points">
-                <h3>Entry points</h3>
+              <section aria-label="Where it starts">
+                <h3>Where it starts</h3>
                 {r.flows.length === 0 && (
                   <p className="cx-empty">
                     {hidden > 0
-                      ? "No confirmed path from an entry point reaches the changed code."
-                      : "No entry point reaches the changed code."}
+                      ? "No confirmed path from where the program starts reaches the changed code."
+                      : "Nothing the program starts with reaches the changed code."}
                   </p>
                 )}
                 <ul className="cx-rel-list">

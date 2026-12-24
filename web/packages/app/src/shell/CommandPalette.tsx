@@ -122,7 +122,7 @@ export function CommandPalette({
       ? [
           {
             id: "read",
-            label: "Read the open symbol in Reading mode",
+            label: "Read the open code in Reading mode",
             run: () => navigate({ to: "/read", search: { symbol: openSymbol } }),
           },
         ]
@@ -171,7 +171,7 @@ export function CommandPalette({
         ]
       : [];
   const groups: Group[] = [
-    { id: "symbols", title: "Symbols", items: symbols },
+    { id: "symbols", title: "Functions and classes", items: symbols },
     { id: "commands", title: "Commands", items: matching },
     { id: "files", title: "Files", items: files },
     { id: "described", title: "Find code", items: described },
@@ -189,8 +189,8 @@ export function CommandPalette({
       <Modal className="cx-palette">
         <Dialog aria-label="Command palette">
           <Autocomplete inputValue={query} onInputChange={setQuery}>
-            <SearchField aria-label="Go to a symbol, file or command" autoFocus className="cx-palette-input">
-              <Input placeholder="Go to a symbol, file or command" />
+            <SearchField aria-label="Go to a function, class, file or command" autoFocus className="cx-palette-input">
+              <Input placeholder="Go to a function, class, file or command" />
             </SearchField>
             <Menu
               items={groups}
@@ -230,8 +230,8 @@ export function CommandPalette({
           {current && !searching && all.length > 0 && (found.isError || foundFiles.isError) && (
             <p className="cx-empty" role="status">
               Could not search the project’s{" "}
-              {found.isError ? (foundFiles.isError ? "symbols or files" : "symbols") : "files"}, so they are missing
-              here.
+              {found.isError ? (foundFiles.isError ? "functions, classes or files" : "functions and classes") : "files"}
+              , so they are missing here.
             </p>
           )}
           <p className="cx-palette-keys" aria-hidden="true">
@@ -242,7 +242,7 @@ export function CommandPalette({
               <kbd className="cx-kbd">⏎</kbd> open
             </span>
             <span>
-              <kbd className="cx-kbd">#</kbd> symbols only
+              <kbd className="cx-kbd">#</kbd> functions and classes only
             </span>
             <span>
               <kbd className="cx-kbd">&gt;</kbd> commands only

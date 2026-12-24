@@ -25,7 +25,7 @@ export function lspWords(done: Record<string, unknown>): string {
   if (done.cancelled) return "The check was stopped before it recorded anything.";
   if (done.changed)
     return "The file changed since it was indexed, so nothing was recorded. Try again after it is indexed.";
-  if (n("sites") === 0) return `${server} had nothing to check: this symbol makes no calls or reads the index knows.`;
+  if (n("sites") === 0) return `${server} had nothing to check: this code makes no calls or reads the index knows.`;
   const parts = [
     `${server} answered for ${num(n("looked"))} of ${plural(n("sites"), "call or read", "calls and reads")}`,
   ];
@@ -35,7 +35,7 @@ export function lspWords(done: Record<string, unknown>): string {
   const disputed = n("disputed");
   const tail =
     disputed > 0
-      ? `; ${plural(disputed, "guessed call is", "guessed calls are")} now disputed and hidden unless Show disputed calls is on`
+      ? `; ${plural(disputed, "guessed call is", "guessed calls are")} now not confirmed, and hidden unless Show calls that are not confirmed is on`
       : "";
   return `${parts.join(", ")}${tail}.`;
 }

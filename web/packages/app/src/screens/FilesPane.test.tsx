@@ -307,7 +307,7 @@ describe("the Files pane on other screens", () => {
     const user = userEvent.setup();
     setup("/overview");
     const tree = await screen.findByRole("treegrid", { name: "Files" });
-    const box = await screen.findByRole("button", { name: "app/core 1 file · 3 symbols" });
+    const box = await screen.findByRole("button", { name: "app/core 1 file · 3 names" });
     expect(screen.getByText("3 folders · 1 dependency")).toBeTruthy();
     expect(screen.getByText("3 folders and 1 dependency; the table view lists them")).toBeTruthy();
     await user.click(box);
@@ -318,7 +318,7 @@ describe("the Files pane on other screens", () => {
     expect(box.getAttribute("aria-pressed")).toBe("false");
     box.focus();
     await user.keyboard("{Enter}");
-    expect(await screen.findByRole("button", { name: "model.py 1 file · 3 symbols" })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "model.py 1 file · 3 names" })).toBeTruthy();
   });
 
   it("on Overview, pointing at a box does not draw the files again (NFR-04)", async () => {
@@ -348,14 +348,14 @@ describe("the Files pane on other screens", () => {
         ),
       ).toBe(true),
     );
-    expect(await screen.findByRole("button", { name: "routes.py 1 file · 3 symbols" })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "routes.py 1 file · 3 names" })).toBeTruthy();
     await user.click(await within(tree).findByText("core/"));
     await user.click(await within(tree).findByText("model.py"));
-    const file = await screen.findByRole("button", { name: "model.py 1 file · 3 symbols" });
+    const file = await screen.findByRole("button", { name: "model.py 1 file · 3 names" });
     await waitFor(() => expect(file.getAttribute("aria-pressed")).toBe("true"));
     // Back returns to the folder picked before.
     await user.click(screen.getByRole("button", { name: /← Back/ }));
-    expect(await screen.findByRole("button", { name: "routes.py 1 file · 3 symbols" })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "routes.py 1 file · 3 names" })).toBeTruthy();
   });
 
   it("follows the screen only while Sync is on, kept in the browser", async () => {
@@ -366,7 +366,7 @@ describe("the Files pane on other screens", () => {
     expect(sync.getAttribute("aria-pressed")).toBe("true");
     await user.click(sync);
     expect(localStorage.getItem("codeithax.filesSync")).toBe("0");
-    await user.click(await screen.findByRole("button", { name: "app/api 1 file · 3 symbols" }));
+    await user.click(await screen.findByRole("button", { name: "app/api 1 file · 3 names" }));
     expect(selectedRow(tree)).toBeNull();
     // Turned on again, it opens to what is picked now.
     await user.click(sync);
@@ -601,7 +601,7 @@ describe("the Files pane on other screens", () => {
     expect(await within(inspector).findByRole("heading", { name: "model.py" })).toBeTruthy();
     const places = screen.getByRole("navigation", { name: "Location" });
     expect(places.textContent).toBe("shapes/app/core/model.py");
-    const visits = screen.getByRole("region", { name: "Recent symbols" });
+    const visits = screen.getByRole("region", { name: "Recent" });
     const recent = await within(visits).findByRole("link", { name: "model.py" });
     expect(recent.getAttribute("href")).toBe("/explorer?in=app%2Fcore%2Fmodel.py");
     // Each folder in the path leads up to it.
@@ -666,7 +666,7 @@ describe("the Files pane on other screens", () => {
     const user = userEvent.setup();
     const { history } = setup("/overview");
     const files = () => screen.findByRole("treegrid", { name: "Files" });
-    await user.click(await screen.findByRole("button", { name: "app/core 1 file · 3 symbols" }));
+    await user.click(await screen.findByRole("button", { name: "app/core 1 file · 3 names" }));
     await waitFor(async () => expect(selectedRow(await files())).toBe("▸core/"));
     const go = async (to: string, title: string) => {
       history.push(to);

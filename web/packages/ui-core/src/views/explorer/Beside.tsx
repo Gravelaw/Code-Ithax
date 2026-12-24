@@ -57,7 +57,11 @@ export function Beside(props: {
   // keeps the focus, and the pane is brought into view where it stands under the list.
   const top = useRef<HTMLDivElement>(null);
   const was = useRef(at);
+  // The row that opened the code, for Close: another row can stand for the same code.
+  const from = useRef<HTMLElement>(null);
   useEffect(() => {
+    const focused = document.activeElement;
+    if (at !== undefined && focused instanceof HTMLElement && focused.closest("#cx-main")) from.current = focused;
     if (was.current === at) return;
     was.current = at;
     if (!document.activeElement?.closest("#cx-main")) top.current?.focus();
@@ -67,7 +71,8 @@ export function Beside(props: {
     // With no item to go back to, the pane goes: focus returns to the row that opened it.
     if (!props.item) {
       const main = document.getElementById("cx-main");
-      (main?.querySelector<HTMLElement>("button[aria-current='true']") ?? main)?.focus();
+      const row = from.current?.isConnected ? from.current : undefined;
+      (row ?? main?.querySelector<HTMLElement>("button[aria-current='true']") ?? main)?.focus();
     }
     props.onAt(undefined);
   };

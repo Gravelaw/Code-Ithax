@@ -29,7 +29,7 @@ import { nameOf, num, plural } from "../words.ts";
 import { CallSuggestions } from "./CallSuggestions.tsx";
 import { CallTree } from "./CallTree.tsx";
 import { DisputedNote, hiddenCalls } from "./disputed.tsx";
-import { ConfidenceLegend, Evidence } from "./Evidence.tsx";
+import { ConfidenceLegend, Evidence, unsure } from "./Evidence.tsx";
 import { disputedParam, type Filters, isNarrowed, passes, showsSymbol } from "./FocusFilters.tsx";
 import { History } from "./History.tsx";
 import { KindTag } from "./KindTag.tsx";
@@ -120,7 +120,7 @@ function Relations({
         <p className="cx-empty">
           {isNarrowed(filters)
             ? "No relations match these filters. Clear filters to see them all."
-            : "No confirmed relations found by the index yet."}
+            : "No confirmed relations found yet."}
         </p>
         {doubted}
       </>
@@ -318,7 +318,7 @@ function LinkedTests({ ws, id, isTest }: { ws: string; id: string; isTest: boole
   if (tests.data.length === 0)
     return (
       <p className="cx-empty">
-        {noTestsText(isTest, found, "No test is linked to this symbol. Find tests on the Tests screen to link them.")}
+        {noTestsText(isTest, found, "No test is linked to this. Find tests on the Tests screen to link them.")}
       </p>
     );
   return (
@@ -332,7 +332,7 @@ function LinkedTests({ ws, id, isTest }: { ws: string; id: string; isTest: boole
           >
             <span className="cx-mono">{testName(t).name}</span>
             <StatusDot test={t} />
-            <span className="cx-faint">{t.link_confidence} confidence link</span>
+            <span className="cx-faint">{unsure({ confidence: t.link_confidence })}</span>
           </button>
         </li>
       ))}
@@ -402,14 +402,12 @@ export function SymbolInspector({
     show(ws, detail.data?.id);
   }, [detail.data, ws, visit, show]);
   useEffect(() => () => show(ws, undefined), [ws, show]);
-  if (!id) return <p className="cx-empty">Select a symbol to see its code and relations.</p>;
+  if (!id) return <p className="cx-empty">Select a function or class to see its code and what uses it.</p>;
   if (detail.isError) {
     const gone = detail.error instanceof ApiError && detail.error.problem.status === 404;
     return (
       <p className="cx-empty">
-        {gone
-          ? "This symbol is not in the index any more. Search again."
-          : "Could not load this symbol. Reload to try again."}
+        {gone ? "This is not in the project any more. Search again." : "Could not load this code. Reload to try again."}
       </p>
     );
   }
@@ -463,7 +461,7 @@ export function SymbolInspector({
         onSelectionChange={(key) => setPicked({ asked: tab, key: String(key) })}
       >
         <div className="cx-tabrow">
-          <TabList aria-label="Symbol views" className="cx-tablist">
+          <TabList aria-label="What to show" className="cx-tablist">
             <Tab id="code" className="cx-tab">
               <SelectionIndicator className="cx-tab-line" />
               Code
@@ -494,7 +492,7 @@ export function SymbolInspector({
             <Button className="cx-tab cx-tab-more">More ▾</Button>
             <Popover className="cx-popover" placement="bottom end">
               <Menu
-                aria-label="More symbol views"
+                aria-label="More to show"
                 className="cx-menu"
                 onAction={(key) => setPicked({ asked: tab, key: String(key) })}
               >

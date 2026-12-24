@@ -82,8 +82,8 @@ function Relations({ ws, id, level, confidence, name, root, onBox }: RelationsPr
   if (truncated && !nodes.some((n) => n.id === id))
     return (
       <p className="cx-empty">
-        Not counted for this {level}: only the {num(MOST)} {level}s with the most symbols are. Open one of its symbols
-        for what that uses.
+        Not counted for this {level}: only the {num(MOST)} {level}s with the most functions and classes are. Open one of
+        its functions for what that uses.
       </p>
     );
   // Links left out by the filter are not links that do not exist.
@@ -124,7 +124,7 @@ function Relations({ ws, id, level, confidence, name, root, onBox }: RelationsPr
       )}
       {truncated && (
         <p className="cx-faint">
-          Counted among the {num(MOST)} {level}s with the most symbols.
+          Counted among the {num(MOST)} {level}s with the most functions and classes.
         </p>
       )}
     </>
@@ -157,7 +157,7 @@ function FileDetails(props: { path: string; onSymbol: (id: string) => void; rela
       <Tabs className="cx-tabs">
         <div className="cx-tabrow">
           <TabList aria-label="File views" className="cx-tablist">
-            {["Code", "Symbols", "Relations"].map((label) => (
+            {["Code", "Contents", "Relations"].map((label) => (
               <Tab key={label} id={label} className="cx-tab">
                 <SelectionIndicator className="cx-tab-line" />
                 {label}
@@ -168,11 +168,11 @@ function FileDetails(props: { path: string; onSymbol: (id: string) => void; rela
         <TabPanel id="Code">
           <FileCode ws={ws} path={path} onSymbol={onSymbol} />
         </TabPanel>
-        <TabPanel id="Symbols">
-          {outline.isError && <p className="cx-empty">Could not load its symbols. {outline.error.message}</p>}
-          {outline.isPending && <p className="cx-empty cx-wait">Loading its symbols.</p>}
+        <TabPanel id="Contents">
+          {outline.isError && <p className="cx-empty">Could not load what is in it. {outline.error.message}</p>}
+          {outline.isPending && <p className="cx-empty cx-wait">Loading what is in it.</p>}
           {outline.data && symbols.length === 0 && (
-            <p className="cx-empty">No functions, classes or other symbols in it.</p>
+            <p className="cx-empty">No functions, classes or other names in it.</p>
           )}
           {symbols.length > 0 && <SymbolList items={symbols} onSelect={onSymbol} />}
         </TabPanel>
@@ -224,7 +224,7 @@ function Size(props: { ws: string; box: { id: string; files: number; symbols: nu
   if (!size) return whole.isPending ? <p className="cx-faint">Counting its files.</p> : null;
   return (
     <p className="cx-faint">
-      {plural(size.files, "file")} · {plural(size.symbols, "symbol")}
+      {plural(size.files, "file")} · {plural(size.symbols, "name")}
     </p>
   );
 }
@@ -282,7 +282,7 @@ export const BoxPanel = memo(function BoxPanel(props: {
   );
   const step = steps.at(-1);
   const before = steps.at(-2);
-  const backTo = !before ? name(box.id) : "file" in before ? before.file : "the last symbol";
+  const backTo = !before ? name(box.id) : "file" in before ? before.file : "the last one";
   return (
     <section
       ref={top}

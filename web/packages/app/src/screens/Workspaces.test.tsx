@@ -156,7 +156,7 @@ describe("Workspaces screen", () => {
     );
     expect(facts).toEqual([
       "Files: 2,418",
-      "Symbols: 31,206",
+      "Functions and classes: 31,206",
       "Mode: precise · Jedi",
       "Index on disk: 74 MB",
       "Indexed: 2 min ago",

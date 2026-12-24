@@ -216,7 +216,9 @@ describe("index status", () => {
     const inspector = screen.getByRole("complementary", { name: "Inspector" });
     await user.click(within(inspector).getByRole("button", { name: "Open in editor" }));
     const dialog = await screen.findByRole("dialog", { name: "Open in editor" });
-    expect(await within(dialog).findByText("This file is not in the index any more. Re-index to check.")).toBeTruthy();
+    expect(
+      await within(dialog).findByText("This file is not in the project any more. Re-index to check."),
+    ).toBeTruthy();
   });
 
   it("says so when the re-index cannot start, and keeps the button usable", async () => {
@@ -256,7 +258,7 @@ describe("index status", () => {
       "Jedi confirmed 31 of 40 calls in 3 files.",
     );
     expect(aloudAtEnd("p1", "precise", "done", { confirmed: 31 })).toBe("");
-    expect(aloudAtEnd("p1", "precise", "cancelled")).toBe("Checking calls with Jedi: stopped"); // no result to show
+    expect(aloudAtEnd("p1", "precise", "cancelled")).toBe("Checking Python calls: stopped"); // no result to show
     expect(within(inspector).getByRole("button", { name: "Check Python calls with Jedi" })).toBeTruthy();
   });
 
@@ -292,7 +294,7 @@ describe("Pyright check", () => {
     await user.click(await within(inspector).findByRole("button", { name: "Check Python calls with Pyright" }));
     expect(requests.some((r) => r.method === "POST" && r.url.endsWith("/ws/w1/precise/pyright"))).toBe(true);
     expect((await within(inspector).findByRole("status", {}, { timeout: 3000 })).textContent).toBe(
-      "Pyright confirmed 36 of 40 calls in 3 files; 2 disputed calls are hidden unless Show disputed calls is on.",
+      "Pyright confirmed 36 of 40 calls in 3 files; 2 calls it could not confirm are hidden unless Show calls that are not confirmed is on.",
     );
   });
 
@@ -332,10 +334,10 @@ describe("Check words", () => {
       "Jedi confirmed 31 of 40 calls in 3 files.",
     );
     expect(checkWords("Jedi", { confirmed: 31, calls: 40, confirmed_reads: 5, reads: 8, files: 3, disputed: 2 })).toBe(
-      "Jedi confirmed 31 of 40 calls and 5 of 8 reads in 3 files; 2 disputed calls are hidden unless Show disputed calls is on.",
+      "Jedi confirmed 31 of 40 calls and 5 of 8 reads in 3 files; 2 calls it could not confirm are hidden unless Show calls that are not confirmed is on.",
     );
     expect(checkWords("Jedi", { confirmed: 1, calls: 1, reads: 0, confirmed_reads: 0, files: 1, disputed: 1 })).toBe(
-      "Jedi confirmed 1 of 1 calls in 1 file; 1 disputed call is hidden unless Show disputed calls is on.",
+      "Jedi confirmed 1 of 1 calls in 1 file; 1 call it could not confirm is hidden unless Show calls that are not confirmed is on.",
     );
     expect(
       checkWords("Jedi", {
@@ -347,7 +349,7 @@ describe("Check words", () => {
         disputed: 1001,
       }),
     ).toBe(
-      "Jedi confirmed 4,210 of 5,120 calls and 1,005 of 1,200 reads in 3 files; 1,001 disputed calls are hidden unless Show disputed calls is on.",
+      "Jedi confirmed 4,210 of 5,120 calls and 1,005 of 1,200 reads in 3 files; 1,001 calls it could not confirm are hidden unless Show calls that are not confirmed is on.",
     );
     expect(checkWords("Pyright", { confirmed: 4, calls: 5, files: 2, cancelled: true })).toBe(
       "The check was stopped. Pyright confirmed 4 of 5 calls in 2 files.",
@@ -358,7 +360,7 @@ describe("Check words", () => {
       "Jedi confirmed 4 of 5 calls in 2 files; 3 files were not checked.",
     );
     expect(checkWords("Jedi", { confirmed: 4, calls: 5, files: 2, disputed: 1, skipped: 1 })).toBe(
-      "Jedi confirmed 4 of 5 calls in 2 files; 1 disputed call is hidden unless Show disputed calls is on; 1 file was not checked.",
+      "Jedi confirmed 4 of 5 calls in 2 files; 1 call it could not confirm is hidden unless Show calls that are not confirmed is on; 1 file was not checked.",
     );
   });
 });

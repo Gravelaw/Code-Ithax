@@ -84,7 +84,7 @@ function WorkspaceHotspots({ ws, prefix = "", commits = 500, onCommits }: Props)
         <>
           <p className="cx-faint">
             {h.total === 0
-              ? `No symbol ${where} changed in the latest ${num(Math.min(h.commits, h.walked))} commits read.`
+              ? `No function or class ${where} changed in the latest ${num(Math.min(h.commits, h.walked))} commits read.`
               : `Score: changes in the latest ${num(Math.min(h.commits, h.walked))} commits read times lines now, highest first.`}
           </p>
           {h.items.length > 0 && (
@@ -92,7 +92,7 @@ function WorkspaceHotspots({ ws, prefix = "", commits = 500, onCommits }: Props)
               <caption className="cx-faint">{`Hotspots ${where}`}</caption>
               <thead>
                 <tr>
-                  <th>Symbol and file</th>
+                  <th>Name and file</th>
                   <th className="cx-num">Changes</th>
                   <th className="cx-num">Lines</th>
                   <th className="cx-num">Churn</th>

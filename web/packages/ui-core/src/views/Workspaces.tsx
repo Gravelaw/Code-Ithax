@@ -124,7 +124,7 @@ export function WorkspacesScreen() {
             <tr>
               <th>Workspace</th>
               <th className="cx-num">Files</th>
-              <th className="cx-num">Symbols</th>
+              <th className="cx-num">Functions and classes</th>
               <th>Watching</th>
               <th>Trusted</th>
               <th />
@@ -263,7 +263,7 @@ function WorkspaceDetails({
           <dl className="cx-kv">
             <dt>Files</dt>
             <dd>{num(d.counts.files ?? 0)}</dd>
-            <dt>Symbols</dt>
+            <dt>Functions and classes</dt>
             <dd>{num(d.counts.symbols ?? 0)}</dd>
             <dt>Mode</dt>
             <dd>{modeWords(d.precise)}</dd>

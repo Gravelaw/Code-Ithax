@@ -284,7 +284,7 @@ describe("overview", () => {
   it("draws a busy graph faint, small-headed, and a box's own dependencies on top while it is pointed at", async () => {
     const user = userEvent.setup();
     setup({ busy: true });
-    const hub = await screen.findByRole("button", { name: "hub 2 files · 9 symbols" });
+    const hub = await screen.findByRole("button", { name: "hub 2 files · 9 names" });
     expect(screen.getByText(/45 dependencies are drawn faint/)).toBeTruthy();
     expect(screen.getByText("Tests, generated files and fixtures")).toBeTruthy(); // f44's band
     const figure = screen.getByRole("figure", { name: "Dependencies between folders" });
@@ -293,7 +293,7 @@ describe("overview", () => {
     const edges = () => [...figure.querySelectorAll("path.cx-mod-edge")];
     expect(edges()).toHaveLength(45);
     expect(edges().every((e) => e.classList.contains("cx-mod-edge-faint"))).toBe(true);
-    await user.hover(screen.getByRole("button", { name: "f3 2 files · 9 symbols" }));
+    await user.hover(screen.getByRole("button", { name: "f3 2 files · 9 names" }));
     const hot = edges().filter((e) => e.classList.contains("cx-mod-edge-sel"));
     expect(hot).toHaveLength(1);
     expect(hot[0]?.classList.contains("cx-mod-edge-faint")).toBe(false);
@@ -311,17 +311,17 @@ describe("overview", () => {
   it("keeps the line above a busy drawing in place while boxes are pointed at, so the drawing never moves", async () => {
     const user = userEvent.setup();
     setup({ busy: true });
-    await screen.findByRole("button", { name: "hub 2 files · 9 symbols" });
+    await screen.findByRole("button", { name: "hub 2 files · 9 names" });
     const figure = screen.getByRole("figure", { name: "Dependencies between folders" });
     const above = () => figure.parentElement?.previousElementSibling?.previousElementSibling;
     const line = above();
     expect(line?.textContent).toMatch(/45 dependencies are drawn faint/);
     for (const name of ["f1", "f2", "hub"]) {
-      await user.hover(screen.getByRole("button", { name: `${name} 2 files · 9 symbols` }));
+      await user.hover(screen.getByRole("button", { name: `${name} 2 files · 9 names` }));
       expect(above()).toBe(line); // the same paragraph, its text changed
       expect(line?.classList.contains("cx-one-line")).toBe(true);
     }
-    await user.unhover(screen.getByRole("button", { name: "hub 2 files · 9 symbols" }));
+    await user.unhover(screen.getByRole("button", { name: "hub 2 files · 9 names" }));
     await waitFor(() => expect(line?.textContent).toMatch(/45 dependencies are drawn faint/));
     expect(above()).toBe(line);
   });
@@ -329,7 +329,7 @@ describe("overview", () => {
   it("zooms the drawing by buttons, by Ctrl and the wheel, and by keys; Fit and 100% set it", async () => {
     const user = userEvent.setup();
     setup({ busy: true });
-    await screen.findByRole("button", { name: "hub 2 files · 9 symbols" });
+    await screen.findByRole("button", { name: "hub 2 files · 9 names" });
     const zoomBar = screen.getByRole("group", { name: "Zoom" });
     const svg = () => screen.getByRole("figure", { name: "Dependencies between folders" }).querySelector("svg");
     const width = Number(svg()?.getAttribute("width"));
@@ -379,11 +379,11 @@ describe("overview", () => {
     const user = userEvent.setup();
     setup();
     const toggle = await screen.findByRole("button", { name: "Filters ▸" });
-    expect(screen.queryByRole("radiogroup", { name: "Minimum confidence" })).toBeNull();
+    expect(screen.queryByRole("radiogroup", { name: "How sure" })).toBeNull();
     // At the project's top there is no path to show.
     expect(screen.queryByRole("navigation", { name: "Path" })).toBeNull();
     await user.click(toggle);
-    await user.click(screen.getByRole("radio", { name: "High only" }));
+    await user.click(screen.getByRole("radio", { name: "Sure only" }));
     expect(screen.getByRole("button", { name: "Filters · 1 on ▾" })).toBeTruthy();
     await user.click(screen.getByRole("radio", { name: "Unused code" }));
     await user.click(screen.getByRole("button", { name: "Filters · 2 on ▾" }));
@@ -402,7 +402,7 @@ describe("overview", () => {
     await waitFor(() => expect(lastModules()).toEqual(["app", "folder"]));
     expect(screen.queryByRole("button", { name: /^← Back/ })).toBeNull();
     // Under app, the box is named by its path below it.
-    const api = await screen.findByRole("button", { name: "api 2 files · 9 symbols" });
+    const api = await screen.findByRole("button", { name: "api 2 files · 9 names" });
     await user.click(screen.getByRole("button", { name: "Zoom out" }));
     expect(screen.getByLabelText("Zoom level").textContent).toBe("80%");
     await user.dblClick(api);
@@ -411,7 +411,7 @@ describe("overview", () => {
     expect((await screen.findByLabelText("Zoom level")).textContent).toBe("100%");
     await user.click(screen.getByRole("button", { name: "← Back to folders" }));
     await waitFor(() => expect(lastModules()).toEqual(["app", "folder"]));
-    expect(await screen.findByRole("button", { name: "api 2 files · 9 symbols" })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "api 2 files · 9 names" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: /^← Back/ })).toBeNull();
   });
 
@@ -430,8 +430,8 @@ describe("overview", () => {
     });
     const IN_BOX = "translate(200px, 60px) scale(0.25)";
     setup({ at: "/overview?path=app&level=folder" });
-    await user.dblClick(await screen.findByRole("button", { name: "api 2 files · 9 symbols" }));
-    await screen.findByRole("button", { name: "routes.py 2 files · 9 symbols" });
+    await user.dblClick(await screen.findByRole("button", { name: "api 2 files · 9 names" }));
+    await screen.findByRole("button", { name: "routes.py 2 files · 9 names" });
     const grown = slides.filter((s) => s.el.matches("figure > svg")).at(-1);
     expect([grown?.frames[0]?.transform, grown?.frames.at(-1)?.transform, grown?.ms]).toEqual([IN_BOX, "none", 350]);
     // The folders stay as a picture that takes no clicks and is not read out, and fade away.
@@ -441,7 +441,7 @@ describe("overview", () => {
     expect(document.querySelector(".cx-passage")).toBeNull();
 
     await user.click(screen.getByRole("button", { name: "← Back to folders" }));
-    await screen.findByRole("button", { name: "api 2 files · 9 symbols" });
+    await screen.findByRole("button", { name: "api 2 files · 9 names" });
     const files = document.querySelector(".cx-passage");
     const shrunk = slides.find((s) => s.el === files);
     expect([shrunk?.frames.at(-1)?.transform, shrunk?.ms]).toEqual([IN_BOX, 350]);
@@ -453,7 +453,7 @@ describe("overview", () => {
   it("opens a folder at once, with no picture of the last drawing, when motion is off", async () => {
     const user = userEvent.setup();
     setup({ at: "/overview?path=app&level=folder" });
-    await user.dblClick(await screen.findByRole("button", { name: "api 2 files · 9 symbols" }));
+    await user.dblClick(await screen.findByRole("button", { name: "api 2 files · 9 names" }));
     expect(document.querySelector(".cx-passage")).toBeNull();
   });
 
@@ -461,12 +461,12 @@ describe("overview", () => {
     const user = userEvent.setup();
     withMotion();
     setup({ at: "/overview?path=app&level=folder", files: new Promise(() => {}) });
-    await user.dblClick(await screen.findByRole("button", { name: "api 2 files · 9 symbols" }));
+    await user.dblClick(await screen.findByRole("button", { name: "api 2 files · 9 names" }));
     expect(document.querySelector(".cx-passage")).toBeTruthy();
     await waitFor(() => expect(document.querySelector(".cx-passage")).toBeNull(), { timeout: 2000 });
     cleanup();
     setup({ busy: 300, files: new Promise(() => {}) }); // with hub, one box more than is copied
-    await user.dblClick(await screen.findByRole("button", { name: "f0 2 files · 9 symbols" }));
+    await user.dblClick(await screen.findByRole("button", { name: "f0 2 files · 9 names" }));
     expect(document.querySelector(".cx-passage")).toBeNull();
   });
 
@@ -480,7 +480,7 @@ describe("overview", () => {
         answer = r;
       }),
     });
-    await user.dblClick(await screen.findByRole("button", { name: "f0 2 files · 9 symbols" })); // it holds no files
+    await user.dblClick(await screen.findByRole("button", { name: "f0 2 files · 9 names" })); // it holds no files
     expect(document.querySelector(".cx-passage")).toBeTruthy();
     answer();
     await waitFor(() => expect(document.querySelector(".cx-passage")).toBeNull(), { timeout: 500 });
@@ -492,8 +492,8 @@ describe("overview", () => {
     const width = () => Number(document.querySelector("figure > svg")?.getAttribute("width"));
     const history = createMemoryHistory({ initialEntries: ["/overview"] });
     setup({ history });
-    await user.dblClick(await screen.findByRole("button", { name: "app/api 2 files · 9 symbols" }));
-    await screen.findByRole("button", { name: "routes.py 2 files · 9 symbols" });
+    await user.dblClick(await screen.findByRole("button", { name: "app/api 2 files · 9 names" }));
+    await screen.findByRole("button", { name: "routes.py 2 files · 9 names" });
     const files = width();
     await user.click(screen.getByRole("button", { name: "Zoom in" }));
     expect(width()).toBe(files);
@@ -501,13 +501,13 @@ describe("overview", () => {
     expect(width()).toBeCloseTo(files * 1.25);
     // The browser's Back: the folders are drawn at 100% from their first frame.
     act(() => history.back());
-    await screen.findByRole("button", { name: "app/api 2 files · 9 symbols" });
+    await screen.findByRole("button", { name: "app/api 2 files · 9 names" });
     const folders = width();
     frame(150);
     expect(width()).toBe(folders);
     cleanup();
     setup({ busy: 300 });
-    await screen.findByRole("button", { name: "f0 2 files · 9 symbols" });
+    await screen.findByRole("button", { name: "f0 2 files · 9 names" });
     const many = width();
     await user.click(screen.getByRole("button", { name: "Zoom in" }));
     expect(width()).toBeCloseTo(many * 1.25);
@@ -530,7 +530,7 @@ describe("overview", () => {
     const user = userEvent.setup();
     const { frame } = withMotion();
     setup();
-    const core = await screen.findByRole("button", { name: "app/core 2 files · 9 symbols" });
+    const core = await screen.findByRole("button", { name: "app/core 2 files · 9 names" });
     const spot = () => ["x", "y"].map((a) => Number(core.closest("foreignObject")?.getAttribute(a)));
     const before = spot();
     await user.click(screen.getByRole("button", { name: "Hide app/api" }));
@@ -546,7 +546,7 @@ describe("overview", () => {
   it("keeps the point under the pointer in place while the drawing zooms, and the middle for the buttons", async () => {
     const user = userEvent.setup();
     setup({ busy: true });
-    await screen.findByRole("button", { name: "hub 2 files · 9 symbols" });
+    await screen.findByRole("button", { name: "hub 2 files · 9 names" });
     const figure = screen.getByRole("figure", { name: "Dependencies between folders" });
     placed(figure, 100, 50, 400, 300);
     Object.defineProperty(figure, "clientWidth", { configurable: true, value: 400 });
@@ -567,7 +567,7 @@ describe("overview", () => {
   it("keeps that point through a gliding zoom that starts with the drawing smaller than the pane", async () => {
     const { frame } = withMotion();
     setup({ busy: true });
-    await screen.findByRole("button", { name: "hub 2 files · 9 symbols" });
+    await screen.findByRole("button", { name: "hub 2 files · 9 names" });
     const figure = screen.getByRole("figure", { name: "Dependencies between folders" });
     const width = () => Number(figure.querySelector("svg")?.getAttribute("width"));
     const pane = width() + 50;
@@ -596,13 +596,13 @@ describe("overview", () => {
       act(() => {
         figure.dispatchEvent(new WheelEvent("wheel", { deltaY: -100, ctrlKey: true, bubbles: true, clientX }));
       });
-    const folder = await screen.findByRole("button", { name: "app/api 2 files · 9 symbols" });
+    const folder = await screen.findByRole("button", { name: "app/api 2 files · 9 names" });
     const folders = screen.getByRole("figure", { name: "Dependencies between folders" });
     placed(folders, 0, 0, 400, 300);
     zoomAt(folders, 40);
     frame(75);
     await user.dblClick(folder);
-    await screen.findByRole("button", { name: "routes.py 2 files · 9 symbols" });
+    await screen.findByRole("button", { name: "routes.py 2 files · 9 names" });
     const files = screen.getByRole("figure", { name: /^Dependencies between files/ });
     placed(files, 0, 0, 400, 300);
     files.scrollLeft = 0;
@@ -614,7 +614,7 @@ describe("overview", () => {
   it("goes back from a folder a link opened to all the project's folders", async () => {
     const user = userEvent.setup();
     const requests = setup({ at: "/overview?path=app/api" });
-    await screen.findByRole("button", { name: "routes.py 2 files · 9 symbols" });
+    await screen.findByRole("button", { name: "routes.py 2 files · 9 names" });
     await user.click(screen.getByRole("button", { name: "← Back to all folders" }));
     await waitFor(() => {
       const last = requests.filter((u) => u.pathname.endsWith("/modules")).at(-1);
@@ -626,22 +626,22 @@ describe("overview", () => {
     const user = userEvent.setup();
     const { history } = setup();
     await user.click(await screen.findByRole("button", { name: "Filters ▸" }));
-    await user.click(screen.getByRole("radio", { name: "High only" }));
+    await user.click(screen.getByRole("radio", { name: "Sure only" }));
     await waitFor(() => expect(history.location.search).toBe("?confidence=high"));
-    await user.dblClick(await screen.findByRole("button", { name: "app/api 2 files · 9 symbols" }));
-    const file = await screen.findByRole("button", { name: "routes.py 2 files · 9 symbols" });
+    await user.dblClick(await screen.findByRole("button", { name: "app/api 2 files · 9 names" }));
+    const file = await screen.findByRole("button", { name: "routes.py 2 files · 9 names" });
     expect(history.location.search).toBe("?confidence=high&path=app%2Fapi");
     await user.click(file);
     expect(file.getAttribute("aria-pressed")).toBe("true");
     await user.click(screen.getByRole("button", { name: "Zoom out" }));
     // Back shows the folders again, at full size, with no step left to go back to and the choice kept.
     act(() => history.back());
-    expect(await screen.findByRole("button", { name: "app/api 2 files · 9 symbols" })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "app/api 2 files · 9 names" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: /^← Back/ })).toBeNull();
     expect(screen.getByLabelText("Zoom level").textContent).toBe("100%");
-    expect(screen.getByRole("radio", { name: "High only" }).getAttribute("aria-checked")).toBe("true");
+    expect(screen.getByRole("radio", { name: "Sure only" }).getAttribute("aria-checked")).toBe("true");
     act(() => history.forward());
-    expect(await screen.findByRole("button", { name: "routes.py 2 files · 9 symbols" })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "routes.py 2 files · 9 names" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "← Back to folders" })).toBeTruthy();
   });
 
@@ -661,11 +661,11 @@ describe("overview", () => {
   it("hides a box and its lines, keeps it hidden here and below it, and shows it again", async () => {
     const user = userEvent.setup();
     setup();
-    await screen.findByRole("button", { name: "app/api 2 files · 9 symbols" });
+    await screen.findByRole("button", { name: "app/api 2 files · 9 names" });
     const figure = () => screen.getByRole("figure", { name: "Dependencies between folders" });
     expect(figure().querySelectorAll("path.cx-mod-edge")).toHaveLength(1);
     await user.click(screen.getByRole("button", { name: "Hide app/api" }));
-    expect(screen.queryByRole("button", { name: "app/api 2 files · 9 symbols" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "app/api 2 files · 9 names" })).toBeNull();
     expect(figure().querySelectorAll("path.cx-mod-edge")).toHaveLength(0); // its line went with it
     expect(screen.getByText("2 folders · 0 dependencies")).toBeTruthy();
     const list = screen.getByRole("group", { name: "Hidden boxes" });
@@ -674,13 +674,13 @@ describe("overview", () => {
     expect(JSON.parse(localStorage.getItem("codeithax.overview.hidden.w1") ?? "[]")).toEqual(["app/api"]);
     // Files under a hidden folder are hidden too.
     await user.click(screen.getByRole("radio", { name: "Files" }));
-    await screen.findByRole("button", { name: "setup.py 2 files · 9 symbols" });
+    await screen.findByRole("button", { name: "setup.py 2 files · 9 names" });
     expect(screen.queryByRole("button", { name: /routes\.py/ })).toBeNull();
     expect(screen.queryByRole("button", { name: /views\.py/ })).toBeNull();
     await user.click(
       within(screen.getByRole("group", { name: "Hidden boxes" })).getByRole("button", { name: "Show app/api again" }),
     );
-    expect(await screen.findByRole("button", { name: "app/api/routes.py 2 files · 9 symbols" })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "app/api/routes.py 2 files · 9 names" })).toBeTruthy();
     expect(screen.queryByRole("group", { name: "Hidden boxes" })).toBeNull();
     expect(localStorage.getItem("codeithax.overview.hidden.w1")).toBeNull();
   });
@@ -688,19 +688,19 @@ describe("overview", () => {
   it("hides the root folder's files with its box at the Files level, and keeps focus near what changed", async () => {
     const user = userEvent.setup();
     setup();
-    await screen.findByRole("button", { name: "app/api 2 files · 9 symbols" });
+    await screen.findByRole("button", { name: "app/api 2 files · 9 names" });
     // By keys: focus the root box's ×, press it; focus moves to Show all, not to the page.
     screen.getByRole("button", { name: "Hide project root" }).focus();
     await user.keyboard("{Enter}");
     expect(document.activeElement).toBe(screen.getByRole("button", { name: "Show all" }));
     await user.click(screen.getByRole("button", { name: "Hide app/core" }));
     await user.click(screen.getByRole("radio", { name: "Files" }));
-    await screen.findByRole("button", { name: "app/api/routes.py 2 files · 9 symbols" });
+    await screen.findByRole("button", { name: "app/api/routes.py 2 files · 9 names" });
     expect(screen.queryByRole("button", { name: /^setup\.py / })).toBeNull();
     expect(screen.queryByRole("button", { name: /^__init__\.py / })).toBeNull();
     // Showing one again focuses the chip that takes its place; the last one, the drawing.
     await user.click(screen.getByRole("button", { name: "Show project root again" }));
-    expect(await screen.findByRole("button", { name: "setup.py 2 files · 9 symbols" })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "setup.py 2 files · 9 names" })).toBeTruthy();
     expect(document.activeElement).toBe(screen.getByRole("button", { name: "Show app/core again" }));
     await user.click(screen.getByRole("button", { name: "Show app/core again" }));
     await waitFor(() =>
@@ -711,7 +711,7 @@ describe("overview", () => {
   it("with no drawing to focus (the table view), showing the last hidden box focuses the view toggle", async () => {
     const user = userEvent.setup();
     setup();
-    await screen.findByRole("button", { name: "app/api 2 files · 9 symbols" });
+    await screen.findByRole("button", { name: "app/api 2 files · 9 names" });
     await user.click(screen.getByRole("button", { name: "Hide app/core" }));
     await user.click(screen.getByRole("button", { name: "Show as table" }));
     await user.click(screen.getByRole("button", { name: "Show app/core again" }));
@@ -725,7 +725,7 @@ describe("overview", () => {
 
   it("zooms one step per mouse notch, and a trackpad pinch's small steps add up to one", async () => {
     setup({ busy: true });
-    await screen.findByRole("button", { name: "hub 2 files · 9 symbols" });
+    await screen.findByRole("button", { name: "hub 2 files · 9 names" });
     const figure = screen.getByRole("figure", { name: "Dependencies between folders" });
     const level = () => screen.getByLabelText("Zoom level").textContent;
     const pinch = (deltaY: number) =>
@@ -753,13 +753,13 @@ describe("overview", () => {
   it("says when every box here is hidden, and Show all brings them back", async () => {
     const user = userEvent.setup();
     setup();
-    await screen.findByRole("button", { name: "app/api 2 files · 9 symbols" });
+    await screen.findByRole("button", { name: "app/api 2 files · 9 names" });
     for (const name of ["project root", "app/api", "app/core"])
       await user.click(screen.getByRole("button", { name: `Hide ${name}` }));
     expect(screen.getByText("Every box here is hidden: choose Show all to bring them back.")).toBeTruthy();
     expect(screen.queryByText("No code files here.")).toBeNull();
     await user.click(screen.getByRole("button", { name: "Show all" }));
-    expect(await screen.findByRole("button", { name: "app/core 2 files · 9 symbols" })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "app/core 2 files · 9 names" })).toBeTruthy();
   });
 
   it("makes the inspector wider by keys or Widen, keeps the width, and goes back to the default", async () => {
@@ -951,7 +951,7 @@ describe("overview", () => {
       if (document.querySelector('.cx-start-here[aria-busy="true"]')) busy = true;
     });
     watch.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["aria-busy"] });
-    await user.dblClick(screen.getByRole("button", { name: "app/api 2 files · 9 symbols" }));
+    await user.dblClick(screen.getByRole("button", { name: "app/api 2 files · 9 names" }));
     await waitFor(() => expect(screen.getByText("app/api/README.md")).toBeTruthy());
     watch.disconnect();
     expect(dropped).toBe(false);
@@ -975,7 +975,7 @@ describe("overview", () => {
   it("offers no way back to a folder of the workspace that was open before", async () => {
     const user = userEvent.setup();
     const { workspaces, client, letGo } = setup({ at: "/overview?path=app&level=folder" });
-    await user.dblClick(await screen.findByRole("button", { name: "api 2 files · 9 symbols" }));
+    await user.dblClick(await screen.findByRole("button", { name: "api 2 files · 9 names" }));
     expect(await screen.findByRole("button", { name: /^← Back to/ })).toBeTruthy();
     letGo();
     workspaces.splice(0, 1, { id: "w2", name: "other", root: "/o", watch: "off" });
@@ -986,7 +986,7 @@ describe("overview", () => {
   it("redraws only the lines a hover changes, not every box (NFR-04)", async () => {
     const user = userEvent.setup();
     setup({ busy: true });
-    const box = await screen.findByRole("button", { name: "f0 2 files · 9 symbols" });
+    const box = await screen.findByRole("button", { name: "f0 2 files · 9 names" });
     const before = { ...overviewDraws };
     await user.hover(box);
     await waitFor(() => expect(document.querySelectorAll(".cx-mod-edge-sel")).toHaveLength(1));
@@ -998,7 +998,7 @@ describe("overview", () => {
   it("does not redraw boxes that carry notes or bookmarks on a hover either", async () => {
     const user = userEvent.setup();
     setup({ marks: true });
-    const marked = await screen.findByRole("button", { name: "app/api 2 files · 9 symbols 1 open note 1 bookmark" });
+    const marked = await screen.findByRole("button", { name: "app/api 2 files · 9 names 1 open note 1 bookmark" });
     const before = overviewDraws.boxes;
     await user.hover(marked);
     await waitFor(() => expect(document.querySelectorAll(".cx-mod-edge-sel").length).toBeGreaterThan(0));
@@ -1007,7 +1007,7 @@ describe("overview", () => {
 
   it("opens the files of the folder a link names (?path=, Explorer's Show in Overview)", async () => {
     const requests = setup({ at: "/overview?path=app/api" });
-    expect(await screen.findByRole("button", { name: "routes.py 2 files · 9 symbols" })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "routes.py 2 files · 9 names" })).toBeTruthy();
     const last = requests.filter((u) => u.pathname.endsWith("/modules")).at(-1);
     expect([
       last?.searchParams.get("prefix"),
@@ -1020,9 +1020,9 @@ describe("overview", () => {
   it("exports the graph the view asked for: copies it as Mermaid, downloads DOT, and says when it fails (ADR-67)", async () => {
     const user = userEvent.setup();
     const requests = setup();
-    await screen.findByRole("button", { name: "app/api 2 files · 9 symbols" });
+    await screen.findByRole("button", { name: "app/api 2 files · 9 names" });
     await user.click(await screen.findByRole("button", { name: "Filters ▸" }));
-    await user.click(screen.getByRole("radio", { name: "Medium or high" }));
+    await user.click(screen.getByRole("radio", { name: "Sure or likely" }));
     await user.click(screen.getByRole("button", { name: "Export" }));
     const box = screen.getByRole("group", { name: "Export the graph" });
     await user.click(within(box).getByRole("button", { name: "Copy" }));
@@ -1077,7 +1077,7 @@ describe("overview", () => {
     // An opened cluster exports that cluster's files.
     await user.click(screen.getByRole("radio", { name: "Clusters" }));
     await user.dblClick(await screen.findByRole("button", { name: /^api routes/ }));
-    await screen.findByRole("button", { name: "lib/shapes.py 2 files · 9 symbols" });
+    await screen.findByRole("button", { name: "lib/shapes.py 2 files · 9 names" });
     await user.click(within(box).getByRole("radio", { name: "JSON" }));
     await user.click(within(box).getByRole("button", { name: "Copy" }));
     await within(box).findByText("Copied 3 nodes and 1 edge as JSON.");
@@ -1099,7 +1099,7 @@ describe("overview", () => {
       Object.defineProperty(HTMLElement.prototype, k, { configurable: true, get: () => v });
     try {
       setup();
-      await screen.findByRole("button", { name: "app/api 2 files · 9 symbols" });
+      await screen.findByRole("button", { name: "app/api 2 files · 9 names" });
       const canvas = screen.getByRole("figure", { name: "Dependencies between folders" });
       await waitFor(() => expect(screen.getByText(/wider than this pane: scroll sideways/)).toBeTruthy());
       expect(canvas.classList.contains("cx-more-right")).toBe(true);
@@ -1122,14 +1122,14 @@ describe("overview", () => {
   it("draws folders, lists the same dependencies as a table, and drills into a folder", async () => {
     const user = userEvent.setup();
     const requests = setup();
-    await screen.findByRole("button", { name: "app/api 2 files · 9 symbols" });
+    await screen.findByRole("button", { name: "app/api 2 files · 9 names" });
     expect(screen.getByRole("figure", { name: "Dependencies between folders" })).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "Show as table" }));
     const row = screen.getByRole("row", { name: /app\/api app\/core calls, imports 7/ });
     expect(row).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "Show as graph" }));
     await user.click(await screen.findByRole("button", { name: "Filters ▸" }));
-    await user.click(screen.getByRole("radio", { name: "High only" }));
+    await user.click(screen.getByRole("radio", { name: "Sure only" }));
     await waitFor(() =>
       expect(
         requests
@@ -1138,14 +1138,14 @@ describe("overview", () => {
           ?.searchParams.get("min_confidence"),
       ).toBe("high"),
     );
-    await user.dblClick(await screen.findByRole("button", { name: "app/api 2 files · 9 symbols" }));
+    await user.dblClick(await screen.findByRole("button", { name: "app/api 2 files · 9 names" }));
     await waitFor(() => {
       const last = requests.filter((u) => u.pathname.endsWith("/modules")).at(-1);
       expect([last?.searchParams.get("prefix"), last?.searchParams.get("level")]).toEqual(["app/api", "file"]);
     });
     const path = screen.getByRole("navigation", { name: "Path" });
     expect(within(path).getByRole("button", { name: "api" })).toBeTruthy();
-    expect(await screen.findByRole("button", { name: "routes.py 2 files · 9 symbols" })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "routes.py 2 files · 9 names" })).toBeTruthy();
     // An opened folder box lists its own files, as the box counts them, not those of its subfolders.
     expect(screen.queryByRole("button", { name: /app\/api\/v2\/views.py/ })).toBeNull();
     expect(
@@ -1171,7 +1171,7 @@ describe("overview", () => {
     const user = userEvent.setup();
     const { history } = setup({ marks: true });
     // A folder box counts only its own files' notes and bookmarks: app/api/v2 has a box of its own.
-    const box = await screen.findByRole("button", { name: "app/api 2 files · 9 symbols 1 open note 1 bookmark" });
+    const box = await screen.findByRole("button", { name: "app/api 2 files · 9 names 1 open note 1 bookmark" });
     expect(
       within(box)
         .getAllByRole("img")
@@ -1181,7 +1181,7 @@ describe("overview", () => {
       ["★1", false],
     ]);
     const v2 = screen.getByRole("button", {
-      name: "app/api/v2 2 files · 9 symbols 1 open note, 1 needing review 2 bookmarks, 1 needing review",
+      name: "app/api/v2 2 files · 9 names 1 open note, 1 needing review 2 bookmarks, 1 needing review",
     });
     expect(
       within(v2)
@@ -1192,8 +1192,8 @@ describe("overview", () => {
       ["★2", true],
     ]);
     // Files right in the project root are the "project root" box.
-    expect(screen.getByRole("button", { name: "project root 2 files · 9 symbols 1 open note" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "app/core 2 files · 9 symbols" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "project root 2 files · 9 names 1 open note" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "app/core 2 files · 9 names" })).toBeTruthy();
     // A file box counts its own.
     act(() => history.push("/overview?path=app%2Fapi&level=folder"));
     await user.click(screen.getByRole("radio", { name: "Files" }));
@@ -1207,11 +1207,11 @@ describe("overview", () => {
   it("opens the root folder as the files directly in the project root", async () => {
     const user = userEvent.setup();
     const requests = setup();
-    await user.dblClick(await screen.findByRole("button", { name: "project root 2 files · 9 symbols" }));
-    expect(await screen.findByRole("button", { name: "setup.py 2 files · 9 symbols" })).toBeTruthy();
+    await user.dblClick(await screen.findByRole("button", { name: "project root 2 files · 9 names" }));
+    expect(await screen.findByRole("button", { name: "setup.py 2 files · 9 names" })).toBeTruthy();
     // A name in the right-to-left box (its ellipsis is on the left) is isolated left to right, so the
     // underscores of __init__.py stay where they are.
-    const init = screen.getByRole("button", { name: "__init__.py 2 files · 9 symbols" });
+    const init = screen.getByRole("button", { name: "__init__.py 2 files · 9 names" });
     expect(init.querySelector(".cx-mod-name > bdi")?.textContent).toBe("__init__.py");
     expect(screen.queryByRole("button", { name: /app\/api\/routes.py/ })).toBeNull();
     expect(within(screen.getByRole("navigation", { name: "Path" })).getByText("/ files in the root")).toBeTruthy();
@@ -1222,7 +1222,7 @@ describe("overview", () => {
   it("shows the folders under a path, and words the truncation note for the view", async () => {
     const user = userEvent.setup();
     const requests = setup();
-    await screen.findByRole("button", { name: "app/api 2 files · 9 symbols" });
+    await screen.findByRole("button", { name: "app/api 2 files · 9 names" });
     act(() => requests.history.push("/overview?path=%2Fapp%2F&level=folder"));
     await waitFor(() => {
       const last = requests.filter((u) => u.pathname.endsWith("/modules")).at(-1);
@@ -1230,15 +1230,13 @@ describe("overview", () => {
     });
     expect(within(screen.getByRole("navigation", { name: "Path" })).getByRole("button", { name: "app" })).toBeTruthy();
     expect(
-      await screen.findByText(
-        /Only the 3 folders with the most symbols are shown\. Pick a folder in Files, then Folders/,
-      ),
+      await screen.findByText(/Only the 3 folders with the most code are shown\. Pick a folder in Files, then Folders/),
     ).toBeTruthy();
     // At file level there are no folder boxes on screen, so the note says how to reach them.
     await user.click(screen.getByRole("radio", { name: "Files" }));
     expect(
       await screen.findByText(
-        "Only the 2 files with the most symbols are shown. Switch to Folders and open a box, or pick a folder in Files, to see the files in it.",
+        "Only the 2 files with the most code are shown. Switch to Folders and open a box, or pick a folder in Files, to see the files in it.",
       ),
     ).toBeTruthy();
   });
@@ -1249,9 +1247,9 @@ describe("overview", () => {
     await screen.findByRole("button", { name: /^app\/api / });
     act(() => requests.history.push("/overview?path=app&level=folder"));
     await user.click(screen.getByRole("radio", { name: "Clusters" }));
-    const box = await screen.findByRole("button", { name: "api routes 2 files · 9 symbols" });
+    const box = await screen.findByRole("button", { name: "api routes 2 files · 9 names" });
     expect(box.getAttribute("title")).toBe("api routes, in app/api");
-    expect(screen.getByRole("button", { name: "shapes 2 files · 9 symbols" }).getAttribute("title")).toBe(
+    expect(screen.getByRole("button", { name: "shapes 2 files · 9 names" }).getAttribute("title")).toBe(
       "shapes, in the project root",
     );
     expect(screen.getByText(/Only the 2 largest clusters are shown/)).toBeTruthy();
@@ -1261,7 +1259,7 @@ describe("overview", () => {
     await user.click(screen.getByRole("button", { name: "Show as table" }));
     expect(screen.getByRole("row", { name: /api routes shapes calls 4/ })).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "Show as graph" }));
-    await user.dblClick(screen.getByRole("button", { name: "api routes 2 files · 9 symbols" }));
+    await user.dblClick(screen.getByRole("button", { name: "api routes 2 files · 9 names" }));
     // An opened cluster lists all its files, wherever they are.
     expect(await screen.findByRole("button", { name: /^lib\/shapes.py / })).toBeTruthy();
     const files = requests.filter((u) => u.searchParams.get("cluster")).at(-1);
@@ -1272,17 +1270,17 @@ describe("overview", () => {
     expect(crumbs.textContent).toBe("Project / Clusters / api routes");
     // Back returns to the clusters under the path the cluster was opened from, as the Clusters crumb does.
     await user.click(screen.getByRole("button", { name: "← Back to clusters" }));
-    expect(await screen.findByRole("button", { name: "api routes 2 files · 9 symbols" })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "api routes 2 files · 9 names" })).toBeTruthy();
     expect(
       requests
         .filter((u) => u.searchParams.get("level") === "cluster")
         .at(-1)
         ?.searchParams.get("prefix"),
     ).toBe("app");
-    await user.dblClick(screen.getByRole("button", { name: "api routes 2 files · 9 symbols" }));
+    await user.dblClick(screen.getByRole("button", { name: "api routes 2 files · 9 names" }));
     await screen.findByRole("button", { name: /^lib\/shapes.py / });
     await user.click(within(crumbs).getByRole("button", { name: "Clusters" }));
-    expect(await screen.findByRole("button", { name: "api routes 2 files · 9 symbols" })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "api routes 2 files · 9 names" })).toBeTruthy();
     expect(
       requests
         .filter((u) => u.searchParams.get("level") === "cluster")
@@ -1296,7 +1294,7 @@ describe("overview", () => {
     const { patches } = setup();
     await screen.findByRole("button", { name: /^app\/api / });
     await user.click(screen.getByRole("radio", { name: "Clusters" }));
-    await user.dblClick(await screen.findByRole("button", { name: "api routes 2 files · 9 symbols" }));
+    await user.dblClick(await screen.findByRole("button", { name: "api routes 2 files · 9 names" }));
     const panel = await screen.findByRole("region", { name: "This cluster" });
     const field = within(panel).getByRole("textbox", { name: "Cluster name" });
     expect((field as HTMLInputElement).value).toBe("api routes");
@@ -1324,14 +1322,14 @@ describe("overview", () => {
     );
     expect(crumbs.textContent).toBe("Project / Clusters / api routes");
     await user.click(within(crumbs).getByRole("button", { name: "Clusters" }));
-    expect(await screen.findByRole("button", { name: "api routes 2 files · 9 symbols" })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "api routes 2 files · 9 names" })).toBeTruthy();
   });
 
   it("stays where the person went when a cluster's new name is confirmed after they left it", async () => {
     const user = userEvent.setup();
     const { patches, history, letGo } = setup();
     await user.click(await screen.findByRole("radio", { name: "Clusters" }));
-    await user.dblClick(await screen.findByRole("button", { name: "api routes 2 files · 9 symbols" }));
+    await user.dblClick(await screen.findByRole("button", { name: "api routes 2 files · 9 names" }));
     const panel = await screen.findByRole("region", { name: "This cluster" });
     const field = within(panel).getByRole("textbox", { name: "Cluster name" });
     await user.clear(field);
@@ -1342,7 +1340,7 @@ describe("overview", () => {
     );
     letGo();
     // The clusters carry the new name; the address opens none of them again.
-    expect(await screen.findByRole("button", { name: "slow 2 files · 9 symbols" })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "slow 2 files · 9 names" })).toBeTruthy();
     expect(history.location.search).not.toContain("cluster=");
   });
 
@@ -1351,7 +1349,7 @@ describe("overview", () => {
     setup({ clustersFail: true });
     await screen.findByRole("button", { name: /^app\/api / });
     await user.click(screen.getByRole("radio", { name: "Clusters" }));
-    await user.dblClick(await screen.findByRole("button", { name: "api routes 2 files · 9 symbols" }));
+    await user.dblClick(await screen.findByRole("button", { name: "api routes 2 files · 9 names" }));
     const inspector = screen.getByRole("complementary", { name: "Inspector" });
     expect(await within(inspector).findByText(/Could not load the clusters\. .*disk full/)).toBeTruthy();
     expect(within(inspector).queryByRole("textbox", { name: "Cluster name" })).toBeNull();
@@ -1362,7 +1360,7 @@ describe("overview", () => {
     setup();
     await screen.findByRole("button", { name: /^app\/api / });
     await user.click(screen.getByRole("radio", { name: "Clusters" }));
-    await user.dblClick(await screen.findByRole("button", { name: "shapes 2 files · 9 symbols" }));
+    await user.dblClick(await screen.findByRole("button", { name: "shapes 2 files · 9 names" }));
     expect(
       await screen.findByText(/Could not load this cluster's files: the clusters may have changed\./),
     ).toBeTruthy();
@@ -1371,7 +1369,7 @@ describe("overview", () => {
     expect(await within(inspector).findByText("This cluster is gone: the clusters were computed again.")).toBeTruthy();
     expect(within(inspector).queryByRole("textbox", { name: "Cluster name" })).toBeNull();
     await user.click(screen.getByRole("button", { name: "Show the clusters again" }));
-    expect(await screen.findByRole("button", { name: "api routes 2 files · 9 symbols" })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "api routes 2 files · 9 names" })).toBeTruthy();
   });
 
   it("shows the clusters under a path, and tells apart clusters with one name", async () => {
@@ -1379,13 +1377,13 @@ describe("overview", () => {
     const requests = setup();
     await screen.findByRole("button", { name: /^app\/api / });
     await user.click(screen.getByRole("radio", { name: "Clusters" }));
-    await screen.findByRole("button", { name: "api routes 2 files · 9 symbols" });
+    await screen.findByRole("button", { name: "api routes 2 files · 9 names" });
     act(() => requests.history.push("/overview?path=dup&level=cluster"));
-    expect(await screen.findByRole("button", { name: "shapes (dup/a) 2 files · 9 symbols" })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "shapes (dup/a) 2 files · 9 names" })).toBeTruthy();
     // Two that share their folder too are numbered.
-    expect(screen.getByRole("button", { name: "shapes (project root, 1 of 2) 2 files · 9 symbols" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "shapes (project root, 2 of 2) 2 files · 9 symbols" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "io 2 files · 9 symbols" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "shapes (project root, 1 of 2) 2 files · 9 names" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "shapes (project root, 2 of 2) 2 files · 9 names" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "io 2 files · 9 names" })).toBeTruthy();
     const last = requests.filter((u) => u.pathname.endsWith("/graph/modules")).at(-1);
     expect(last?.searchParams.get("level")).toBe("cluster");
     expect(last?.searchParams.get("prefix")).toBe("dup");

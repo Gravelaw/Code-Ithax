@@ -43,7 +43,7 @@ export function SymbolCode({
   });
   const { note, goTo } = useDefinition(ws, { id, path: s?.path ?? "" }, onSelect);
   const { tests, measured, marks } = useLineMarks(ws, id, s);
-  if (detail.isError) return <p className="cx-empty">Could not load this symbol. {detail.error.message}</p>;
+  if (detail.isError) return <p className="cx-empty">Could not load this code. {detail.error.message}</p>;
   if (!s) return <p className="cx-faint cx-wait">Loading.</p>;
   return (
     <section className="cx-symbol-code" aria-label="Its code">

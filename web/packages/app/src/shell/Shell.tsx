@@ -32,10 +32,10 @@ import { TutorialCard, useStartTutorial } from "./TutorialCard.tsx";
 import "./shell.css";
 import { isFile, nameOf, num, plural } from "@codeithax/ui-core/views/words.ts";
 
-type NavItem = { to: NonNullable<LinkProps["to"]>; label: string; count?: Counted };
+type NavItem = { to: NonNullable<LinkProps["to"]>; label: string; count?: Counted; also?: string };
 
 /** The screens, in groups by what the person is doing (Screens.md "The shell"): reading code, checking a
- * change, what they kept, and the project's own upkeep, which stays folded until opened or shown. */
+ * change, what they kept, and the project's own upkeep. The last two stay folded until opened or shown. */
 const GROUPS: readonly { name: string; folded?: true; items: readonly NavItem[] }[] = [
   {
     name: "Explore",
@@ -50,13 +50,13 @@ const GROUPS: readonly { name: string; folded?: true; items: readonly NavItem[] 
     name: "Check",
     items: [
       { to: "/tests", label: "Tests", count: "tests" },
-      { to: "/impact", label: "Impact" },
-      { to: "/changes", label: "Changes" },
+      { to: "/changes", label: "Changes", also: "/impact" }, // one question in two parts (ChangeParts)
       { to: "/errors", label: "Errors", count: "errors" },
     ],
   },
   {
     name: "Keep",
+    folded: true,
     items: [
       { to: "/notes", label: "Notes", count: "notes" },
       { to: "/bookmarks", label: "Bookmarks" },
@@ -75,8 +75,10 @@ const GROUPS: readonly { name: string; folded?: true; items: readonly NavItem[] 
     ],
   },
 ];
-const NAV: readonly NavItem[] = GROUPS.flatMap((g) => g.items);
-const FOLD_KEY = "codeithax.projectGroupOpen";
+const NAV: readonly NavItem[] = [...GROUPS.flatMap((g) => g.items), { to: "/impact", label: "Impact" }];
+/** Whether a screen's link leads to the screen shown. */
+const isAt = (n: NavItem, path: string) => path.startsWith(n.to) || (n.also !== undefined && path.startsWith(n.also));
+const foldKey = (group: string) => `codeithax.${group.toLowerCase()}GroupOpen`;
 /** The navigation rail folds away, as a chat app's sidebar does, kept in the browser. */
 export const NAV_OPEN_KEY = "codeithax.navOpen";
 
@@ -284,8 +286,8 @@ function RailLists({ ws, trail }: { ws: string; trail: Visit[] }) {
         </section>
       )}
       {recent.length > 0 && (
-        <section className="cx-rail-list" aria-label="Recent symbols">
-          <h2 className="cx-rail-heading">Recent symbols</h2>
+        <section className="cx-rail-list" aria-label="Recent">
+          <h2 className="cx-rail-heading">Recent</h2>
           {recent.map((v) => (
             <Link key={v.id} {...visitLink(v)} className="cx-nav-item cx-mono" title={v.path}>
               {visitName(v)}
@@ -311,7 +313,7 @@ function NavGroup({
   counts: Record<Counted, number | undefined>;
 }) {
   const path = useRouterState({ select: (s) => s.location.pathname });
-  const [kept, setKept] = useState(() => localStorage.getItem(FOLD_KEY) === "1");
+  const [kept, setKept] = useState(() => localStorage.getItem(foldKey(name)) === "1");
   const here = items.some((n) => path.startsWith(n.to));
   const open = !folded || kept || here;
   const links = items.map((n) => {
@@ -319,7 +321,7 @@ function NavGroup({
     return (
       <Tip key={n.to} text={HELP[n.label]?.what} placement="right">
         <Focusable>
-          <Link to={n.to} className="cx-nav-item" activeProps={{ "aria-current": "page" }}>
+          <Link to={n.to} className="cx-nav-item" aria-current={isAt(n, path) ? "page" : undefined}>
             {n.label}
             {n.count && count !== undefined && count > 0 && (
               <span className="cx-nav-count" title={COUNT_TITLE[n.count](count)}>
@@ -344,7 +346,7 @@ function NavGroup({
             aria-controls={id}
             disabled={here}
             onClick={() => {
-              localStorage.setItem(FOLD_KEY, kept ? "0" : "1");
+              localStorage.setItem(foldKey(name), kept ? "0" : "1");
               setKept(!kept);
             }}
           >
@@ -405,7 +407,7 @@ function MenuBar({ counts }: { counts: Record<Counted, number | undefined> }) {
               return (
                 <Tip key={n.to} text={HELP[n.label]?.what}>
                   <Focusable>
-                    <Link to={n.to} className="cx-menubar-item" activeProps={{ "aria-current": "page" }}>
+                    <Link to={n.to} className="cx-menubar-item" aria-current={isAt(n, path) ? "page" : undefined}>
                       {n.label}
                       {n.count && count !== undefined && count > 0 && (
                         <span className="cx-nav-count" title={COUNT_TITLE[n.count](count)}>
@@ -563,7 +565,7 @@ export function Shell() {
           )}
         </span>
         <button type="button" className="cx-search" onClick={() => setPaletteOpen(true)}>
-          <span>Go to symbol, file or command</span>
+          <span>Go to a function, file or command</span>
           <kbd className="cx-kbd">{paletteKey}</kbd>
         </button>
         <Button className="cx-button cx-help-open" onPress={() => setHelpOpen(true)}>

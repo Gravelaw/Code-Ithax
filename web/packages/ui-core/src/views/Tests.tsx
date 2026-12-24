@@ -9,6 +9,7 @@ import type { TestRow } from "../model.ts";
 import { useWorkspace } from "../workspace.ts";
 import { among, useAddress, useTyped } from "./address.ts";
 import { Beside, CodeBeside } from "./explorer/Beside.tsx";
+import { unsure } from "./explorer/Evidence.tsx";
 import { OpenInEditor } from "./explorer/OpenInEditor.tsx";
 import { FolderFilter } from "./FolderFilter.tsx";
 import { useFilesSide, useFollow } from "./files/FilesPane.tsx";
@@ -331,7 +332,7 @@ function LinkedSymbols({ ws, id, onSymbol }: { ws: string; id: string; onSymbol:
         Tests these <span className="cx-faint">{num(rows.length)}</span>
       </h3>
       {rows.length === 0 ? (
-        <p className="cx-faint">No symbol is linked to this test yet.</p>
+        <p className="cx-faint">No code is linked to this test yet.</p>
       ) : (
         <ul className="cx-rel-list">
           {rows.map((r) => {
@@ -342,7 +343,7 @@ function LinkedSymbols({ ws, id, onSymbol }: { ws: string; id: string; onSymbol:
                 <button type="button" className="cx-edge-row" onClick={() => onSymbol(r.id)}>
                   <span className="cx-mono">{r.name}</span>
                   {r.path && <span className="cx-faint">{r.path}</span>}
-                  {r.confidence && <span className="cx-faint">{r.confidence} confidence</span>}
+                  {r.confidence && <span className="cx-faint">{unsure(r)}</span>}
                   {pct !== undefined && (
                     <span className="cx-cover">
                       <span className="cx-cover-bar" aria-hidden="true">

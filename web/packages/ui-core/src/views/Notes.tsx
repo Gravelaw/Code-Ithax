@@ -42,7 +42,7 @@ export function noteMatches(n: Note, search: string): boolean {
 
 /** The file of a note's symbol (`py:app/a.py:Shape.area` is in `app/a.py`) and its line, when known. */
 function placeOf(n: Note): string {
-  if (!n.anchor_symbol) return "no symbol";
+  if (!n.anchor_symbol) return "no code";
   const file = n.anchor_symbol.split(":")[1] ?? "";
   const line = n.block_lines?.[0];
   return `${file}${line ? `:${line}` : ""}`;
@@ -229,7 +229,7 @@ export function NotesScreen() {
           onChange={(to) => void set({ show: to === "open" ? undefined : to })}
         />
         <SearchField aria-label="Search notes" className="cx-field cx-note-search" {...typed}>
-          <Input className="cx-input" placeholder="Search text, tags, authors, symbols and files" />
+          <Input className="cx-input" placeholder="Search text, tags, authors, functions and files" />
         </SearchField>
         <FolderFilter ws={ws} value={prefix} onChange={(p) => void set({ in: p || undefined })} />
       </div>
@@ -238,7 +238,7 @@ export function NotesScreen() {
         <p className="cx-empty">
           {search.trim()
             ? `No note here holds “${search.trim()}”.`
-            : "No notes match. Add one from a symbol's Notes tab in the Explorer."}
+            : "No notes match. Add one from a function's Notes tab in the Explorer."}
         </p>
       )}
       <ul className="cx-note-cards" aria-label="Notes">

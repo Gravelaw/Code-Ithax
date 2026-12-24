@@ -70,8 +70,8 @@ describe("the key under a drawing", () => {
 
   it("says what a dotted line is, also when every line is dotted", () => {
     expect(words([{ kind: "reads", sureness: "guess", disputed: true }])).toEqual([
-      "Guess: only the name matches",
-      "Disputed: a closer check of the call could not confirm it",
+      "A guess: only the name matches",
+      "Not confirmed: a closer check of the call could not confirm it",
       "reads, writes or names it",
     ]);
   });

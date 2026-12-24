@@ -170,7 +170,7 @@ describe("live updates", () => {
       workspace: "w1",
       data: { id: "p7", progress: 0.3 },
     });
-    await waitFor(() => expect(footer.textContent).toContain("Checking calls with Jedi 30% after indexing"));
+    await waitFor(() => expect(footer.textContent).toContain("Checking Python calls 30% after indexing"));
   });
 
   it("does not bring back a job that ended while the job list was loading", async () => {
@@ -193,7 +193,7 @@ describe("live updates", () => {
       await held;
     });
     // The other job in the same list shows once the list is applied; only then is j1's absence meaningful.
-    await waitFor(() => expect(footer.textContent).toContain("Checking calls with Jedi 50%"));
+    await waitFor(() => expect(footer.textContent).toContain("Checking Python calls 50%"));
     expect(footer.textContent).not.toContain("Indexing");
   });
 
@@ -213,7 +213,7 @@ describe("live updates", () => {
     status = 200;
     jobs.push({ id: "p7", type: "precise", state: "running", progress: 0.3, detail: null, started_by: "system" });
     s.emit({ seq: 3, type: "job.progress", workspace: "w1", data: { id: "p7", progress: 0.4 } });
-    await waitFor(() => expect(footer.textContent).toContain("Checking calls with Jedi 40%"));
+    await waitFor(() => expect(footer.textContent).toContain("Checking Python calls 40%"));
   });
 });
 

@@ -22,7 +22,7 @@ type Series = {
  * divide), which leaves a gap rather than a zero. */
 const SERIES: Series[] = [
   { label: "Code lines", value: (s) => s.app.code, show: num },
-  { label: "Symbols", value: (s) => s.symbols, show: num },
+  { label: "Functions and classes", value: (s) => s.symbols, show: num },
   { label: "Tests found", value: (s) => s.test_counts?.discovered ?? null, show: num },
   {
     label: "Failing tests",

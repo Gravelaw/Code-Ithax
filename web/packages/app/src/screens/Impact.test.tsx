@@ -182,7 +182,7 @@ describe("impact", () => {
       "function main main.py · 2 calls away from area",
     ]);
     // Two routes on one view are two rows, told apart by their route.
-    expect(rows("Entry points")).toEqual([
+    expect(rows("Where it starts")).toEqual([
       "main shapes · 2 calls away from area",
       "list_shapes GET /shapes · 2 calls away from area",
       "list_shapes GET /all · 2 calls away from area",
@@ -192,10 +192,8 @@ describe("impact", () => {
       "test_area tests/test_area.py Ran the changed code · areacoverage out of date",
       "test_main tests/test_main.py Tests a caller · main",
     ]);
-    expect(screen.getByText("Not in the index, so not followed: notes.txt.")).toBeTruthy();
-    expect(
-      screen.getByText("Not everything is shown: a limit cut the changed symbols, callers or tests."),
-    ).toBeTruthy();
+    expect(screen.getByText("Not read as code, so not followed: notes.txt.")).toBeTruthy();
+    expect(screen.getByText("Not everything is shown: a limit cut the changed code, callers or tests.")).toBeTruthy();
     expect(screen.getByText("1 changed · 2 tests to run")).toBeTruthy();
     // Fewer calls up asks again.
     await user.selectOptions(screen.getByRole("combobox", { name: "Callers up to" }), "1");
@@ -241,20 +239,22 @@ describe("impact", () => {
     const user = userEvent.setup();
     const { history } = app("/impact", { result: { ...RESULT, changed: [], removed: [], tests: [] } });
     expect(await screen.findByText(/^You have no uncommitted changes to a function/)).toBeTruthy();
+    // The search is open by itself: no button that would only seem to close it.
+    expect(screen.queryByRole("button", { name: "a function" })).toBeNull();
     // Nothing is weighed, so no list says that nothing was found.
     expect(screen.queryByRole("region", { name: "Tests to run" })).toBeNull();
-    await user.type(screen.getByLabelText("Find a symbol"), "area");
+    await user.type(screen.getByLabelText("Find a function or class"), "area");
     await user.click(await screen.findByRole("option", { name: /area/ }));
     await waitFor(() => expect(new URLSearchParams(history.location.search).get("symbol")).toBe("py:app/area.py:area"));
     expect(await screen.findByText("Impact of", { exact: false })).toBeTruthy();
-    expect(screen.queryByLabelText("Find a symbol")).toBeNull();
+    expect(screen.queryByLabelText("Find a function or class")).toBeNull();
     // Another one is a press away.
     await user.click(screen.getByRole("button", { name: "another function" }));
-    expect(screen.getByLabelText("Find a symbol")).toBeTruthy();
+    expect(screen.getByLabelText("Find a function or class")).toBeTruthy();
     cleanup();
     app("/impact", { status: 400, code: "not_git" });
     expect(await screen.findByText(/^This folder is not in a git repository/)).toBeTruthy();
-    expect(screen.getByLabelText("Find a symbol")).toBeTruthy();
+    expect(screen.getByLabelText("Find a function or class")).toBeTruthy();
     expect(screen.queryByText(/Could not work out/)).toBeNull();
   });
 
@@ -294,10 +294,10 @@ describe("impact", () => {
     expect(await screen.findByText("No test is linked to this change or its callers.")).toBeTruthy();
     expect(impacts().at(-1)?.body).toMatchObject({ symbol_id: "py:app/area.py:area", diff: "" });
     expect(screen.queryByRole("textbox", { name: "Diff" })).toBeNull();
-    expect(screen.getByText("The change touches no indexed symbol.")).toBeTruthy();
+    expect(screen.getByText("The change touches no function, class or other code.")).toBeTruthy();
     expect(screen.getByText("Nothing calls or reads the changed code.")).toBeTruthy();
     expect(screen.queryByText(/could not be followed/)).toBeNull();
-    expect(screen.getByText("No entry point reaches the changed code.")).toBeTruthy();
+    expect(screen.getByText("Nothing the program starts with reaches the changed code.")).toBeTruthy();
     // Callers up to sits beside the symbol too, and asks again for that symbol.
     await user.selectOptions(screen.getByRole("combobox", { name: "Callers up to" }), "1");
     await waitFor(() => expect(impacts().at(-1)?.body).toMatchObject({ symbol_id: "py:app/area.py:area", depth: 1 }));
@@ -371,7 +371,7 @@ describe("impact", () => {
     expect(await screen.findByText("No confirmed caller.")).toBeTruthy();
     expect(screen.queryByText(/^Nothing calls/)).toBeNull();
     expect(screen.getByText("No test is linked to this change or its confirmed callers.")).toBeTruthy();
-    expect(screen.getByText("No confirmed path from an entry point reaches the changed code.")).toBeTruthy();
+    expect(screen.getByText("No confirmed path from where the program starts reaches the changed code.")).toBeTruthy();
     expect(screen.getByText(/^9 possible callers are left out/)).toBeTruthy();
     expect(impacts().at(-1)?.body).toMatchObject({ min_confidence: "medium", include_disputed: false });
     await user.click(screen.getByRole("button", { name: "Include them" }));
@@ -385,7 +385,7 @@ describe("impact", () => {
 
   it("says when the symbol is gone, or the impact could not be worked out", async () => {
     app("/impact?symbol=py%3Aapp%2Farea.py%3Agone", { status: 404 });
-    expect(await screen.findByText("This symbol is no longer in the index.")).toBeTruthy();
+    expect(await screen.findByText("This function or class is no longer in the project.")).toBeTruthy();
     cleanup();
     app("/impact?symbol=py%3Aapp%2Farea.py%3Aarea", { status: 500 });
     expect(await screen.findByText(/Could not work out the impact/)).toBeTruthy();
@@ -436,6 +436,6 @@ describe("impact", () => {
         .getAllByRole("listitem")
         .map((li) => li.textContent),
     ).toEqual(["perimeter py:app/area.py:perimeter removed"]);
-    expect(screen.queryByText("The change touches no indexed symbol.")).toBeNull();
+    expect(screen.queryByText("The change touches no function, class or other code.")).toBeNull();
   });
 });

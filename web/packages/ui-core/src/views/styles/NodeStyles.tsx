@@ -116,7 +116,7 @@ function StyleEditor({ ws, id }: { ws: string; id: string }) {
       }}
       onChange={() => setEdited(true)}
     >
-      <p className="cx-faint">Shown on this symbol in the graph and the file tree, for this workspace.</p>
+      <p className="cx-faint">Shown on it in the graph and the file tree, for this workspace.</p>
       {/* While a write is under way the fields wait, so nothing typed then is replaced by the stored style. */}
       <fieldset className="cx-style-fields" disabled={busy}>
         <label className="cx-field-label">
@@ -126,7 +126,7 @@ function StyleEditor({ ws, id }: { ws: string; id: string }) {
             value={label}
             maxLength={MAX_LABEL}
             onChange={(e) => setLabel(e.target.value)}
-            placeholder="for example Entry point"
+            placeholder="for example Start here"
           />
         </label>
         <label className="cx-check">

@@ -23,7 +23,7 @@ export function SymbolFlows({ ws, id, filters }: { ws: string; id: string; filte
   const hidden = useHiddenCalls(ws, id, { ...filters, kinds: ["calls"] });
   const flows = trace.data?.flows ?? [];
   return (
-    <section aria-label="Flows through this symbol">
+    <section aria-label="Flows through this">
       <label className="cx-field-label">
         Calls deep
         <select className="cx-input" value={depth} onChange={(e) => setDepth(Number(e.target.value))}>
@@ -37,7 +37,7 @@ export function SymbolFlows({ ws, id, filters }: { ws: string; id: string; filte
       {trace.isError && <p className="cx-empty">Could not find the flows. {trace.error.message}</p>}
       {trace.data && flows.length === 0 && (
         <p className="cx-empty">
-          {`No ${hidden > 0 ? "confirmed flow from an entry point" : "entry point"} reaches this symbol within ${plural(depth, "call")}.`}
+          {`No ${hidden > 0 ? "confirmed flow from where the program starts" : "place where the program starts"} reaches this within ${plural(depth, "call")}.`}
         </p>
       )}
       {trace.data && <DisputedNote count={hidden} />}
@@ -64,7 +64,7 @@ export function SymbolFlows({ ws, id, filters }: { ws: string; id: string; filte
                 <span className="cx-faint">
                   {f.entry.detail ? `${f.entry.detail} · ` : ""}
                   {calls === 0
-                    ? "is the entry point"
+                    ? "is where it starts"
                     : `${plural(calls, f.edges.some((e) => e.passed) ? "step" : "call")} away`}
                   {f.confirmed ? " · run by a test" : ""}
                 </span>

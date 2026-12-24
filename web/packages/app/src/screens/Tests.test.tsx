@@ -896,9 +896,7 @@ describe("Tests screen", () => {
     const linked = await within(inspector).findByRole("region", { name: "Tests these" });
     const asked = seen.filter((x) => x.url.pathname.endsWith("/tests/links")).at(-1)?.url.searchParams;
     expect(asked?.get("test")).toBe("pytest:tests/test_area.py::test_total");
-    expect(
-      await within(linked).findByRole("button", { name: /total_area.*high confidence.*50% of its lines run/ }),
-    ).toBeTruthy();
+    expect(await within(linked).findByRole("button", { name: /total_area.*50% of its lines run/ })).toBeTruthy();
     // A covered symbol the links do not name is shown by its id, with its bar.
     expect(within(linked).getByRole("button", { name: /py:app\/area\.py:helper.*100% of its lines run/ })).toBeTruthy();
     // Measure coverage starts a coverage job for this test.
@@ -909,11 +907,11 @@ describe("Tests screen", () => {
     // A test with no symbol of its own still lists what its class is linked to.
     await user.click(screen.getByRole("button", { name: /test_scale\[2\]/ }));
     const byClass = await within(inspector).findByRole("region", { name: "Tests these" });
-    expect(await within(byClass).findByRole("button", { name: /Shape.*medium confidence/ })).toBeTruthy();
+    expect(await within(byClass).findByRole("button", { name: /Shape.*likely/ })).toBeTruthy();
     expect(await within(byClass).findByText("The last coverage run reached no project code.")).toBeTruthy();
     // A test the server links to nothing (404) says so instead of failing.
     await user.click(screen.getByRole("button", { name: /test_read/ }));
-    expect(await within(inspector).findByText("No symbol is linked to this test yet.")).toBeTruthy();
+    expect(await within(inspector).findByText("No code is linked to this test yet.")).toBeTruthy();
     expect(within(inspector).getByText("Coverage not measured yet.")).toBeTruthy();
     // A file that failed to collect has no test name of its own.
     await user.click(screen.getByRole("button", { name: "(collecting the file)" }));
@@ -1039,9 +1037,9 @@ describe("Tests screen", () => {
     // Each line names its ends, result and confidence on hover; the line's look says how sure it is
     // (the last class above), and nothing is written on it.
     expect([...map.querySelectorAll("path title")].map((t) => t.textContent)).toEqual([
-      "test_total → area · Passed · linked by coverage, a call, high confidence",
-      "test_total → Shape.scale · Passed · linked by its name, low confidence",
-      "TestShape::test_scale[2] → Shape.scale · Failed · linked by coverage, medium confidence",
+      "test_total → area · Passed · linked by coverage, a call",
+      "test_total → Shape.scale · Passed · linked by its name, a guess",
+      "TestShape::test_scale[2] → Shape.scale · Failed · linked by coverage, likely",
     ]);
     expect(map.querySelector(".cx-tmap-wires")?.querySelector("span, text")).toBeNull();
     expect(
@@ -1081,10 +1079,10 @@ describe("Tests screen", () => {
         .getAllByRole("row")
         .map((r) => r.textContent),
     ).toEqual([
-      "TestResultFunctionLinked byConfidence",
-      "test_totalFailedareacoverage, a callhigh",
-      "test_totalFailedShape.scaleits namelow",
-      "TestShape::test_scale[2]FailedShape.scalecoveragemedium",
+      "TestResultFunctionLinked byHow sure",
+      "test_totalFailedareacoverage, a callsure",
+      "test_totalFailedShape.scaleits namea guess",
+      "TestShape::test_scale[2]FailedShape.scalecoveragelikely",
     ]);
     await user.click(within(map).getByRole("button", { name: "Show as table" }));
     // A test opens in the inspector; a function on the Explorer.
@@ -1191,7 +1189,9 @@ describe("Tests screen", () => {
     await user.click(await screen.findByRole("button", { name: /test_total/ }));
     await user.click(screen.getByRole("button", { name: "Open in editor" }));
     const popover = await screen.findByRole("dialog", { name: "Open in editor" });
-    expect(await within(popover).findByText("This file is not in the index any more. Re-index to check.")).toBeTruthy();
+    expect(
+      await within(popover).findByText("This file is not in the project any more. Re-index to check."),
+    ).toBeTruthy();
   });
 
   it("shows any other 404 from the test's links as an error, not as no links", async () => {

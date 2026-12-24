@@ -36,3 +36,7 @@ const LANG: Record<string, string> = {
 
 /** A language in words. */
 export const langName = (lang: string): string => LANG[lang] ?? lang;
+
+/** The version typed in a compare form, empty for the last commit (git's HEAD); and a version in words. */
+export const revOf = (typed: string): string => typed.trim() || "HEAD";
+export const sayRev = (rev: string): string => (rev === "HEAD" ? "the last commit" : rev);

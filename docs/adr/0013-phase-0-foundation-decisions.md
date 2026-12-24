@@ -92,6 +92,13 @@ Jupyter extension finds no server. The VS Code extension checks the proof too (f
 that holds Code-Ithax's data folder is refused to agents as well. What the proof rules out is only a
 stranger on the port; a process of the same user that reads the discovery file still has the token.
 
+Addendum 3 (owner, 2026-12-24): opening the Tests screen of a trusted workspace that lists no tests starts test
+discovery, once per page load, where it waited for a press of Find tests. This runs project code (for a CMake
+project, a configure and a build), as marking the workspace as trusted allows. It holds for the web app and for
+the app in the VS Code panel, which are one screen. VS Code's own Testing view still starts nothing when it opens
+(ADR-60, addendum 2): VS Code can show that view without the person asking for tests. An untrusted workspace is
+never looked through; the client asks only when the server says it is trusted, and the server checks again.
+
 ## ADR-19 Two-way messages on the WebSocket
 
 The `/api/v1/events` WebSocket carries server events and server-to-client requests. On connect, a
@@ -3267,10 +3274,10 @@ helper in `benchmarks/` with any other name. Ruled out: reading `asv.conf.json` 
   links count: a README that names files in plain text, or another format (`README.rst`), gives no
   steps. Ruled out: indexing Markdown, guessing a reading order from file names, and an LLM-written
   tour (summaries, ADR-73, stay the way to get prose).
-- Addendum (2026-12-24): for the project, the answer also gives `about`, the README's first paragraph of
-  prose as plain text (headings, badges, images, quotes, lists, tables and code skipped; cut near 300
-  characters; empty when there is none), so the first screen says what the project is. It is the
-  project's own text, shown as text, never as HTML.
+- Addendum (2026-12-24): the answer also gives `about`, the first paragraph of prose in the folder's README
+  (the project's for path '') as plain text: headings, badges, images, quotes, lists, tables and code skipped;
+  looked for in the first 8,000 characters; cut near 300; empty when there is none. The Explorer's first
+  screen shows the project's. It is the project's own text, shown as text, never as HTML.
 
 ## ADR-81 Jedi runs in a worker process of its own
 

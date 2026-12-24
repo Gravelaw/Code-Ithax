@@ -141,7 +141,7 @@ function FileSummary(props: { ws: string; file: FileItem | undefined; path: stri
         {outline.data ? (
           `${plural(count, "function, class or other name", "functions, classes and other names")} in it`
         ) : outline.isError ? (
-          "Could not load its symbols."
+          "Could not load what is in it."
         ) : (
           <span className="cx-wait">Loading its symbols.</span>
         )}

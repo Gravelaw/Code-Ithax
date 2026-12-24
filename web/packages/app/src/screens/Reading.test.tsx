@@ -359,7 +359,7 @@ describe("Reading mode", () => {
     await user.keyboard("{Control>}k{/Control}");
     let dialog = await screen.findByRole("dialog", { name: "Command palette" });
     await user.keyboard(">read");
-    await user.click(within(dialog).getByRole("menuitem", { name: "Read the open symbol in Reading mode" }));
+    await user.click(within(dialog).getByRole("menuitem", { name: "Read the open code in Reading mode" }));
     expect(await screen.findByRole("article", { name: "Reading compute_total" })).toBeTruthy();
     expect(new URLSearchParams(history.location.search).get("symbol")).toBe(ID);
     cleanup();
@@ -399,9 +399,9 @@ describe("Reading mode", () => {
       ).toEqual(["tax_for", "round_to", "← Line.net", "refund →"]),
     );
     // A guess is marked as one; what is sure is not.
-    expect(within(on).getByText("?").title).toMatch(/^Low confidence: only the name matches/);
+    expect(within(on).getByText("?").title).toMatch(/^A guess: only the name matches/);
     expect(within(on).getByText("?").parentElement?.textContent).toBe("?round_to");
-    expect(within(on).getByText(/\? low: only the name matches/)).toBeTruthy();
+    expect(within(on).getByText(/\? a guess: only the name matches/)).toBeTruthy();
     await user.keyboard("j");
     const last = await screen.findByRole("article", { name: "Reading refund" });
     await within(last).findByRole("link", { name: /compute_total/ });
@@ -478,7 +478,7 @@ describe("Reading mode", () => {
 
   it("says when the symbol is gone", async () => {
     setup(`/read?symbol=${encodeURIComponent(ID)}`, 404);
-    expect(await screen.findByText(/This symbol is not in the index any more\./)).toBeTruthy();
+    expect(await screen.findByText(/This is not in the project any more\./)).toBeTruthy();
   });
 });
 

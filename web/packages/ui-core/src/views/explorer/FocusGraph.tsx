@@ -13,7 +13,7 @@ import { Segmented } from "../Segmented.tsx";
 import { accent, StyleLabel, useNodeStyles } from "../styles/NodeStyles.tsx";
 import { num, plural } from "../words.ts";
 import { DisputedNote, useHiddenCalls } from "./disputed.tsx";
-import { ConfidenceLegend, ConfirmHint, Evidence, RESOLVER_WORDS } from "./Evidence.tsx";
+import { ConfidenceLegend, ConfirmHint, Evidence, unsure } from "./Evidence.tsx";
 import { disputedParam, type Filters, kindsParam, listNarrowed, showsSymbol } from "./FocusFilters.tsx";
 import { EdgeHeads, EdgeKey, edgeClass, HEAD, SURENESS, sides, spread } from "./focus/edges.tsx";
 import { type Anchor, boxKey, classKey, collapse, layout, SIZE } from "./focus/layout.ts";
@@ -208,7 +208,7 @@ export function FocusGraph({
       </h2>
       <div className="cx-overview-controls">
         <Segmented<Hops>
-          label="Steps from the symbol"
+          label="Steps from it"
           value={hops}
           options={[
             ["1", "1 step"],
@@ -238,13 +238,13 @@ export function FocusGraph({
       {f?.truncated && root === id && (
         <p className="cx-empty">
           {hops === "1"
-            ? `This symbol has more direct links than can be shown; only the first ${num(f.nodes.length - 1)} linked symbols are drawn.`
-            : `Only the ${num(f.nodes.length)} nearest symbols are shown. Choose fewer steps to see all of the nearest ones.`}
+            ? `This has more direct links than can be shown; only the first ${num(f.nodes.length - 1)} are drawn.`
+            : `Only the ${num(f.nodes.length)} nearest are shown. Choose fewer steps to see all of the nearest ones.`}
         </p>
       )}
       {hidden > 0 && root === id && (
         <p className="cx-faint">
-          {plural(hidden, "linked symbol is", "linked symbols are")} hidden by the Symbols, Language or Tests filter.
+          {plural(hidden, "linked name is", "linked names are")} hidden by the Kinds, Language or Tests filter.
         </p>
       )}
       {drawn && root === id && drawnEdges.length === 0 && (
@@ -252,8 +252,8 @@ export function FocusGraph({
           {listNarrowed(filters) || hidden > 0
             ? "No links match these filters. Clear filters to see them all."
             : disputedIn + disputedOut > 0
-              ? "No confirmed link to this symbol."
-              : "Nothing calls, reads or tests this symbol."}
+              ? "No confirmed link to this."
+              : "Nothing calls, reads or tests this."}
         </p>
       )}
       {drawn && root === id && <DisputedNote count={disputedIn} direction="in" />}
@@ -261,7 +261,7 @@ export function FocusGraph({
       {drawn && drawnEdges.length > 0 && !asTable && (
         <ScrollCanvas label="Focus graph: callers on the left, callees on the right" margin={PAD}>
           <svg width={drawn.width + PAD * 2} height={(view?.height ?? drawn.height) + PAD * 2}>
-            <title>{`${plural(drawn.placed.length, "symbol")} and ${plural(drawnEdges.length, "link")}; the table view lists them`}</title>
+            <title>{`${plural(drawn.placed.length, "name")} and ${plural(drawnEdges.length, "link")}; the table view lists them`}</title>
             <EdgeHeads id="cx-focus-head" />
             <g transform={`translate(${PAD} ${PAD})`}>
               {(view?.boxes ?? []).map((b) => (
@@ -277,7 +277,7 @@ export function FocusGraph({
                         type="button"
                         className="cx-fold"
                         aria-expanded={!b.folded}
-                        aria-label={`${b.folded ? "Expand" : "Collapse"} ${b.path} (${plural(b.nodes.length, "symbol")})`}
+                        aria-label={`${b.folded ? "Expand" : "Collapse"} ${b.path} (${plural(b.nodes.length, "name")})`}
                         onClick={() => toggle(boxKey(b))}
                       >
                         {b.folded ? "+" : "−"}
@@ -289,7 +289,7 @@ export function FocusGraph({
               {(view?.classes ?? [])
                 .filter((k) => !view?.boxes.some((b) => b.folded && b.column === k.column && b.path === k.path))
                 .map((k) => {
-                  const n = `${plural(k.nodes.length, "symbol")}`;
+                  const n = `${plural(k.nodes.length, "name")}`;
                   return (
                     <g key={classKey(k)} style={come(`class ${classKey(k)}`)}>
                       <rect
@@ -331,8 +331,8 @@ export function FocusGraph({
                     >
                       <title>
                         {count > 1
-                          ? `${num(count)} ${e.kind} links between ${a.box ? "a folded box" : names.get(e.src)} and ${b.box ? "a folded box" : names.get(e.dst)} · weakest: ${e.confidence}${disputed ? ` · ${num(disputed)} disputed` : ""}`
-                          : `${names.get(e.src)} ${e.kind} ${names.get(e.dst)}${e.line ? ` at line ${e.line}` : ""} · ${RESOLVER_WORDS[e.resolver] ?? e.resolver} · ${e.confidence}${e.disputed ? " · disputed" : ""}`}
+                          ? `${num(count)} ${e.kind} links between ${a.box ? "a folded box" : names.get(e.src)} and ${b.box ? "a folded box" : names.get(e.dst)} ${e.confidence === "high" ? "" : ` · the least sure: ${unsure({ confidence: e.confidence })}`}${disputed ? ` · ${num(disputed)} not confirmed` : ""}`
+                          : `${names.get(e.src)} ${e.kind} ${names.get(e.dst)}${e.line ? ` at line ${e.line}` : ""}${unsure(e) && ` · ${unsure(e)}`}`}
                       </title>
                     </path>
                   </g>
@@ -379,13 +379,13 @@ export function FocusGraph({
       )}
       {drawn && drawnEdges.length > 0 && asTable && (
         <table className="cx-table">
-          <caption className="cx-faint">Links around the symbol in focus</caption>
+          <caption className="cx-faint">Links around the one in focus</caption>
           <thead>
             <tr>
               <th>From</th>
               <th>Kind</th>
               <th>To</th>
-              <th>Evidence</th>
+              <th>How sure</th>
             </tr>
           </thead>
           <tbody>
@@ -395,7 +395,7 @@ export function FocusGraph({
                 <td>{e.kind}</td>
                 <td className="cx-mono">{names.get(e.dst)}</td>
                 <td>
-                  <Evidence confidence={e.confidence} resolver={e.resolver} disputed={e.disputed} />
+                  <Evidence confidence={e.confidence} resolver={e.resolver} disputed={e.disputed} sure="sure" />
                 </td>
               </tr>
             ))}

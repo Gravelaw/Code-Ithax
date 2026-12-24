@@ -316,9 +316,9 @@ describe("notes", () => {
     expect(card.textContent).toContain("On the block if[2]/for[1], lines 12 to 15");
     await user.click(within(card).getByRole("button", { name: "Move" }));
     const move = within(inspector).getByRole("region", { name: "Move this note" });
-    await user.type(within(move).getByRole("textbox", { name: "Move to the symbol named" }), "Shape{Enter}");
+    await user.type(within(move).getByRole("textbox", { name: "Move to the function or class named" }), "Shape{Enter}");
     // The symbol it is on now is not offered.
-    const choices = await within(move).findByRole("list", { name: "Symbols to move to" });
+    const choices = await within(move).findByRole("list", { name: "Places to move to" });
     expect(
       within(choices)
         .getAllByRole("button")
@@ -367,7 +367,9 @@ describe("notes", () => {
   it("turns sharing through git on and reads the note files", async () => {
     const user = userEvent.setup();
     const { seen } = app([]);
-    expect(await screen.findByText("No notes match. Add one from a symbol's Notes tab in the Explorer.")).toBeTruthy();
+    expect(
+      await screen.findByText("No notes match. Add one from a function's Notes tab in the Explorer."),
+    ).toBeTruthy();
     const box = await screen.findByRole("checkbox", { name: /Share notes through git/ });
     await waitFor(() => expect((box as HTMLInputElement).disabled).toBe(false));
     expect(screen.queryByRole("button", { name: "Read note files now" })).toBeNull();
@@ -402,7 +404,7 @@ describe("notes", () => {
         </ApiContext.Provider>
       </QueryClientProvider>,
     );
-    expect(await screen.findByText("No notes on this symbol yet.")).toBeTruthy();
+    expect(await screen.findByText("No notes here yet.")).toBeTruthy();
     const form = screen.getByRole("form", { name: "Add note" });
     expect((within(form).getByRole("button", { name: "Add note" }) as HTMLButtonElement).disabled).toBe(true);
     await user.type(within(form).getByRole("textbox", { name: "Note (Markdown)" }), "Check the **units**");
@@ -448,7 +450,7 @@ describe("notes", () => {
     const form = await screen.findByRole("form", { name: "Add note" });
     const on = (await within(form).findByRole("combobox", { name: "On" })) as HTMLSelectElement;
     expect(Array.from(on.options).map((o) => o.textContent)).toEqual([
-      "The whole symbol",
+      "All of it",
       "for[1], lines 4 to 6",
       "for[1]/if[1], line 5",
     ]);

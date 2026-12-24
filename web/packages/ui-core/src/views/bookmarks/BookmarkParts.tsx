@@ -229,7 +229,7 @@ export function BookmarkView({
       <CodeBeside ws={ws} id={mark.anchor_symbol} onSymbol={onSymbol} />
       <p className="cx-faint">
         On <span className="cx-mono">{symbolName(mark.anchor_symbol)}</span> ·{" "}
-        {mark.anchor_state === "moved" ? "followed its symbol after a move or rename · " : ""}
+        {mark.anchor_state === "moved" ? "followed its code after a move or rename · " : ""}
         {localDate(mark.updated_at)}
       </p>
       <form

@@ -72,7 +72,7 @@ the reading order the author intended. Click **the command line** to open `cli.p
 
 ## 4. Find a function
 
-Click **Explorer**, then type `total` in **Find a symbol**. The search finds functions, classes, methods
+Click **Explorer**, then type `total` in **Find a function or class**. The search finds functions, classes, methods
 and variables by name, and by the words in their docstrings.
 
 ![Explorer search for "total": Cart.total, apply_discount, format_receipt and two tests](../media/tutorial/search.png)
@@ -92,14 +92,13 @@ Now click **Graph**, above the code, to see the same function as a picture:
 - **Calls**, on the right: it calls `subtotal` and `apply_discount`.
 - The **inspector** now shows the code.
 
-Every card ends with a confidence, such as **high · Jedi**:
+A link that Code-Ithax is sure of has no label. The others say so:
 
-- **high** means the code says so directly, or the Jedi checker confirmed the call.
-- **medium** means the name was resolved through the file's imports.
-- **low** means only the name matched, so treat it as a guess.
+- **likely** means the name was followed through the file's imports.
+- **a guess** means only the name matched.
 
-Use **Filters** to hide the guesses. This sample project is small and plain, so almost everything is
-high. In a larger project you will see all three.
+Click **Options**, then **Filters**, to hide the guesses. This sample project is small and plain, so almost
+everything is sure. In a larger project you will see all three.
 
 Click any card to move to that function. Its graph replaces this one, and the back arrow at the top
 returns. **Code** goes back to the source, and **Split** shows both side by side; Explorer remembers the one
@@ -114,7 +113,7 @@ In a second terminal:
 codeithax trust ~/tinyshop
 ```
 
-Then click **Tests**, click **Find tests**, then **Run all tests**. Code-Ithax runs them with the project's
+Then click **Tests**, which finds the tests, and **Run all tests**. Code-Ithax runs them with the project's
 own Python, here the `.venv` that `uv sync` made, and measures which code each test reaches.
 
 ![Tests: four tests passed; the Covers column lists the code each one reaches](../media/tutorial/tests.png)
@@ -213,7 +212,7 @@ Then start Claude Code in `~/tinyshop` and ask things like:
 - "Use code-ithax to trace this error:" and paste the traceback from step 6.
 - "What would changing `Cart.subtotal` affect?"
 
-The agent sees the same callers, tests and confidences you saw in the app. [MCP setup](mcp-setup.md) has
+The agent sees the same callers and tests you saw in the app. [MCP setup](mcp-setup.md) has
 the setup for VS Code, Cursor and Codex, and explains what agents may do in a folder:
 `codeithax policy ~/tinyshop` shows it.
 

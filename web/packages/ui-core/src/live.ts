@@ -52,7 +52,7 @@ export function useLiveJob(workspace: string, type: string): Job | undefined {
 
 const VERB: Record<string, string> = {
   index: "Indexing",
-  precise: "Checking calls with Jedi",
+  precise: "Checking Python calls",
   pyright: "Checking calls with Pyright",
   lsp: "Checking calls with a language server",
   scip: "Checking calls with SCIP indexers",

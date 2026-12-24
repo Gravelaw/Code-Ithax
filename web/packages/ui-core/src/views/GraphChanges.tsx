@@ -5,7 +5,7 @@ import { useRef, useState } from "react";
 import { Button } from "react-aria-components";
 import { must, useApi } from "../api.tsx";
 import { parentLabel } from "./explorer/focus/layout.ts";
-import { num, plural } from "./words.ts";
+import { num, plural, revOf, sayRev } from "./words.ts";
 
 type Edge = components["schemas"]["GraphChangeOut"];
 
@@ -36,7 +36,7 @@ export function symbolLabel(id: string): string {
 /** How sure the target is (ADR-56): none known, or the one indexed symbol of that name (a guess, as a
  * name-only call edge is low confidence); resolved in the file or through an import says nothing. */
 export const targetNote = (e: Edge) =>
-  e.target === null ? " · no symbol known" : e.resolved === "name" ? " · matched by name only" : "";
+  e.target === null ? " · not found in the project" : e.resolved === "name" ? " · a guess by name" : "";
 
 function EdgeList(props: { label: string; sign: "+" | "−"; edges: Edge[]; open: (e: Edge) => void }) {
   const { label, sign, edges, open } = props;
@@ -69,7 +69,7 @@ function EdgeList(props: { label: string; sign: "+" | "−"; edges: Edge[]; open
 export function GraphChanges({ ws, prefix }: { ws: string; prefix: string }) {
   const api = useApi();
   const navigate = useNavigate();
-  const [draft, setDraft] = useState({ from: "HEAD", to: "" });
+  const [draft, setDraft] = useState({ from: "", to: "" });
   // Uses of names nothing in the project has: counted, and listed only when asked for.
   const [outside, setOutside] = useState(false);
   const [asked, setAsked] = useState<{ from: string; to: string }>();
@@ -125,7 +125,7 @@ export function GraphChanges({ ws, prefix }: { ws: string; prefix: string }) {
   // The answer shown may still be the one from before the choice changed.
   const listed = graph.isPlaceholderData ? !outside : outside;
   const where = prefix ? ` under ${prefix}` : "";
-  const between = asked ? `${asked.from} and ${asked.to || "the working folder"}` : "";
+  const between = asked ? `${sayRev(asked.from)} and ${asked.to || "your files now"}` : "";
   return (
     <details className="cx-graph-changes">
       <summary>Compare what calls what between two versions</summary>
@@ -133,7 +133,7 @@ export function GraphChanges({ ws, prefix }: { ws: string; prefix: string }) {
         className="cx-note-fields"
         onSubmit={(e) => {
           e.preventDefault();
-          if (draft.from.trim()) setAsked({ from: draft.from.trim(), to: draft.to.trim() });
+          setAsked({ from: revOf(draft.from), to: draft.to.trim() });
         }}
       >
         <label className="cx-field-label">
@@ -141,6 +141,7 @@ export function GraphChanges({ ws, prefix }: { ws: string; prefix: string }) {
           <input
             className="cx-input cx-mono"
             value={draft.from}
+            placeholder="The last commit"
             onChange={(e) => setDraft({ ...draft, from: e.target.value })}
           />
         </label>
@@ -149,11 +150,11 @@ export function GraphChanges({ ws, prefix }: { ws: string; prefix: string }) {
           <input
             className="cx-input cx-mono"
             value={draft.to}
-            placeholder="The working folder"
+            placeholder="Your files now"
             onChange={(e) => setDraft({ ...draft, to: e.target.value })}
           />
         </label>
-        <Button type="submit" className="cx-button" isDisabled={!ws || !draft.from.trim() || graph.isFetching}>
+        <Button type="submit" className="cx-button" isDisabled={!ws || graph.isFetching}>
           Compare connections
         </Button>
       </form>
@@ -185,7 +186,7 @@ export function GraphChanges({ ws, prefix }: { ws: string; prefix: string }) {
           )}
           {gone && (
             <p className="cx-empty" role="status">
-              {`${symbolLabel(gone)} is not in the index now, so it cannot open on the graph.`}
+              {`${symbolLabel(gone)} is not in the project now, so it cannot open.`}
             </p>
           )}
           {openError && <p className="cx-empty">{openError}</p>}

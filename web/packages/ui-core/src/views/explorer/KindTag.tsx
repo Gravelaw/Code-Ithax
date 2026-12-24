@@ -14,7 +14,7 @@ export const KIND_MEANS: Record<string, string> = {
   type_alias: "type: a name for a type",
   namespace: "namespace: a named group of code",
   test: "test",
-  module: "module: a whole file of code",
+  module: "a whole file of code",
   import: "import",
   block: "block: a piece of code inside a function",
   cell: "notebook cell",

@@ -4,7 +4,7 @@ import { verdictWords } from "@codeithax/ui-core/views/errors/HypothesisCheck.ts
 import type { ErrorGraph } from "@codeithax/ui-core/views/errors/pathLayout.ts";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory } from "@tanstack/react-router";
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { App } from "../App.tsx";
@@ -578,11 +578,11 @@ describe("errors", () => {
         .map((li) => li.textContent),
     ).toEqual([
       "main main.py:9 ",
-      "area app/area.py:3 call not in the index",
+      "area app/area.py:3 call not found when reading the code",
       "decode /usr/lib/python3.12/json/decoder.py:40 library",
       "emit gen/out.py:2 not in the index",
     ]);
-    expect(within(inspector).getByText("2 of 4 frames mapped to symbols, outermost first.")).toBeTruthy();
+    expect(within(inspector).getByText("2 of 4 frames found in the project, outermost first.")).toBeTruthy();
     expect(within(inspector).getByText("Caused by KeyError")).toBeTruthy();
     // The line it failed on: the innermost frame in the project. The trace does not print its code, so it is
     // read from the index, and the caption says it is today's code.
@@ -619,7 +619,7 @@ describe("errors", () => {
     const scrolled = vi.fn();
     Element.prototype.scrollIntoView = scrolled;
     const older = { ...ZERO, id: "e0", message: "an older one" };
-    const { history } = app("/errors", { held: [ZERO, older] });
+    const { history, held, client } = app("/errors", { held: [ZERO, older] });
     expect(await screen.findByRole("heading", { level: 2, name: "division by zero" })).toBeTruthy();
     const list = screen.getByRole("list", { name: "Errors list" });
     expect(
@@ -629,6 +629,11 @@ describe("errors", () => {
     ).toBe("true");
     expect(history.location.search).toBe("");
     expect(scrolled).not.toHaveBeenCalled();
+    // One traced while it is read goes first in the list, and leaves this one open.
+    held.unshift({ ...ZERO, id: "e2", message: "a later one" });
+    await act(() => client.invalidateQueries({ queryKey: ["errors"] }));
+    expect(await within(list).findByRole("button", { name: /a later one/ })).toBeTruthy();
+    expect(screen.getByRole("heading", { level: 2, name: "division by zero" })).toBeTruthy();
     // A line's code shows beside it, at an address that names the error, since a newer one may come.
     const frames = await screen.findByRole("list", { name: "Frames" });
     await userEvent.click(within(frames).getByRole("button", { name: /area/ }));
@@ -845,7 +850,7 @@ describe("errors", () => {
     ).toEqual(["20", "50"]);
     cleanup();
     app("/errors?error=e1");
-    expect(await screen.findByText("No symbol to suspect for this error.")).toBeTruthy();
+    expect(await screen.findByText("No code to suspect for this error.")).toBeTruthy();
     cleanup();
     app("/errors?error=e1", { suspects: { ...SUSPECTS, failing_tests: 1 } });
     expect(await screen.findByText("Ranked with 1 failing test.")).toBeTruthy();
@@ -895,9 +900,9 @@ describe("errors", () => {
     const lines = [...figure.querySelectorAll("path[data-kind]")];
     expect(lines.map((l) => l.querySelector("title")?.textContent)).toEqual([
       "main calls area at line 9 · seen only in the trace",
-      "cli calls main at line 4 · name match · medium",
-      "area reads w · read from the code · high",
-      "test_zero covers area · coverage · high",
+      "cli calls main at line 4 · likely",
+      "area reads w · sure",
+      "test_zero covers area · sure",
     ]);
     // The trace confirms the path's call; seen nowhere else, it is dash-dotted.
     expect(lines[0]?.getAttribute("class")).toBe("cx-fedge cx-fedge-runs cx-fedge-sure cx-fedge-trace");
@@ -909,7 +914,7 @@ describe("errors", () => {
       within(key)
         .getAllByRole("listitem")
         .map((l) => l.textContent?.split(":")[0]),
-    ).toEqual(["Confirmed", "Likely", "calls, inherits or imports", "reads, writes or names it", "tests"]);
+    ).toEqual(["Sure", "Likely", "calls, inherits or imports", "reads, writes or names it", "tests"]);
     expect(screen.getByText(/2 steps from where the trace enters the project to the raise/).textContent).toContain(
       "Dash-dotted calls are seen only in the trace, not in the index. Only the strongest few beside each step are shown.",
     );
@@ -925,9 +930,9 @@ describe("errors", () => {
         .map((r) => r.textContent),
     ).toEqual([
       "maincalls (on the path)areaseen only in the trace",
-      "clicallsmainname match · medium",
-      "areareadswread from the code · high",
-      "test_zerocoversareacoverage · high",
+      "clicallsmainlikely",
+      "areareadswsure",
+      "test_zerocoversareasure",
     ]);
     await user.click(screen.getByRole("button", { name: "Show as graph" }));
     const again = await screen.findByRole("figure", { name: /^Error path/ });
@@ -940,7 +945,7 @@ describe("errors", () => {
   it("says when no frame maps to a symbol or the path cannot be drawn", async () => {
     app("/errors?error=e1");
     expect(
-      await screen.findByText("No frame of this error maps to a symbol, so there is no path to draw."),
+      await screen.findByText("No line of this error is in the project's code, so there is no path to draw."),
     ).toBeTruthy();
     expect(screen.queryByRole("figure", { name: /^Error path/ })).toBeNull();
     cleanup();
@@ -990,10 +995,10 @@ describe("errors", () => {
     expect(screen.getByText(/^3 steps from where the trace enters/)).toBeTruthy();
     const lines = [...figure.querySelectorAll("path[data-kind]")];
     expect(lines.map((l) => [l.querySelector("title")?.textContent, l.getAttribute("class")])).toEqual([
-      ["a calls b · name match · low · disputed", "cx-fedge cx-fedge-runs cx-fedge-sure"],
-      ["b calls a · name match · medium", "cx-fedge cx-fedge-runs cx-fedge-sure"],
-      ["a calls c · name match · medium", "cx-fedge cx-fedge-runs cx-fedge-sure"],
-      ["x calls a · name match · low · disputed", "cx-fedge cx-fedge-runs cx-fedge-guess cx-fedge-disputed"],
+      ["a calls b · a guess · not confirmed", "cx-fedge cx-fedge-runs cx-fedge-sure"],
+      ["b calls a · likely", "cx-fedge cx-fedge-runs cx-fedge-sure"],
+      ["a calls c · likely", "cx-fedge cx-fedge-runs cx-fedge-sure"],
+      ["x calls a · a guess · not confirmed", "cx-fedge cx-fedge-runs cx-fedge-guess cx-fedge-disputed"],
     ]);
     // Into b only a's call arrives, from the top; into a the call from the left is alone on its side, in the middle.
     const ys = (d: string | null | undefined) => [...(d ?? "").matchAll(/(?:M|, )\S+ ([\d.]+)/g)].map((m) => m[1]);
@@ -1093,7 +1098,7 @@ describe("errors", () => {
     await user.click(screen.getByRole("button", { name: "Show as table" }));
     const rows = within(screen.getByRole("table")).getAllByRole("row");
     expect(rows.slice(1).map((r) => r.textContent)).toEqual([
-      "acalls (on the path)bname match · medium",
+      "acalls (on the path)blikely",
       "bframes left outaa library, or code not in the index",
     ]);
   });
