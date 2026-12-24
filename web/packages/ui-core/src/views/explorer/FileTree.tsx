@@ -30,6 +30,9 @@ const RevealContext = createContext<{ id?: string; expanded: Set<string>; open?:
 /** The row a symbol has: its own, or its file's for the file itself (its module). */
 export const rowOf = (id: string) => (isFile(id) ? `#file:${pathOf(id)}` : id);
 
+/** What is set on symbols, by the row each has in the tree. */
+const useByRow = <T,>(of: Map<string, T>) => useMemo(() => new Map([...of].map(([id, v]) => [rowOf(id), v])), [of]);
+
 type Folder = { name: string; path: string; folders: Map<string, Folder>; files: FileItem[] };
 
 export function buildTree(files: FileItem[]): Folder {
@@ -149,6 +152,10 @@ function FileNode({
       must((await api.GET("/api/v1/ws/{ws}/outline", { params: { path: { ws }, query: { path: file.path } } })).data),
   });
   const marks = useContext(MarksContext);
+  // What was set on the file itself: its module has no row of its own.
+  const own = `#file:${file.path}`;
+  const style = useContext(StylesContext).get(own);
+  const bookmark = useContext(BookmarksContext).get(own);
   const name = file.path.split("/").pop() ?? file.path;
   // The file's row stands for its module, which would only be one more row to open.
   const all = inFile(outline.data?.items ?? []);
@@ -165,7 +172,7 @@ function FileNode({
   return (
     <TreeItem id={`#file:${file.path}`} textValue={name}>
       <TreeItemContent>
-        <Label caret mark={marks.paths.get(file.path)}>
+        <Label caret mark={marks.paths.get(file.path)} style={style} bookmark={bookmark}>
           {name}
         </Label>
       </TreeItemContent>
@@ -263,8 +270,8 @@ export function FileTree(props: {
   treeDraws.count++;
   const filters = props.filters ?? NO_FILTERS;
   const marks = useNoteMarks(props.ws, filters.hideLangs);
-  const styles = useNodeStyles(props.ws);
-  const bookmarks = useBookmarkMarks(props.ws);
+  const styles = useByRow(useNodeStyles(props.ws));
+  const bookmarks = useByRow(useBookmarkMarks(props.ws));
   const shown = useMemo(
     () => props.files.filter((f) => !filters.hideLangs.includes(f.lang)),
     [props.files, filters.hideLangs],
@@ -276,6 +283,9 @@ export function FileTree(props: {
     () => ({ id: props.reveal, expanded: props.expanded, open: props.onExpand }),
     [props.reveal, props.expanded, props.onExpand],
   );
+  const picked = props.selected
+    ? rowOf(props.selected)
+    : props.selectedPath && `${props.selectedPath.folder ? "#dir:" : "#file:"}${props.selectedPath.path}`;
   const selectedHidden = Boolean(props.selected && filters.hideLangs.includes(props.selected.split(":", 1)[0] ?? ""));
   return (
     <MarksContext.Provider value={marks}>
@@ -292,19 +302,13 @@ export function FileTree(props: {
               aria-label="Files"
               className="cx-tree"
               selectionMode="single"
-              selectedKeys={
-                props.selected
-                  ? [rowOf(props.selected)]
-                  : props.selectedPath
-                    ? [`${props.selectedPath.folder ? "#dir:" : "#file:"}${props.selectedPath.path}`]
-                    : []
-              }
+              escapeKeyBehavior="none" // Escape would empty the pick, which reads as a click on it
+              selectedKeys={picked ? [picked] : []}
               expandedKeys={props.expanded}
               onExpandedChange={(keys) => props.onExpandedChange(new Set([...keys].map(String)))}
               onSelectionChange={(keys) => {
-                // A click on the picked folder's row lets it go: it folds or opens that folder too.
-                const again = props.selectedPath?.folder ? `#dir:${props.selectedPath.path}` : undefined;
-                const id = [...(keys as Set<string>)][0] ?? again;
+                // A click on the picked row empties the pick: the row still does what it does.
+                const id = [...(keys as Set<string>)][0] ?? picked;
                 if (id && !id.startsWith("#"))
                   props.onSelectSymbol(id); // # marks folder, file and status rows
                 else if (id?.startsWith("#dir:")) props.onSelectPath?.(id.slice(5), true);

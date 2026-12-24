@@ -3,6 +3,7 @@ import { useState } from "react";
 import { Button } from "react-aria-components";
 import { must, useApi } from "../../api.tsx";
 import { KindTag } from "../explorer/KindTag.tsx";
+import { nameOf } from "../words.ts";
 
 const MOVE_LIMIT = 8;
 
@@ -63,7 +64,7 @@ export function MoveTo({
           {choices.map((s) => (
             <li key={s.id}>
               <Button className="cx-edge-row" isDisabled={busy} onPress={() => onMove(s.id)}>
-                <KindTag kind={s.kind} className="cx-tag" /> <span className="cx-mono">{s.qualname}</span>{" "}
+                <KindTag kind={s.kind} className="cx-tag" /> <span className="cx-mono">{nameOf(s)}</span>{" "}
                 <span className="cx-faint">{s.path}</span>
               </Button>
             </li>

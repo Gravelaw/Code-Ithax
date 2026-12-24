@@ -8,7 +8,7 @@ import { MarkedLines } from "../MarkedCode.tsx";
 import { SyntaxText } from "../Syntax.tsx";
 import { highlight, langOf } from "../syntax.ts";
 import { withCode } from "../withCode.tsx";
-import { num } from "../words.ts";
+import { nameOf, num } from "../words.ts";
 import { type Flow, type Scene, type Story, wayTo } from "./story.ts";
 
 /** Lines of a step's code shown at first; the rest on request. */
@@ -139,7 +139,7 @@ function SceneCode({
   return (
     <>
       <p className="cx-story-name">
-        <KindTag kind={s.kind} className="cx-tag" /> <strong className="cx-mono">{s.qualname}</strong>{" "}
+        <KindTag kind={s.kind} className="cx-tag" /> <strong className="cx-mono">{nameOf(s)}</strong>{" "}
         <span className="cx-faint cx-mono">
           {s.path}:{s.start_line}
         </span>
@@ -147,7 +147,7 @@ function SceneCode({
       {summary && <p className="cx-reading">{withCode(summary)}</p>}
       {source.data ? (
         <MarkedLines
-          label={`Code of ${s.qualname}`}
+          label={`Code of ${nameOf(s)}`}
           start={source.data.start_line}
           lines={source.data.lines}
           marks={new Map()}

@@ -155,6 +155,11 @@ export function ExplorerScreen() {
   });
   const applied: Filters = status.data ? { ...filters, status: status.data } : filters;
   const select = (id: string) => navigate({ to: "/explorer", search: { symbol: id } });
+  // A file found by its name opens as one, as from Files.
+  const selectOrFile = (id: string) => {
+    const path = isFile(id) ? pathOf(id) : undefined;
+    return path ? navigate({ to: "/explorer", search: { in: path } }) : select(id);
+  };
   // The key handler below is set up once; it reads the open symbol from here.
   const symbolRef = useRef(symbol);
   symbolRef.current = symbol;
@@ -307,7 +312,7 @@ export function ExplorerScreen() {
                 <SavedViews ws={ws} />
               </div>
             )}
-            {!codeOpen && <SymbolSearch ws={ws} langs={langs} selected={symbol} onSelect={select} />}
+            {!codeOpen && <SymbolSearch ws={ws} langs={langs} selected={symbol} onSelect={selectOrFile} />}
             {!symbol && filterBar && <FocusFilters value={filters} langs={langCounts} onChange={setFilters} />}
             {status.isError && testsNarrowed(filters) && (
               <p className="cx-empty" role="alert">

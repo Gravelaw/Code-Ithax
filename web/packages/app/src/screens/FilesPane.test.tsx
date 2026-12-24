@@ -31,6 +31,7 @@ const when = "2026-12-11T09:00:00+00:00";
 const MARKS = [
   { id: "b1", anchor_symbol: AREA, category: "Math", comment: null, anchor_state: "attached" },
   { id: "b2", anchor_symbol: GET, category: "Web", comment: null, anchor_state: "attached" },
+  { id: "b3", anchor_symbol: "py:setup.py:<module>", category: "Web", comment: null, anchor_state: "attached" },
 ].map((b) => ({ ...b, created_at: when, updated_at: when }));
 const NOTES = [
   { id: "n1", anchor_symbol: AREA, body: "Area is wrong for squares" },
@@ -205,6 +206,8 @@ function setup(at: string, opts: { lateWorkspaces?: boolean; marks?: boolean } =
         return { items: q.get("limit") === "0" ? [] : items, total: items.length };
       }
       if (p.startsWith("/api/v1/ws/w1/notes/")) return NOTES.find((n) => p.endsWith(`/${n.id}`));
+      if (p === "/api/v1/ws/w1/symbols")
+        return { items: [sym(MODEL, "model", "module")].map((s) => ({ ...s, qualname: "<module>" })) };
       if (p === "/api/v1/ws/w1/symbol") {
         const id = q.get("id") ?? "";
         const [, path, name] = id.split(":");
@@ -465,6 +468,62 @@ describe("the Files pane on other screens", () => {
       expect(await screen.findByRole("list", { name: "Code of app/core/model.py" })).toBeTruthy();
     },
   );
+
+  it.each(["/explorer", "/overview"])("on %s, an open folder folds on a click, also after another one", async (at) => {
+    const user = userEvent.setup();
+    setup(at);
+    const tree = await screen.findByRole("treegrid", { name: "Files" });
+    const open = (name: string) => row(tree, name).getAttribute("aria-expanded");
+    await user.click(await within(tree).findByText("app/"));
+    expect(open("app/")).toBe("true");
+    await user.click(within(tree).getByText("core/"));
+    expect(open("core/")).toBe("true");
+    await user.click(within(tree).getByText("app/"));
+    // Past the screen's own reveal of the folder it shows now.
+    await waitFor(() => expect(row(tree, "app/").getAttribute("aria-selected")).toBe("true"));
+    expect(open("app/")).toBe("false");
+    await user.click(within(tree).getByText("app/"));
+    expect(open("app/")).toBe("true");
+    // Escape is no click: the folder stays as it is.
+    await user.keyboard("{Escape}");
+    expect(open("app/")).toBe("true");
+  });
+
+  it("opens the code of the file a screen is already on", async () => {
+    const user = userEvent.setup();
+    const { history } = setup(`/impact?symbol=${encodeURIComponent(MODEL)}`);
+    const tree = await screen.findByRole("treegrid", { name: "Files" });
+    await waitFor(() => expect(row(tree, "model.py").getAttribute("aria-selected")).toBe("true"));
+    await user.click(within(tree).getByText("model.py"));
+    await waitFor(() => expect(history.location.href).toBe("/explorer?in=app%2Fcore%2Fmodel.py"));
+  });
+
+  it("folds no folder on a click on the open function's row", async () => {
+    const user = userEvent.setup();
+    const { history } = setup(`/explorer?symbol=${encodeURIComponent(AREA)}`);
+    const tree = await screen.findByRole("treegrid", { name: "Files" });
+    await waitFor(() => expect(row(tree, "area").getAttribute("aria-selected")).toBe("true"));
+    await user.click(within(tree).getByText("api/"));
+    await user.click(within(tree).getByText("area"));
+    expect(row(tree, "api/").getAttribute("aria-expanded")).toBe("true");
+    expect(history.location.search).toContain("Shape.area");
+  });
+
+  it("shows a file's own bookmark on its row, before the file is opened", async () => {
+    setup("/flows", { marks: true });
+    const tree = await screen.findByRole("treegrid", { name: "Files" });
+    await waitFor(() => expect(row(tree, "setup.py").textContent).toContain("★"));
+  });
+
+  it("finds a file in the Explorer's search by its name, and opens it as a file", async () => {
+    const user = userEvent.setup();
+    const { history } = setup("/explorer");
+    await user.type(await screen.findByRole("searchbox"), "model");
+    const hit = await screen.findByRole("option", { name: /model\.py/ });
+    expect(hit.textContent).not.toContain("<module>");
+    await user.click(hit);
+    await waitFor(() => expect(history.location.search).toBe("?in=app%2Fcore%2Fmodel.py"));
+  });
 
   it("on the Explorer, a file opens its code in place of an open function, named by its file", async () => {
     const user = userEvent.setup();

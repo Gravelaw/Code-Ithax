@@ -70,7 +70,10 @@ export const resetFilesPane = () =>
 /** Opens the rows the symbol being revealed is in and ends the reveal, so the person can fold it again. */
 const openRows = (ids: string[]) => set({ expanded: new Set([...state.expanded, ...ids]), symbol: undefined });
 export const setExpanded = (expanded: Set<string>) => set({ expanded });
+/** The folder row last clicked: showing that folder must not open again what the click folded. */
+let clicked: string | undefined;
 const toggleRow = (id: string) => {
+  clicked = id;
   const expanded = new Set(state.expanded);
   if (!expanded.delete(id)) expanded.add(id);
   set({ expanded });
@@ -92,7 +95,9 @@ export function rowsToOpen(t: Target): string[] {
 
 /** Opens the tree down to a target, picks its row on `screen` and scrolls it into view. */
 export function reveal(t: Target, screen: string) {
-  const expanded = new Set([...state.expanded, ...rowsToOpen(t)]);
+  const rows = rowsToOpen(t);
+  const expanded = new Set([...state.expanded, ...(rows.at(-1) === clicked ? rows.slice(0, -1) : rows)]);
+  clicked = undefined;
   const pick = (place: Place | undefined) => ({ ...state.places, [screen]: place });
   // A symbol keeps the folder or file row last picked: the Explorer shows its summary again once the
   // symbol is closed.
