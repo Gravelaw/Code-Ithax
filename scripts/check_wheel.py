@@ -14,6 +14,7 @@ from __future__ import annotations
 import argparse
 import importlib.util
 import json
+import re
 import sys
 import tarfile
 import tomllib
@@ -78,6 +79,12 @@ def problems(dist: Path, version: str, tag: str | None = None, jupyter: bool = F
         out += [f"{wheel.name}: {p}" for p in scripts]
         if not jupyter and not any(n.startswith("codeithax/webui/assets/") and n.endswith(".js") for n in names):
             out.append(f"{wheel.name}: no web app script under codeithax/webui/assets/")
+        if not jupyter and "codeithax/__init__.py" in names:
+            with zipfile.ZipFile(wheel) as z:
+                said = re.search(r'^__version__ = "([^"]*)"', z.read("codeithax/__init__.py").decode(), re.M)
+            if not said or said[1] != version:
+                found = said[1] if said else "none"
+                out.append(f"{wheel.name}: codeithax.__version__ is {found}, the project version is {version}")
         if f"{name}-{version}.dist-info/licenses/LICENSE" not in names:
             out.append(f"{wheel.name}: no LICENSE in its dist-info")
         out += [f"{wheel.name}: ships {n}" for n in names if any(_forbidden(n, f) for f in _never(n))]

@@ -50,7 +50,8 @@ def _dist(tmp: Path, wheel: list[str], sdist: list[str] | None = None, metadata:
     dist.mkdir()
     with zipfile.ZipFile(dist / f"code_ithax-{V}-py3-none-any.whl", "w") as z:
         for name in wheel:
-            z.writestr(name, metadata if name.endswith("/METADATA") else "x")
+            text = metadata if name.endswith("/METADATA") else "x"
+            z.writestr(name, f'__version__ = "{V}"\n' if name == "codeithax/__init__.py" else text)
     with tarfile.open(dist / f"code_ithax-{V}.tar.gz", "w:gz") as t:
         for name in sdist or ["src/codeithax/__init__.py"]:
             info = tarfile.TarInfo(f"code_ithax-{V}/{name}")
@@ -176,3 +177,18 @@ def test_a_complete_build_of_the_jupyter_package_passes(tmp_path: Path) -> None:
 def test_what_a_build_of_the_jupyter_package_lacks(tmp_path: Path, change: dict[str, Any], problems: list[str]) -> None:
     found = check.problems(_jupyter(tmp_path, **change), V, jupyter=True)
     assert all(any(want in p for p in found) for want in problems), found
+
+
+def test_the_version_the_package_reports_must_be_the_release(tmp_path: Path) -> None:
+    # codeithax --version and the server's /hello read codeithax.__version__, set apart from pyproject's
+    dist = _dist(tmp_path, [n for n in GOOD if n != "codeithax/__init__.py"])
+    with zipfile.ZipFile(dist / f"code_ithax-{V}-py3-none-any.whl", "a") as z:
+        z.writestr("codeithax/__init__.py", '__version__ = "0.0.1"\n')
+    found = check.problems(dist, V)
+    assert any("codeithax.__version__ is 0.0.1, the project version is 1.2.3" in p for p in found), found
+
+
+def test_the_checkout_reports_the_project_version() -> None:
+    root = Path(__file__).resolve().parents[2]
+    text = (root / "src" / "codeithax" / "__init__.py").read_text(encoding="utf-8")
+    assert f'__version__ = "{check.project_version(root)}"' in text
