@@ -78,11 +78,16 @@ const RESULT: ImpactResult = {
   hidden: { disputed: 0, low_confidence: 0 },
 };
 
+const HIT = {
+  ...{ id: "py:app/area.py:area", name: "area", qualname: "area", path: "app/area.py", kind: "function", lang: "py" },
+  ...{ start_line: 3, end_line: 4, signature: null, docstring: null, parent_id: null, is_test: false },
+};
+
 type Seen = { url: URL; method: string; body: unknown };
 
 function app(
   path: string,
-  opts: { result?: ImpactResult; status?: number; testsFound?: number; runFails?: boolean } = {},
+  opts: { result?: ImpactResult; status?: number; code?: string; testsFound?: number; runFails?: boolean } = {},
 ) {
   const seen: Seen[] = [];
   const workspaces = [{ id: "w1", name: "shapes", root: "/s", watch: "off" }];
@@ -99,9 +104,10 @@ function app(
     if (p === "/api/v1/hello") return json(200, { version: "0.1.0" });
     if (p === "/api/v1/ws") return json(200, workspaces);
     if (p === "/api/v1/ws/w1/impact" || p === "/api/v1/ws/w2/impact") {
-      if (opts.status) return json(opts.status, { status: opts.status, detail: "no symbol" });
+      if (opts.status) return json(opts.status, { status: opts.status, code: opts.code, detail: "no symbol" });
       return json(200, opts.result ?? RESULT);
     }
+    if (p === "/api/v1/ws/w1/symbols") return json(200, { items: [HIT] });
     if (p === "/api/v1/ws/w1/tests/run") return json(202, { job_id: "j1" });
     if (p === "/api/v1/ws/w1/tests" && opts.testsFound !== undefined)
       return json(200, { total: opts.testsFound, offset: 0, items: [] });
@@ -136,7 +142,7 @@ afterEach(cleanup);
 describe("impact", () => {
   it("says at once that the run of the tests failed (NFR-11)", async () => {
     const user = userEvent.setup();
-    app("/impact", { runFails: true });
+    app("/impact?paste=true", { runFails: true });
     await user.click(await screen.findByRole("textbox", { name: "Diff" }));
     await user.paste(DIFF);
     await user.click(screen.getByRole("button", { name: "Show impact" }));
@@ -148,11 +154,8 @@ describe("impact", () => {
 
   it("weighs a pasted diff: changed code, callers, entry points and the tests to run, which it runs (ADPT-03, UC-09)", async () => {
     const user = userEvent.setup();
-    const { seen, history, impacts } = app("/impact");
+    const { seen, history, impacts } = app("/impact?paste=true");
     expect(await screen.findByText(/What a change reaches/)).toBeTruthy();
-    // The controls sit under the diff, Show impact after Callers up to.
-    const form = screen.getByRole("textbox", { name: "Diff" }).closest("form") as HTMLElement;
-    expect(within(form).getByRole("combobox", { name: "Callers up to" })).toBeTruthy();
     expect(impacts()).toHaveLength(0);
     await user.click(screen.getByRole("textbox", { name: "Diff" }));
     await user.paste(DIFF);
@@ -209,42 +212,56 @@ describe("impact", () => {
     expect(history.location.pathname).toBe("/impact");
   });
 
-  it("weighs the uncommitted changes without a diff to paste, from an address Back and a reload keep", async () => {
+  it("opens on the impact of the uncommitted changes, with a function or a pasted diff one press away", async () => {
     const user = userEvent.setup();
     const { history, impacts } = app("/impact");
-    const mine = await screen.findByRole("button", { name: "Use my uncommitted changes" });
-    const show = () => screen.getByRole("button", { name: "Show impact" }) as HTMLButtonElement;
-    // The usual way in is the primary button, until a diff is there to weigh.
-    expect([mine.className, show().className, show().disabled]).toEqual(["cx-button cx-primary", "cx-button", true]);
-    await user.click(screen.getByRole("textbox", { name: "Diff" }));
-    await user.paste(DIFF);
-    expect([mine.className, show().className, show().disabled]).toEqual(["cx-button", "cx-button cx-primary", false]);
-    await user.click(mine);
     expect(await screen.findByText("Impact of your uncommitted changes")).toBeTruthy();
-    expect(history.location.search).toBe("?changes=true");
     await screen.findByRole("region", { name: "Tests to run" });
     expect(impacts().at(-1)?.body).toMatchObject({ uncommitted: true, symbol_id: "", diff: "" });
     expect(
       screen.getByText("Changed but could not be read, so not followed: vendor/lib.py.", { exact: false }),
     ).toBeTruthy();
-    // Back shows the form with the diff still in it.
+    expect(screen.queryByRole("textbox", { name: "Diff" })).toBeNull();
+    // A pasted diff has an address, and stays in its box when Back returns to it.
+    await user.click(screen.getByRole("button", { name: "a pasted diff" }));
+    expect(history.location.search).toBe("?paste=true");
+    await user.click(await screen.findByRole("textbox", { name: "Diff" }));
+    await user.paste(DIFF);
+    await user.click(screen.getByRole("button", { name: "my uncommitted changes" }));
+    expect(await screen.findByText("Impact of your uncommitted changes")).toBeTruthy();
     history.back();
     expect(((await screen.findByRole("textbox", { name: "Diff" })) as HTMLTextAreaElement).value).toBe(DIFF);
+    // An older link to the uncommitted changes still shows them.
     cleanup();
-    // From one symbol to everything changed.
-    const other = app("/impact?symbol=py%3Aapp%2Farea.py%3Aarea", { result: { ...RESULT, changed: [], removed: [] } });
-    await user.click(await screen.findByRole("button", { name: "Use my uncommitted changes" }));
-    expect(await screen.findByText("No function, class or other indexed code has uncommitted changes.")).toBeTruthy();
-    expect(other.history.location.search).toBe("?changes=true");
-    await user.click(screen.getByRole("button", { name: "Paste a diff instead" }));
-    await waitFor(() => expect(other.history.location.search).toBe(""));
-    expect(screen.queryByText("Impact of your uncommitted changes")).toBeNull();
+    app("/impact?changes=true");
+    expect(await screen.findByText("Impact of your uncommitted changes")).toBeTruthy();
+  });
+
+  it("offers to choose a function when nothing is uncommitted or the folder has no git, and weighs the one chosen", async () => {
+    const user = userEvent.setup();
+    const { history } = app("/impact", { result: { ...RESULT, changed: [], removed: [], tests: [] } });
+    expect(await screen.findByText(/^You have no uncommitted changes to a function/)).toBeTruthy();
+    // Nothing is weighed, so no list says that nothing was found.
+    expect(screen.queryByRole("region", { name: "Tests to run" })).toBeNull();
+    await user.type(screen.getByLabelText("Find a symbol"), "area");
+    await user.click(await screen.findByRole("option", { name: /area/ }));
+    await waitFor(() => expect(new URLSearchParams(history.location.search).get("symbol")).toBe("py:app/area.py:area"));
+    expect(await screen.findByText("Impact of", { exact: false })).toBeTruthy();
+    expect(screen.queryByLabelText("Find a symbol")).toBeNull();
+    // Another one is a press away.
+    await user.click(screen.getByRole("button", { name: "another function" }));
+    expect(screen.getByLabelText("Find a symbol")).toBeTruthy();
+    cleanup();
+    app("/impact", { status: 400, code: "not_git" });
+    expect(await screen.findByText(/^This folder is not in a git repository/)).toBeTruthy();
+    expect(screen.getByLabelText("Find a symbol")).toBeTruthy();
+    expect(screen.queryByText(/Could not work out/)).toBeNull();
   });
 
   it("shows a pasted diff's impact again on Back from what it opened, and says a test reaches the change itself", async () => {
     const user = userEvent.setup();
     const own = { ...(RESULT.tests[1] as ImpactResult["tests"][number]), via: "py:tests/test_main.py:test_main" };
-    const { history } = app("/impact", { result: { ...RESULT, tests: [own] } });
+    const { history } = app("/impact?paste=true", { result: { ...RESULT, tests: [own] } });
     await user.click(await screen.findByRole("textbox", { name: "Diff" }));
     await user.paste(DIFF);
     await user.click(screen.getByRole("button", { name: "Show impact" }));
@@ -284,14 +301,15 @@ describe("impact", () => {
     // Callers up to sits beside the symbol too, and asks again for that symbol.
     await user.selectOptions(screen.getByRole("combobox", { name: "Callers up to" }), "1");
     await waitFor(() => expect(impacts().at(-1)?.body).toMatchObject({ symbol_id: "py:app/area.py:area", depth: 1 }));
-    await user.click(screen.getByRole("button", { name: "Paste a diff instead" }));
-    await waitFor(() => expect(history.location.search).toBe("?depth=1"));
+    await user.click(screen.getByRole("button", { name: "a pasted diff" }));
+    await waitFor(() => expect(new URLSearchParams(history.location.search).get("paste")).toBe("true"));
+    expect(new URLSearchParams(history.location.search).get("depth")).toBe("1");
     expect(await screen.findByRole("textbox", { name: "Diff" })).toBeTruthy();
     // The depth is still the one chosen, and goes back to the usual one by leaving the address.
     const depth = screen.getByRole("combobox", { name: "Callers up to" }) as HTMLSelectElement;
     expect(depth.value).toBe("1");
     await user.selectOptions(depth, "3");
-    await waitFor(() => expect(history.location.search).toBe(""));
+    await waitFor(() => expect(history.location.search).toBe("?paste=true"));
   });
 
   it("says no test has been found yet, rather than that none is linked, while the folder has none", async () => {
@@ -395,7 +413,7 @@ describe("impact", () => {
 
   it("leaves a pasted diff behind in another workspace", async () => {
     const user = userEvent.setup();
-    const { seen, client, workspaces } = app("/impact");
+    const { seen, client, workspaces } = app("/impact?paste=true");
     await user.click(await screen.findByRole("textbox", { name: "Diff" }));
     await user.paste(DIFF);
     await user.click(screen.getByRole("button", { name: "Show impact" }));

@@ -66,7 +66,7 @@ export const HELP: Readonly<Record<string, ScreenWords>> = {
         "Covers",
         "The code this test is linked to: seen running when coverage was measured, or worked out from its calls or its name.",
       ],
-      ["Coverage gaps", "Code that no test is linked to."],
+      ["Functions without a test", "Code that no test is linked to, under More views."],
       ["Flaky", "A test that passes on some runs and fails on others, with the same code."],
     ],
   },
@@ -81,7 +81,7 @@ export const HELP: Readonly<Record<string, ScreenWords>> = {
     what: "See what you changed since the last commit, function by function.",
     words: [
       ["Commit", "A saved version of the project in git."],
-      ["Connections changed", "Calls and uses that your edits added or removed."],
+      ["What calls what", "Calls and uses that your edits added or removed."],
     ],
   },
   Errors: {

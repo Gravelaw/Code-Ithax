@@ -150,13 +150,13 @@ export function makeRouteTree(Root: () => ReactNode) {
     getParentRoute: () => root,
     path: "/impact",
     component: onDemand(() => import("./views/Impact.tsx"), "ImpactScreen"),
-    // ?symbol=<id> is the symbol whose change is weighed, ?changes= weighs the uncommitted changes; without
-    // either a pasted diff is. ?depth= is how many calls up the callers go, ?unsure= shows the callers that are not
+    // Weighs the uncommitted changes; ?symbol=<id> a change to that symbol, ?paste= a pasted diff. ?at=<id> shows a symbol's code beside
+    // the lists, ?test=<id> the test it was picked as. ?depth= is how many calls up the callers go, ?unsure= shows the callers that are not
     // confirmed.
     validateSearch: (s: Given) => ({
-      ...text(s, "symbol", "at"),
+      ...text(s, "symbol", "at", "test"),
       ...(typeof s.depth === "number" ? { depth: s.depth } : {}),
-      ...on(s, "changes", "unsure"),
+      ...on(s, "paste", "unsure"),
     }),
   });
   const changes = createRoute({

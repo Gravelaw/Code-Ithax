@@ -1,8 +1,8 @@
 import { ApiError, type components } from "@codeithax/api-client";
-import { useQuery } from "@tanstack/react-query";
+import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
 import { getRouteApi, useNavigate } from "@tanstack/react-router";
-import { Fragment, useState } from "react";
-import { Button, Input, SearchField } from "react-aria-components";
+import { Fragment, useEffect, useState } from "react";
+import { Button, Input, Menu, MenuItem, MenuTrigger, Popover, SearchField } from "react-aria-components";
 import { must, useApi } from "../api.tsx";
 import { jobWords, useLiveJob } from "../live.ts";
 import type { TestRow } from "../model.ts";
@@ -30,7 +30,14 @@ const route = getRouteApi("/tests");
 const SHOWS = ["all", "failed", "flaky", "broken", "none"] as const;
 type Show = (typeof SHOWS)[number];
 const VIEWS = ["list", "map", "gaps", "unreached"] as const;
-type View = (typeof VIEWS)[number];
+/** The views beside the list, which is what most people come for. */
+const MORE_VIEWS = [
+  ["map", "Map of tests and functions"],
+  ["gaps", "Functions without a test"],
+  ["unreached", "Lines no test reaches"],
+] as const;
+/** The workspaces whose tests were looked for by opening the screen: once each, by query client (one a page). */
+const lookedIn = new WeakMap<QueryClient, Set<string>>();
 
 const failing = (t: TestRow) => t.last_status === "failed" || t.last_status === "error";
 
@@ -277,7 +284,7 @@ type Covered = components["schemas"]["CoveredSymbolOut"];
 /** What a test is linked to (TEST-02, TEST-03): `GET /tests/links`, which counts links made from the
  * test, its test class or its file's module (ADR-33), the same rule as a symbol's Tests tab, with a
  * thin bar for the share of each symbol's lines the test ran (`GET /tests/coverage`). Each symbol
- * opens on the graph. */
+ * shows its code in the inspector. */
 function LinkedSymbols({ ws, id, onSymbol }: { ws: string; id: string; onSymbol: (id: string) => void }) {
   const api = useApi();
   const links = useQuery({
@@ -521,6 +528,20 @@ export function TestsScreen() {
     },
   });
   const rows = tests.data ?? [];
+  // A trusted project's tests are looked for as the screen opens, not after a press (owner, 2026-12-24). Finding
+  // them runs project code, so never without trust (ADR-18), and only once: a project without tests has none.
+  const client = useQueryClient();
+  const running = useLiveJob(ws ?? "", "tests.discover") !== undefined;
+  const look = Boolean(ws) && workspace?.trusted === true && tests.data?.length === 0 && !running;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: when it is time to look, not when the job's state changes
+  useEffect(() => {
+    if (!look || !ws) return;
+    const seen = lookedIn.get(client) ?? new Set();
+    lookedIn.set(client, seen);
+    if (seen.has(ws)) return;
+    seen.add(ws);
+    discover.run();
+  }, [look, ws]);
   const flakyQuery = useFlakyTests(ws);
   const flaky = flakyQuery.data ?? new Set<string>();
   // The map, coverage gaps and unreached lines replace the list of tests (TEST-07).
@@ -544,7 +565,7 @@ export function TestsScreen() {
   const side = useFilesSide(ws, { selected: target });
   return (
     <Panes
-      picked={selected}
+      picked={selected ?? at}
       inspectorFor={at}
       title="Tests"
       side={side}
@@ -566,17 +587,25 @@ export function TestsScreen() {
     >
       {ws && <TestActions ws={ws} tests={rows} read={tests.data !== undefined} discover={discover} />}
       <div className="cx-note-fields">
-        <Segmented<View>
-          label="View"
-          value={view}
-          options={[
-            ["list", "List"],
-            ["map", "Map"],
-            ["gaps", "Coverage gaps"],
-            ["unreached", "Unreached lines"],
-          ]}
-          onChange={(to) => void set({ view: to === "list" ? undefined : to })}
-        />
+        {listed ? (
+          <MenuTrigger>
+            <Button className="cx-button">More views ▾</Button>
+            <Popover className="cx-popover" placement="bottom start">
+              <Menu aria-label="More views" className="cx-menu" onAction={(to) => void set({ view: String(to) }, true)}>
+                {MORE_VIEWS.map(([id, label]) => (
+                  <MenuItem key={id} id={id} className="cx-menu-item">
+                    {label}
+                  </MenuItem>
+                ))}
+              </Menu>
+            </Popover>
+          </MenuTrigger>
+        ) : (
+          <button type="button" className="cx-link" onClick={() => void set({ view: undefined, at: undefined }, true)}>
+            ← Back to the list of tests
+          </button>
+        )}
+        {!listed && <h2 className="cx-rel-head">{MORE_VIEWS.find(([id]) => id === view)?.[1]}</h2>}
         {/* The other views narrow to the folder even while no tests are found. */}
         {(rows.length > 0 || !listed) && (
           <FolderFilter ws={ws} value={prefix} onChange={(p) => void set({ in: p || undefined })} />

@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { getRouteApi, Link, useNavigate } from "@tanstack/react-router";
+import { getRouteApi, useNavigate } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { must, useApi } from "../api.tsx";
 import { useLiveJob } from "../live.ts";
@@ -30,6 +30,7 @@ import {
 } from "./explorer/FocusFilters.tsx";
 import { FocusGraph } from "./explorer/FocusGraph.tsx";
 import { PlaceSummary } from "./explorer/PlaceSummary.tsx";
+import { ProjectIntro, WhereToStart } from "./explorer/ProjectHome.tsx";
 import { ProjectLevel } from "./explorer/ProjectLevel.tsx";
 import { SymbolCode } from "./explorer/SymbolCode.tsx";
 import { SymbolInspector } from "./explorer/SymbolInspector.tsx";
@@ -42,29 +43,6 @@ import { type ExplorerState, SavedViews, useOpenedView } from "./SavedViews.tsx"
 import { isFile, plural } from "./words.ts";
 
 const route = getRouteApi("/explorer");
-
-/** How to begin, for someone new to the code and for someone who knows it and is changing it, while
- * nothing is open yet (owner, 2026-12-14: the screen did not say how either would use it). */
-function WaysIn() {
-  return (
-    <section className="cx-ways" aria-label="Where to start">
-      <div className="cx-way">
-        <h2 className="cx-way-title">New to this code</h2>
-        <p>
-          Open a folder in Files to see what it holds, or let <Link to="/overview">Overview</Link> pick the files to
-          read first. Open a function to read its code with what calls it and the tests that run it.
-        </p>
-      </div>
-      <div className="cx-way">
-        <h2 className="cx-way-title">Changing code you know</h2>
-        <p>
-          Find the function or class above. Relations lists what calls it and what it calls, Tests the tests that run
-          it, and Impact what a change would reach and which tests to run first.
-        </p>
-      </div>
-    </section>
-  );
-}
 
 /** What the Explorer shows, as a saved view keeps it, and back; a value this version does not offer is dropped. */
 const stateOf = (symbol: string, zoom: Zoom, mode: ViewMode, f: Filters): ExplorerState => ({
@@ -253,7 +231,6 @@ export function ExplorerScreen() {
     filters: applied,
     selected: symbol,
     within: symbol ? undefined : (within ?? ""),
-    onSymbol: select,
     onPath: pick,
     keepPlace: true,
   });
@@ -285,7 +262,7 @@ export function ExplorerScreen() {
         foldInspector={Boolean(symbol) && mode === "split"}
         inspectorFor={inspected ? `${inspected}\n${tab ?? ""}` : undefined}
         askedTab={symbol && tab ? `${symbol}\n${tab}` : undefined}
-        meta={files.data ? `${plural(files.data.length, "file")} indexed` : undefined}
+        meta={files.data && !bare ? `${plural(files.data.length, "file")} indexed` : undefined}
         // No inspector until a file or symbol is open (Screens.md "Explorer"): the search and summaries get the width.
         inspector={
           ws && inspected ? (
@@ -306,7 +283,10 @@ export function ExplorerScreen() {
       >
         {ws ? (
           <>
-            {!codeOpen && (
+            {bare && files.data && files.data.length > 0 && (
+              <ProjectIntro ws={ws} name={workspace?.name ?? ""} files={files.data} />
+            )}
+            {!codeOpen && !bare && (
               <div className="cx-explorer-toolbar">
                 <SavedViews ws={ws} />
               </div>
@@ -318,7 +298,12 @@ export function ExplorerScreen() {
                 Could not load the test states, so the Tests filter hides nothing. {status.error.message}
               </p>
             )}
-            {!symbol && !within && (files.data?.length === 0 ? <NoCode ws={ws} /> : <WaysIn />)}
+            {bare && (files.data?.length === 0 ? <NoCode ws={ws} /> : <WhereToStart ws={ws} onPick={pick} />)}
+            {bare && (
+              <div className="cx-explorer-toolbar">
+                <SavedViews ws={ws} />
+              </div>
+            )}
             {gone && reading && <p className="cx-empty">Reading the files of this folder.</p>}
             {gone && !reading && (
               <p className="cx-empty">

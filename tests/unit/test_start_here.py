@@ -10,6 +10,7 @@ import pytest
 
 from codeithax.core.errors import CodeIthaxError
 from codeithax.services.core import Services
+from codeithax.services.start_here import _about
 
 
 @pytest.fixture
@@ -38,6 +39,23 @@ README = """\
 4. [Loops](<src/basics/loops.py> "the loops")
 5. [Outside](../elsewhere.py), [missing](src/nope.py), [Escaped](src/basics/my%20file.py)
 """
+
+
+@pytest.mark.parametrize(
+    ("readme", "about"),
+    [
+        ("# Shop\n\n[![CI](b.svg)](https://ci) ![logo](l.png)\n\nA **tiny** [shop](docs/a.md)\nin `Python`.\n\nMore.\n",
+         "A tiny shop in Python."),
+        ("# Shop\nSells apples.\n", "Sells apples."),  # right under its heading
+        ("Shop\n====\n\n<p>hi</p>\n\n- a\n- b\n\n> quote\n\n```\ncode here\n\nmore code\n```\n\nSells pears.\n",
+         "Sells pears."),
+        ("<!-- note\n\nhidden -->\n\nSells figs.\n", "Sells figs."),
+        ("# Only a title\n", ""),
+        ("word " * 100, ("word " * 60).strip() + "…"),
+    ],
+)  # fmt: skip
+def test_about_is_the_readmes_first_paragraph_of_prose(readme: str, about: str) -> None:
+    assert _about(readme) == about
 
 
 def test_steps_follow_the_readme_and_keep_only_indexed_files_and_folders(tmp_path: Path, services: Services) -> None:
@@ -72,7 +90,8 @@ def test_steps_follow_the_readme_and_keep_only_indexed_files_and_folders(tmp_pat
 
     # No README: found is false and there are no steps.
     assert services.start_here(wid, "src/basics") == {
-        "path": "src/basics", "doc_path": "src/basics/README.md", "found": False, "source": "readme", "steps": [],
+        "path": "src/basics", "doc_path": "src/basics/README.md", "found": False, "about": "", "source": "readme",
+        "steps": [],
         "truncated": False,
     }  # fmt: skip
     with pytest.raises(CodeIthaxError, match="relative"):

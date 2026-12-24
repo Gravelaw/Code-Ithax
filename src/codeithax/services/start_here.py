@@ -6,6 +6,8 @@ become steps, in the order they first appear: a link to an indexed file opens th
 a link to a folder with indexed files opens that folder on the Overview. Links to the web, to anchors and
 to files the index does not hold (images, other docs) are left out. Nothing is run and nothing is written.
 
+The README's first paragraph of prose is given too (``about``): what the project says it is.
+
 A project whose README gives no step still gets a few from its code (ADR-89): the files its programs start
 in, then the files most others import, each with why it is there.
 """
@@ -22,6 +24,7 @@ from codeithax.services.summaries import MAX_DOC, _read_doc, doc_path
 from codeithax.services.workspaces import Workspace
 
 MAX_STEPS = 100
+MAX_ABOUT = 300  # characters of the README's first paragraph
 # [label](target) or [label](<target> "title"); an image link ![..](..) is skipped by the caller.
 _LINK = re.compile(r"(!?)\[([^\]\n]{1,200})\]\(\s*<?([^)\s>]+)>?(?:\s+\"[^\"\n]*\")?\s*\)")
 _SCHEME = re.compile(r"^[a-zA-Z][a-zA-Z0-9+.-]*:")
@@ -30,6 +33,27 @@ _SCHEME = re.compile(r"^[a-zA-Z][a-zA-Z0-9+.-]*:")
 def _label(text: str) -> str:
     """The link's words without Markdown emphasis or code marks."""
     return re.sub(r"[*_`]+", "", text).strip()
+
+
+# How a list, quote, table, HTML block or line across the page starts.
+_NOT_PROSE = re.compile(r"[-*+]\s|\d+[.)]\s|[<|>]|(=|-){3,}$")
+
+
+def _about(text: str) -> str:
+    """What the project says it is: its README's first paragraph of prose, in plain words, cut after a word."""
+    text = re.sub(r"<!--.*?-->|^(```|~~~).*?^\1", "", text, flags=re.S | re.M)
+    for block in re.split(r"\n\s*\n", text):
+        # A heading can stand right over its paragraph.
+        lines = [line.strip() for line in block.strip().splitlines() if not re.match(r"\s*#{1,6}\s", line)]
+        if not lines or _NOT_PROSE.match(lines[0]) or re.match(r"(=|-){3,}$", lines[-1]):
+            continue  # a list, a quote, a table, HTML, or a heading underlined
+        prose = re.sub(r"!\[[^\]]*\](\([^)]*\)|\[[^\]]*\])", "", " ".join(lines))  # images, badges among them
+        prose = re.sub(r"\[([^\]]*)\](\([^)]*\)|\[[^\]]*\])", r"\1", prose)  # links, by their words
+        prose = " ".join(re.sub(r"\*\*|__|`", "", prose).split())
+        if not re.search(r"\w", prose):
+            continue
+        return prose if len(prose) <= MAX_ABOUT else prose[:MAX_ABOUT].rsplit(" ", 1)[0].rstrip(",;:.") + "…"
+    return ""
 
 
 def start_here(ws: Workspace, folder: str) -> dict[str, Any]:
@@ -45,11 +69,13 @@ def start_here(ws: Workspace, folder: str) -> dict[str, Any]:
         "path": folder,
         "doc_path": doc_path(folder),
         "found": doc is not None,
+        "about": "",
         "source": "readme",
         "steps": [],
         "truncated": False,
     }
     if doc is not None:
+        out["about"] = _about(doc.decode("utf-8", "replace")[:MAX_DOC])
         _from_readme(ws, folder, doc, out)
     if not out["steps"] and not folder:
         out.update(source="code", steps=_from_code(ws))

@@ -144,6 +144,16 @@ function app(
 
 afterEach(cleanup);
 
+/** The compare form, unfolded: most people want their own changes, so it starts folded. */
+async function compareForm(): Promise<HTMLElement> {
+  const summary = await screen.findByText("Compare what calls what between two versions");
+  const block = summary.closest("details") as HTMLDetailsElement;
+  expect(block.open).toBe(false);
+  await userEvent.click(summary);
+  expect(block.open).toBe(true);
+  return block;
+}
+
 describe("changes", () => {
   it("names symbols by their qualified name and splits a diff into marked lines", () => {
     expect(qualName("py:app/area.py:Shape.scale")).toBe("Shape.scale");
@@ -410,7 +420,7 @@ describe("changes", () => {
       graph: (url) =>
         answer(url.searchParams.get("include_outside") === "true" ? [own, { ...own, name: "len", line: 4 }] : [own]),
     });
-    const block = await screen.findByRole("region", { name: "Connections changed" });
+    const block = await compareForm();
     await user.click(within(block).getByRole("button", { name: "Compare connections" }));
     expect(await within(block).findByText(/^1 more uses a name from outside the project/)).toBeTruthy();
     expect(within(block).queryByRole("button", { name: /calls len/ })).toBeNull();
@@ -479,7 +489,7 @@ describe("changes", () => {
         return edges;
       },
     });
-    const block = await screen.findByRole("region", { name: "Connections changed" });
+    const block = await compareForm();
     expect(seen.some((x) => x.url.pathname.endsWith("/history/graph"))).toBe(false);
     await user.click(within(block).getByRole("button", { name: "Compare connections" }));
     expect(
@@ -565,7 +575,7 @@ describe("changes", () => {
         removed: [edge("py:app/geo.py:helpers", "hypot")],
       }),
     });
-    const block = await screen.findByRole("region", { name: "Connections changed" });
+    const block = await compareForm();
     await user.click(within(block).getByRole("button", { name: "Compare connections" }));
     // area's check is held; helpers' answers at once that it is gone.
     await user.click(await within(block).findByRole("button", { name: /area calls scale/ }));
@@ -613,7 +623,7 @@ describe("changes", () => {
     const { history } = app("/changes");
     await user.click(await screen.findByRole("button", { name: "What they affect" }));
     await waitFor(() => expect(history.location.pathname).toBe("/impact"));
-    expect(history.location.search).toBe("?changes=true");
+    expect(history.location.search).toBe("");
     cleanup();
     app("/changes", {
       changes: {

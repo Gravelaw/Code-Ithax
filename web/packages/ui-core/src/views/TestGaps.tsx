@@ -9,7 +9,7 @@ type Page = components["schemas"]["CoverageGapsOut"];
 
 /** Coverage gaps (TEST-07; Screens.md "Tests"): the functions and methods under a folder or file that no
  * test is linked to (statically, by name or by coverage, `GET /tests/gaps`), with the tested share.
- * Each opens on the graph. */
+ * Each shows its code in the inspector. */
 export function TestGaps({ ws, prefix, onSymbol }: { ws: string; prefix: string; onSymbol: (id: string) => void }) {
   const api = useApi();
   const pages = useInfiniteQuery({
@@ -32,7 +32,7 @@ export function TestGaps({ ws, prefix, onSymbol }: { ws: string; prefix: string;
   const items = pages.data?.pages.flatMap((p) => p.items) ?? [];
   const where = prefix ? `under ${prefix}` : "in the project";
   return (
-    <section aria-label="Coverage gaps">
+    <section aria-label="Functions without a test">
       {pages.isError && <p className="cx-empty">Could not load the coverage gaps. {pages.error.message}</p>}
       {first && (
         <p className="cx-faint" role="status">

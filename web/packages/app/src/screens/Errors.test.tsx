@@ -615,6 +615,26 @@ describe("errors", () => {
     expect(history.location.pathname).toBe("/errors");
   });
 
+  it("opens on the newest error, in an address without one, and leaves the page at its top", async () => {
+    const scrolled = vi.fn();
+    Element.prototype.scrollIntoView = scrolled;
+    const older = { ...ZERO, id: "e0", message: "an older one" };
+    const { history } = app("/errors", { held: [ZERO, older] });
+    expect(await screen.findByRole("heading", { level: 2, name: "division by zero" })).toBeTruthy();
+    const list = screen.getByRole("list", { name: "Errors list" });
+    expect(
+      within(list)
+        .getByRole("button", { name: /division by zero/ })
+        .getAttribute("aria-current"),
+    ).toBe("true");
+    expect(history.location.search).toBe("");
+    expect(scrolled).not.toHaveBeenCalled();
+    // A line's code shows beside it, at an address that names the error, since a newer one may come.
+    const frames = await screen.findByRole("list", { name: "Frames" });
+    await userEvent.click(within(frames).getByRole("button", { name: /area/ }));
+    await waitFor(() => expect(new URLSearchParams(history.location.search).get("error")).toBe("e1"));
+  });
+
   it("goes to the picked error's headline when it is under the list, and stays when it is beside it (NFR-11)", async () => {
     const user = userEvent.setup();
     const scrolled: string[] = [];

@@ -93,7 +93,7 @@ const LINKED_BY: Record<string, string> = { static: "a call", naming: "its name"
  * takes its test's last result as its colour, live while a run goes; how sure the link is shows in the line itself:
  * thick when confirmed, dashed for a guess (ADR-100).
  * Hovering or focusing either end lights its lines. A test opens in the inspector, where it can run; a
- * symbol opens on the Explorer. "Show as table" lists the same links as rows. */
+ * symbol shows its code there. "Show as table" lists the same links as rows. */
 export function TestMap({
   ws,
   prefix,

@@ -82,6 +82,7 @@ function setup(
     notInstalled?: { framework: string; folder: string }[]; // folders the discovery left out
     // The workspace starts untrusted: starts are refused as untrusted_workspace until `trust.now` is set.
     untrusted?: boolean;
+    trusted?: boolean; // the server says the workspace is trusted
     // The server's command for the refused start (a Windows folder name the shells would expand: "trust .").
     trustCommand?: string;
   } = {},
@@ -97,7 +98,13 @@ function setup(
       if (url.pathname === "/api/v1/hello") return { version: "0.1.0" };
       if (url.pathname === "/api/v1/ws")
         return [
-          { id: "w1", name: "shapes", root: "/s", watch: "off", ...(opts.untrusted ? { trusted: trust.now } : {}) },
+          {
+            id: "w1",
+            name: "shapes",
+            root: "/s",
+            watch: "off",
+            ...(opts.untrusted || opts.trusted ? { trusted: trust.now } : {}),
+          },
         ];
       if (url.pathname === "/api/v1/ws/w1/tests" && url.searchParams.get("last") === "flaky") {
         if (opts.flakyError) return "404";
@@ -346,7 +353,33 @@ it("opens a failing test's error on Errors", async () => {
   expect(history.location.search).toBe("?error=e7");
 });
 
+const openView = async (user: ReturnType<typeof userEvent.setup>, name: string) => {
+  await user.click(await screen.findByRole("button", { name: /^More views/ }));
+  await user.click(await screen.findByRole("menuitem", { name }));
+  expect(await screen.findByRole("heading", { name })).toBeTruthy();
+};
+
 describe("Tests screen", () => {
+  it("looks for the tests itself, once, in a trusted project that lists none, and never in an untrusted one", async () => {
+    const { posts } = setup(undefined, { tests: [], trusted: true });
+    await waitFor(() => expect(posts("/tests/discover")).toHaveLength(1));
+    // Nothing found: the project has no tests, and is not asked again and again.
+    await new Promise((r) => setTimeout(r, 100));
+    expect(posts("/tests/discover")).toHaveLength(1);
+    cleanup();
+    for (const opts of [
+      { tests: [], untrusted: true },
+      { tests: [] }, // an older server does not say
+      { trusted: true }, // tests are listed already
+    ]) {
+      const other = setup(undefined, opts);
+      await screen.findByRole("button", { name: "Find tests" });
+      await new Promise((r) => setTimeout(r, 50));
+      expect(other.posts("/tests/discover")).toHaveLength(0);
+      cleanup();
+    }
+  });
+
   it("lists tests by file as tables, broken files last, with each last result in words", async () => {
     const user = userEvent.setup();
     const { history } = setup();
@@ -393,7 +426,14 @@ describe("Tests screen", () => {
         .getAllByRole("radio")
         .map((r) => r.textContent);
     expect(words("Show")).toEqual(["All 4", "Failed 1", "Flaky 0", "Broken 1", "Not run 1"]);
-    expect(words("View")).toEqual(["List", "Map", "Coverage gaps", "Unreached lines"]);
+    // The other views are under one button, so the list is all there is to see first.
+    await user.click(screen.getByRole("button", { name: /^More views/ }));
+    expect(screen.getAllByRole("menuitem").map((m) => m.textContent)).toEqual([
+      "Map of tests and functions",
+      "Functions without a test",
+      "Lines no test reaches",
+    ]);
+    await user.keyboard("{Escape}");
     // A file's row says how many of its tests failed.
     expect(within(files[0] as HTMLElement).getByRole("button", { expanded: true }).textContent).toContain("2 1 failed");
     expect(within(files[2] as HTMLElement).getByRole("button", { expanded: true }).textContent).not.toContain("failed");
@@ -468,9 +508,9 @@ describe("Tests screen", () => {
     inFolder(history, "tests/unit");
     await waitFor(() => expect(filesShown()).toEqual(["tests/unit/a.py"]));
     expect(screen.getByRole("radio", { name: /^All/ }).textContent).toBe("All 1");
-    await user.click(screen.getByRole("radio", { name: "Coverage gaps" }));
+    await openView(user, "Functions without a test");
     expect((screen.getByRole("combobox", { name: "Folder" }) as HTMLSelectElement).value).toBe("tests/unit");
-    await user.click(screen.getByRole("radio", { name: "List" }));
+    await user.click(screen.getByRole("button", { name: /Back to the list/ }));
     inFolder(history, "docs");
     expect(await screen.findByText("No tests in docs.")).toBeTruthy();
     await user.selectOptions(screen.getByRole("combobox", { name: "Folder" }), "All folders");
@@ -916,8 +956,8 @@ describe("Tests screen", () => {
     const user = userEvent.setup();
     const { seen, history } = setup();
     await screen.findByRole("rowgroup", { name: "tests/test_area.py" });
-    await user.click(screen.getByRole("radio", { name: "Unreached lines" }));
-    const panel = await screen.findByRole("region", { name: "Unreached lines" });
+    await openView(user, "Lines no test reaches");
+    const panel = await screen.findByRole("region", { name: "Lines no test reaches" });
     expect(screen.queryByRole("rowgroup", { name: "tests/test_area.py" })).toBeNull();
     expect(
       await within(panel).findByText("15 of 22 lines reached in 3 measured files in the project · 2 with lines left"),
@@ -971,7 +1011,7 @@ describe("Tests screen", () => {
     const user = userEvent.setup();
     const { seen, history, client } = setup();
     await screen.findByRole("rowgroup", { name: "tests/test_area.py" });
-    await user.click(screen.getByRole("radio", { name: "Map" }));
+    await openView(user, "Map of tests and functions");
     const map = await screen.findByRole("region", { name: "Test map" });
     expect(screen.queryByRole("rowgroup", { name: "tests/test_area.py" })).toBeNull();
     expect(
@@ -1075,8 +1115,8 @@ describe("Tests screen", () => {
     const user = userEvent.setup();
     const { seen, history } = setup();
     await screen.findByRole("rowgroup", { name: "tests/test_area.py" });
-    await user.click(screen.getByRole("radio", { name: "Coverage gaps" }));
-    const gaps = await screen.findByRole("region", { name: "Coverage gaps" });
+    await openView(user, "Functions without a test");
+    const gaps = await screen.findByRole("region", { name: "Functions without a test" });
     expect(screen.queryByRole("rowgroup", { name: "tests/test_area.py" })).toBeNull();
     expect(
       (await within(gaps).findByText(/1 of 3 functions in the project have a linked test · 2 untested/)).textContent,

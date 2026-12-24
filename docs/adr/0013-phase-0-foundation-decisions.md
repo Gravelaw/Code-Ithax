@@ -3267,6 +3267,10 @@ helper in `benchmarks/` with any other name. Ruled out: reading `asv.conf.json` 
   links count: a README that names files in plain text, or another format (`README.rst`), gives no
   steps. Ruled out: indexing Markdown, guessing a reading order from file names, and an LLM-written
   tour (summaries, ADR-73, stay the way to get prose).
+- Addendum (2026-12-24): for the project, the answer also gives `about`, the README's first paragraph of
+  prose as plain text (headings, badges, images, quotes, lists, tables and code skipped; cut near 300
+  characters; empty when there is none), so the first screen says what the project is. It is the
+  project's own text, shown as text, never as HTML.
 
 ## ADR-81 Jedi runs in a worker process of its own
 

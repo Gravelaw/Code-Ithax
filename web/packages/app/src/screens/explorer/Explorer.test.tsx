@@ -41,6 +41,7 @@ const sym = (name: string, kind = "function") => ({
 });
 
 type Options = {
+  startHere?: boolean; // the project has a README and an order to read its files in
   noCode?: boolean; // no file the index reads
   client?: QueryClient;
   workspaces?: { id: string; name: string; root: string }[];
@@ -144,6 +145,28 @@ function setup(path = "/explorer", opts: Options = {}) {
           return { version: "0.1.0", ...(opts.precise ? { capabilities: ["index.precise"] } : {}) };
         case "/api/v1/ws":
           return opts.workspaces ?? [{ id: "w1", name: "shapes", root: "/src/shapes" }];
+        case "/api/v1/ws/w1/impact":
+          return {
+            ...{ changed: [], unindexed: [], unread: [], removed: [], affected: [], flows: [], tests: [] },
+            ...{ truncated: false, unfollowed: 0, hidden: { disputed: 0, low_confidence: 0 } },
+          };
+        case "/api/v1/ws/w1/start-here": {
+          if (!opts.startHere) return null;
+          const step = (path: string, why: unknown) => ({ label: path, path, kind: "file", symbol_id: null, why });
+          const part = { label: "The web part", path: "web", kind: "folder", symbol_id: null, why: null };
+          const more = ["a", "b", "c", "d", "e"].map((n) => step(`app/${n}.py`, null));
+          return {
+            ...{
+              path: "",
+              found: true,
+              source: "code",
+              doc_path: "",
+              truncated: false,
+              about: "Shapes measures shapes.",
+            },
+            steps: [step("web/area.ts", { kind: "main", name: null, count: 1 }), part, ...more],
+          };
+        }
         case "/api/v1/ws/w1/files": {
           if (opts.noCode) return { counts: { fresh: 0, stale: 0, failed: 0, skipped: 0 }, items: [] };
           // Three files over two pages: the client must follow the server's counts, not page size.
@@ -716,13 +739,13 @@ describe("explorer", () => {
   it("shows the search filters only while searching, and says what the screen is for", async () => {
     const user = userEvent.setup();
     setup();
-    expect(await screen.findByText(/Type a function, class or other name/)).toBeTruthy();
+    expect(await screen.findByText(/^Type the name of a function or class/)).toBeTruthy();
     expect(screen.queryByText("Narrow the results")).toBeNull();
     expect(screen.queryByRole("button", { name: "method" })).toBeNull();
     await user.type(screen.getByLabelText("Find a symbol"), "area");
     expect(screen.getByRole("group", { name: "Narrow the results" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "method" })).toBeTruthy();
-    expect(screen.queryByText(/Type a function, class or other name/)).toBeNull();
+    expect(screen.queryByText(/^Type the name of a function or class/)).toBeNull();
   });
 
   it("lists the files beside the main pane, not in the screens list, and folds them away", async () => {
@@ -745,18 +768,31 @@ describe("explorer", () => {
     }
   });
 
-  it("says where to start, for someone new to the code and for someone changing it, until something is open", async () => {
+  it("opens on the project: its name, what it is, its code and the files to start with, until something is open", async () => {
     const user = userEvent.setup();
-    setup();
-    const ways = await screen.findByRole("region", { name: "Where to start" });
-    expect(within(ways).getByRole("heading", { name: "New to this code" })).toBeTruthy();
-    expect(within(ways).getByRole("heading", { name: "Changing code you know" })).toBeTruthy();
-    expect(within(ways).getByRole("link", { name: "Overview" }).getAttribute("href")).toBe("/overview");
-    const tree = await screen.findByRole("treegrid", { name: "Files" });
-    await waitFor(() => expect(within(tree).getByText("web/")).toBeTruthy());
-    await user.click(within(tree).getByText("web/").closest('[role="row"]') as HTMLElement);
-    await screen.findByRole("region", { name: "Folder web" });
+    setup("/explorer", { startHere: true });
+    expect(await screen.findByRole("heading", { level: 2, name: "shapes" })).toBeTruthy();
+    expect(await screen.findByText("Shapes measures shapes.")).toBeTruthy();
+    expect(screen.getByText(/^\d+ files?: .*TypeScript/)).toBeTruthy();
+    const start = screen.getByRole("region", { name: "Where to start" });
+    const steps = within(start).getAllByRole("listitem");
+    expect(steps).toHaveLength(6); // the Overview lists the rest
+    expect(steps[0]?.textContent).toBe("web/area.ts a program starts here");
+    expect(within(start).getByRole("link", { name: "a map of the project" }).getAttribute("href")).toBe("/overview");
+    expect(
+      within(start)
+        .getByRole("link", { name: /follow what it does/ })
+        .getAttribute("href"),
+    ).toBe("/flows");
+    // A file opens its code, a folder what is in it.
+    await user.click(within(steps[0] as HTMLElement).getByRole("button", { name: "web/area.ts" }));
+    await screen.findByRole("region", { name: "File web/area.ts" });
     expect(screen.queryByRole("region", { name: "Where to start" })).toBeNull();
+    expect(screen.queryByRole("heading", { level: 2, name: "shapes" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Back" }));
+    const again = await screen.findByRole("region", { name: "Where to start" });
+    await user.click(within(again).getByRole("button", { name: "The web part" }));
+    await screen.findByRole("region", { name: "Folder web" });
   });
 
   it("lists and counts what is in a file at every level, a class's methods too, without its module", async () => {
@@ -828,7 +864,7 @@ describe("explorer", () => {
     await waitFor(() => expect(web().getAttribute("aria-selected")).toBe("false"));
     // Nor does another screen lead back to it.
     await user.click(screen.getByRole("link", { name: "Impact" }));
-    await screen.findByText(/What a change reaches/);
+    await screen.findByText("Impact of your uncommitted changes");
     await user.click(screen.getByRole("link", { name: /^Explorer/ }));
     expect(await screen.findByRole("region", { name: "Where to start" })).toBeTruthy();
     expect(history.location.search).toBe("");
@@ -841,7 +877,7 @@ describe("explorer", () => {
     const file = await screen.findByRole("region", { name: "File web/area.ts" });
     // Another screen and back to the bare Explorer: the file is still the one shown.
     await user.click(screen.getByRole("link", { name: "Impact" }));
-    await screen.findByText(/What a change reaches/);
+    await screen.findByText("Impact of your uncommitted changes");
     await user.click(screen.getByRole("link", { name: /^Explorer/ }));
     await screen.findByRole("region", { name: "File web/area.ts" });
     expect(link.location.search).toBe("?in=web%2Farea.ts");
@@ -1012,7 +1048,7 @@ describe("explorer", () => {
         "500",
       ]),
     );
-    expect(await screen.findByText("3 files indexed")).toBeTruthy();
+    expect(await screen.findByText(/^3 files: /)).toBeTruthy();
   });
 
   it("deep links to a symbol", async () => {

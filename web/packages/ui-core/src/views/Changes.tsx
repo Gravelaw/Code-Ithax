@@ -296,7 +296,7 @@ export function ChangesScreen() {
           Refresh
         </Button>
         {c && c.total + c.elsewhere_total + c.unread_total > 0 && (
-          <Button className="cx-button" onPress={() => navigate({ to: "/impact", search: { changes: true } })}>
+          <Button className="cx-button" onPress={() => navigate({ to: "/impact" })}>
             {prefix ? "What all your changes affect" : "What they affect"}
           </Button>
         )}

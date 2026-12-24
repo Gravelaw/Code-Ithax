@@ -1,7 +1,9 @@
 import { useNavigate } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useRef } from "react";
 import { Button } from "react-aria-components";
+import { pathOf } from "../notes/marks.tsx";
 import { isStacked } from "../Panes.tsx";
+import { isFile } from "../words.ts";
 import { NO_FILTERS } from "./FocusFilters.tsx";
 import { SymbolCode } from "./SymbolCode.tsx";
 
@@ -14,6 +16,8 @@ export function CodeBeside(props: {
   onSymbol: (id: string) => void;
 }) {
   const navigate = useNavigate();
+  // A file opens there as one, not as the symbol its code is in the index.
+  const path = isFile(props.id) ? pathOf(props.id) : undefined;
   return (
     <div className="cx-beside">
       <SymbolCode
@@ -24,7 +28,10 @@ export function CodeBeside(props: {
         filters={NO_FILTERS}
         onSelect={props.onSymbol}
       />
-      <Button className="cx-button" onPress={() => navigate({ to: "/explorer", search: { symbol: props.id } })}>
+      <Button
+        className="cx-button"
+        onPress={() => navigate({ to: "/explorer", search: path ? { in: path } : { symbol: props.id } })}
+      >
         Open in Explorer
       </Button>
     </div>
@@ -56,13 +63,21 @@ export function Beside(props: {
     if (!document.activeElement?.closest("#cx-main")) top.current?.focus();
     else if (isStacked()) top.current?.scrollIntoView({ block: "nearest" });
   }, [at]);
+  const back = () => {
+    // With no item to go back to, the pane goes: focus returns to the row that opened it.
+    if (!props.item) {
+      const main = document.getElementById("cx-main");
+      (main?.querySelector<HTMLElement>("button[aria-current='true']") ?? main)?.focus();
+    }
+    props.onAt(undefined);
+  };
   return (
     <div ref={top} tabIndex={-1} className="cx-beside-pane">
-      {at === undefined ? (
-        props.children
-      ) : (
+      {/* Kept while a name's code is shown over it, so nothing typed in it is lost. */}
+      <div hidden={at !== undefined}>{props.children}</div>
+      {at !== undefined && (
         <>
-          <button type="button" className="cx-link" onClick={() => props.onAt(undefined)}>
+          <button type="button" className="cx-link" onClick={back}>
             {props.item ? `← Back to ${props.item}` : "Close"}
           </button>
           <CodeBeside key={at} ws={props.ws} id={at} lines={props.lines} onSymbol={props.onAt} />

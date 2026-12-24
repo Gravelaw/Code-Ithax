@@ -123,7 +123,8 @@ The **Covers** column lists what each test reached. Go back to Explorer and open
 for it, or click it in the Covers column). Its **Tests** tab in the inspector now lists the tests that
 reach it and whether they passed.
 
-**Coverage gaps** and **Unreached lines** on the Tests screen show what no test reaches.
+Under **More views** on the Tests screen, **Functions without a test** and **Lines no test reaches** show what
+is left to check.
 
 ## 6. Trace an error
 

@@ -52,7 +52,7 @@ combined graph and code view in the browser app (ADPT-06, #97).
       TEST-01, TRACE-04, ADPT-03). Done in the PR after it.
    3. Screens open on their most useful answer: the first screen on the project, Impact on the uncommitted
       changes, Tests on the list (found on opening a trusted project), Changes without the compare form open,
-      Errors on the newest error.
+      Errors on the newest error (VIEW-01, ADPT-03, TEST-01, HIST-06, TRACE-02). Done in the PR after that.
    4. The function page with code and links first and only unsure links labelled, a shorter menu, and plainer
       words.
 1. Done (#324): the beta-run and tutorial-run bugs #321 and #323 left (VIEW-01, VIEW-02, STATS-05,

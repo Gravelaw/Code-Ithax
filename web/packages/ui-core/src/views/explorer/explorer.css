@@ -6,28 +6,15 @@
   max-width: 760px;
   margin-top: var(--space-6);
 }
-/* Where to start, for a newcomer and for a maintainer, while nothing is open: two columns, one when narrow. */
-.cx-ways {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
-  gap: var(--space-4);
+/* The project itself, over and under the search, while nothing is open. */
+.cx-home {
   max-width: 760px;
+}
+section.cx-home {
   margin-top: var(--space-6);
 }
-.cx-way {
-  padding: var(--space-4);
-  border: 1px solid var(--soft);
-  border-radius: var(--radius-lg);
-  color: var(--text-muted);
-}
-.cx-way p {
-  margin: 0;
-}
-.cx-way-title {
+.cx-home h2 {
   margin: 0 0 var(--space-2);
-  color: var(--text);
-  font-size: var(--type-body-size);
-  font-weight: var(--type-title-weight);
 }
 .cx-field {
   display: flex;

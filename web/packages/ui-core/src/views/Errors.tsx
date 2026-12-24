@@ -320,7 +320,7 @@ export function ErrorsScreen() {
   const navigate = useNavigate();
   const { error: selected, at: given } = route.useSearch();
   const onAt = (at?: string) =>
-    void navigate({ to: "/errors", resetScroll: false, search: { error: selected, ...(at ? { at } : {}) } });
+    void navigate({ to: "/errors", resetScroll: false, search: { error: shown, ...(at ? { at } : {}) } });
   const select = (error?: string) => navigate({ to: "/errors", resetScroll: false, search: error ? { error } : {} });
   const [draft, setDraft] = useState("");
   // The draft and the selection belong to the workspace they were made in.
@@ -332,24 +332,6 @@ export function ErrorsScreen() {
     setDraft("");
     if (draftOf) setLeftBehind(selected);
   }
-  const shown = selected && selected !== leftBehind ? selected : undefined;
-  const at = shown && given;
-  // How many suspects the shown error lists (20, then 50): the list and the path's marks share it, and
-  // another error starts again at 20.
-  const [suspectLimit, setSuspectLimit] = useState(20);
-  const [suspectsOf, setSuspectsOf] = useState(shown);
-  if (suspectsOf !== shown) {
-    setSuspectsOf(shown);
-    setSuspectLimit(20);
-  }
-  // biome-ignore lint/correctness/useExhaustiveDependencies: only a workspace change drops the selection
-  useEffect(() => {
-    if (leftBehind && selected === leftBehind) void navigate({ to: "/errors", resetScroll: false, search: {} });
-  }, [leftBehind]);
-  // The workspace the last Trace was sent to: its failure is not shown in another one.
-  const [tracedIn, setTracedIn] = useState(ws);
-  const current = useRef(ws);
-  current.current = ws;
   const list = useInfiniteQuery({
     queryKey: ["errors", ws],
     enabled: Boolean(ws),
@@ -367,6 +349,26 @@ export function ErrorsScreen() {
         ).data,
       ),
   });
+  const items = list.data?.pages.flatMap((p) => p.items) ?? [];
+  // The one selected, or the newest: the screen opens on it (owner, 2026-12-24).
+  const shown = selected && selected !== leftBehind ? selected : items[0]?.id;
+  const at = selected && shown === selected ? given : undefined;
+  // How many suspects the shown error lists (20, then 50): the list and the path's marks share it, and
+  // another error starts again at 20.
+  const [suspectLimit, setSuspectLimit] = useState(20);
+  const [suspectsOf, setSuspectsOf] = useState(shown);
+  if (suspectsOf !== shown) {
+    setSuspectsOf(shown);
+    setSuspectLimit(20);
+  }
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only a workspace change drops the selection
+  useEffect(() => {
+    if (leftBehind && selected === leftBehind) void navigate({ to: "/errors", resetScroll: false, search: {} });
+  }, [leftBehind]);
+  // The workspace the last Trace was sent to: its failure is not shown in another one.
+  const [tracedIn, setTracedIn] = useState(ws);
+  const current = useRef(ws);
+  current.current = ws;
   const trace = useMutation({
     meta: said((d: { e: TracedError }) => `Traced: ${d.e.error_type ?? "Error"}, ${d.e.message}`),
     mutationFn: async (text: string) => ({
@@ -385,7 +387,6 @@ export function ErrorsScreen() {
       select(e.id);
     },
   });
-  const items = list.data?.pages.flatMap((p) => p.items) ?? [];
   const total = list.data?.pages[0]?.total ?? 0;
   // Files beside the list: it opens to where the shown error was raised while Sync is on.
   const err = useTracedError(ws, shown);
@@ -397,7 +398,8 @@ export function ErrorsScreen() {
   const headlineLoads = useTracedError(ws, shown).isPending;
   return (
     <Panes
-      picked={shown}
+      // The error the screen opened on was not picked: the page stays at its top.
+      picked={shown === selected ? shown : undefined}
       inspectorFor={at}
       pickedIn={headline}
       pickedReady={!headlineLoads}

@@ -65,7 +65,7 @@ export function StartHere({ ws, folder, onFolder }: { ws: string; folder: string
         {steps.map((s) => (
           <li key={s.path}>
             {s.kind === "file" && s.symbol_id ? (
-              <Link to="/explorer" search={{ symbol: s.symbol_id }}>
+              <Link to="/explorer" search={{ in: s.path }}>
                 {s.label}
               </Link>
             ) : s.kind === "folder" ? (

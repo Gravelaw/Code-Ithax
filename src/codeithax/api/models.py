@@ -888,6 +888,7 @@ class StartHereOut(BaseModel):
     path: str  # the folder, '' for the project
     doc_path: str  # its README
     found: bool  # whether that README exists (never read through a link)
+    about: str = ""  # its first paragraph of prose without Markdown marks, cut to about 300 characters
     source: Literal["readme", "code"]  # code: the README of the project gives no step (ADR-89)
     steps: list[StartHereStep]  # the indexed files and folders it links to, in the order they first appear
     truncated: bool  # more than 100 such links
