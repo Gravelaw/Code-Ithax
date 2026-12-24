@@ -70,7 +70,8 @@ export function sides(a: Anchor, b: Anchor): { out: Side; into: Side } {
 /** How far above or below the middle of its boxes each line starts and ends, so that no line or head hides
  * another. At each side of a box, heads that are equally sure share a place and the others stand apart, the
  * surest on top; lines that leave from that side start in places after them (before them on the right, so
- * that a line and one going back run side by side), and lines to the same box each in a place of its own. */
+ * that a line and one going back run side by side), and lines to the same box each in a place of its own.
+ * Four or more places close up to stay within the row, and heads there may overlap. */
 export function spread(lines: Line[]): { start: number; end: number }[] {
   const order: Sureness[] = ["sure", "likely", "guess"];
   const heads = new Map<string, Set<Sureness>>();

@@ -25,7 +25,8 @@ the table view.
   written on a line.
 - **Heads that meet.** Equally sure edges into one side of a box share one head; others stand 9 px apart,
   the surest on top. Edges between the same two boxes leave from places of their own, and none starts under a
-  head.
+  head. A row is 32 px high, so four or more places on one side of a box close up to fit 18 px (6 px apart for four),
+  and heads there may overlap.
 - **A key under the drawing** (`EdgeKey`) names the levels and line styles that are in it, and no others.
 - A **disputed** call (low confidence, and Jedi checked it and could not confirm it) is hidden unless
   the person asks for it ("Show disputed calls"). Shown, it is a guess dashed 3 3 (kept for this state alone), its title
