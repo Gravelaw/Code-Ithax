@@ -1,6 +1,5 @@
 import type { components } from "@codeithax/api-client";
 import { useInfiniteQuery } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
 import { Button } from "react-aria-components";
 import { must, useApi } from "../api.tsx";
 import { num, plural } from "./words.ts";
@@ -31,9 +30,16 @@ function outside(file: FileRow): number[] {
 /** Lines no test reaches (TEST-07; Screens.md "Tests"): for the files the last coverage runs measured
  * and that have not changed since, the executable lines no test ran (`GET /tests/unreached`), grouped
  * under the innermost function. Each function opens on the graph. */
-export function TestUnreached({ ws, prefix }: { ws: string; prefix: string }) {
+export function TestUnreached({
+  ws,
+  prefix,
+  onSymbol,
+}: {
+  ws: string;
+  prefix: string;
+  onSymbol: (id: string) => void;
+}) {
   const api = useApi();
-  const navigate = useNavigate();
   const pages = useInfiniteQuery({
     queryKey: ["test-unreached", ws, prefix],
     initialPageParam: 0,
@@ -85,11 +91,7 @@ export function TestUnreached({ ws, prefix }: { ws: string; prefix: string }) {
             <ul className="cx-rel-list">
               {f.symbols.map((s) => (
                 <li key={s.id}>
-                  <button
-                    type="button"
-                    className="cx-edge-row"
-                    onClick={() => navigate({ to: "/explorer", search: { symbol: s.id } })}
-                  >
+                  <button type="button" className="cx-edge-row" onClick={() => onSymbol(s.id)}>
                     <span className="cx-mono">{s.name}</span>
                     <span className="cx-faint">lines {lineRuns(s.missing)}</span>
                   </button>

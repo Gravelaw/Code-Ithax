@@ -1,10 +1,10 @@
 import type { components } from "@codeithax/api-client";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { Button } from "react-aria-components";
 import { must, useApi } from "../../api.tsx";
 import { said } from "../Announcer.tsx";
+import { CodeBeside } from "../explorer/Beside.tsx";
 import { localDate } from "../explorer/History.tsx";
 import { MoveTo } from "./MoveTo.tsx";
 import { Markdown } from "./markdown.tsx";
@@ -60,6 +60,13 @@ export function plainLine(body: string): string {
     .replace(/(?<!\w)(\*\*|~~)(?=\S)(.+?)(?<=\S)\1(?!\w)/g, "$2")
     .replace(/(?<![\w*])\*(?=\S)([^*]+?)(?<=\S)\*(?![\w*])/g, "$1")
     .replace(/\uE000(\d+)\uE001/g, (_, at: string) => code[Number(at)] ?? "");
+}
+
+/** Every line from the first to the last of a block's (`block_lines`). */
+function lineRange(block: number[] | null | undefined): number[] | undefined {
+  const [from, to] = block ?? [];
+  if (from === undefined || to === undefined) return undefined;
+  return Array.from({ length: to - from + 1 }, (_, i) => from + i);
 }
 
 /** Notes, newest first, narrowed by symbol, status, anchor state, author, tag and folder (`GET /notes`). */
@@ -206,15 +213,15 @@ export function NoteForm(props: {
 export function NoteView({
   ws,
   note,
-  showSymbol,
+  onSymbol,
   onDeleted,
 }: {
   ws: string;
   note: Note;
-  showSymbol: boolean;
+  /** Shows the code the note is on, where nothing else does, and opens that of a name pressed in it. */
+  onSymbol?: (id: string) => void;
   onDeleted?: () => void;
 }) {
-  const navigate = useNavigate();
   const { change, remove } = useNoteWrites(ws);
   const [editing, setEditing] = useState(false);
   const [moving, setMoving] = useState(false);
@@ -270,7 +277,7 @@ export function NoteView({
           ))}
         </p>
       )}
-      {showSymbol && note.anchor_symbol && (
+      {onSymbol && note.anchor_symbol && (
         <p className="cx-faint">
           On <span className="cx-mono">{symbolName(note.anchor_symbol)}</span>
           {note.anchor_state === "moved" ? ", which it followed after a move or rename" : ""}
@@ -282,6 +289,10 @@ export function NoteView({
           On the block <span className="cx-mono">{note.block_path}</span>
           {note.block_lines?.length === 2 ? `, lines ${note.block_lines[0]} to ${note.block_lines[1]}` : ""}
         </p>
+      )}
+      {onSymbol && note.anchor_symbol && (
+        // With the lines of the block it is on, if any, pointed out.
+        <CodeBeside ws={ws} id={note.anchor_symbol} lines={lineRange(note.block_lines)} onSymbol={onSymbol} />
       )}
       <div className="cx-actions">
         <Button className="cx-button" onPress={() => setEditing(true)}>
@@ -305,14 +316,6 @@ export function NoteView({
         >
           {note.status === "resolved" ? "Reopen" : "Resolve"}
         </Button>
-        {showSymbol && note.anchor_symbol && (
-          <Button
-            className="cx-button"
-            onPress={() => navigate({ to: "/explorer", search: { symbol: note.anchor_symbol ?? "", view: "graph" } })}
-          >
-            Show on graph
-          </Button>
-        )}
         {confirm ? (
           <>
             <Button
@@ -359,7 +362,7 @@ export function SymbolNotes({ ws, id }: { ws: string; id: string }) {
       {notes.isError && <p className="cx-empty">Could not load the notes. {notes.error.message}</p>}
       {notes.data && notes.data.items.length === 0 && <p className="cx-empty">No notes on this symbol yet.</p>}
       {notes.data?.items.map((n) => (
-        <NoteView key={n.id} ws={ws} note={n} showSymbol={false} />
+        <NoteView key={n.id} ws={ws} note={n} />
       ))}
       <NoteForm
         key={added}

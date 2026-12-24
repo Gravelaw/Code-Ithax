@@ -5,6 +5,7 @@ import { Button, Input, SearchField } from "react-aria-components";
 import { must, useApi } from "../api.tsx";
 import { useWorkspace } from "../workspace.ts";
 import { among, useAddress, useTyped } from "./address.ts";
+import { Beside } from "./explorer/Beside.tsx";
 import { FolderFilter } from "./FolderFilter.tsx";
 import { useFilesSide, useFollow } from "./files/FilesPane.tsx";
 import { ANCHOR, type Note, type NoteFilters, NoteView, plainLine, symbolName, useNotes } from "./notes/NoteParts.tsx";
@@ -147,8 +148,9 @@ function Sharing({ ws }: { ws: string }) {
 export function NotesScreen() {
   const { workspace } = useWorkspace();
   const ws = workspace?.id ?? "";
-  const [given, set] = useAddress(route.useSearch(), ws, ["in"]);
-  const selected = given.note;
+  const [given, set] = useAddress(route.useSearch(), ws, ["in", "at"]);
+  const { note: selected, at } = given;
+  const onAt = (id?: string) => void set({ at: id }, true);
   const show = among(SHOWS, given.show, "open");
   const typed = useTyped(given.find ?? "", ws, (text) => set({ find: text || undefined }));
   const search = typed.value;
@@ -180,14 +182,14 @@ export function NotesScreen() {
   const gone = one.error instanceof ApiError && one.error.problem.status === 404;
   const fetched = gone ? undefined : one.data;
   const chosen = items.find((n) => n.id === selected) ?? (fetched?.id === selected ? fetched : undefined);
-  // Files beside the list: it opens to the selected note's symbol while Sync is on, and a folder or file
-  // picked there lists the notes in it.
-  const anchor = chosen?.anchor_symbol ?? undefined;
+  // Files beside the list: it opens to the selected note's symbol while Sync is on.
+  const anchor = (chosen && at) ?? chosen?.anchor_symbol ?? undefined;
   useFollow(ws, anchor ? { symbol: anchor } : undefined);
   const side = useFilesSide(ws, { selected: anchor });
   return (
     <Panes
       picked={selected}
+      inspectorFor={at}
       title="Notes"
       side={side}
       meta={notes.data ? plural(notes.data.total, "note") : undefined}
@@ -200,13 +202,15 @@ export function NotesScreen() {
                   Could not read this note again. {one.error.message}
                 </p>
               )}
-              <NoteView
-                key={chosen.id}
-                ws={ws}
-                note={chosen}
-                showSymbol
-                onDeleted={() => set({ note: undefined }, true)}
-              />
+              <Beside ws={ws} at={at} onAt={onAt} item="the note">
+                <NoteView
+                  key={chosen.id}
+                  ws={ws}
+                  note={chosen}
+                  onSymbol={onAt}
+                  onDeleted={() => set({ note: undefined }, true)}
+                />
+              </Beside>
             </>
           ) : selected && one.isError && !gone ? (
             <p className="cx-empty" role="alert">
@@ -244,7 +248,7 @@ export function NotesScreen() {
               type="button"
               className="cx-note-card"
               aria-current={n.id === selected ? "true" : undefined}
-              onClick={() => set({ note: n.id }, true)}
+              onClick={() => set({ note: n.id, at: undefined }, true)}
             >
               <NoteCard n={n} />
             </button>

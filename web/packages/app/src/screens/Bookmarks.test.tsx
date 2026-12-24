@@ -285,15 +285,14 @@ describe("bookmarks", () => {
     await waitFor(() => expect(comment.value).toBe("New"));
   });
 
-  it("shows a bookmark that needs review with its banner, opens its symbol on the graph, and says when none match", async () => {
+  it("shows a bookmark that needs review with its banner, opens its symbol in the Explorer, and says when none match", async () => {
     const user = userEvent.setup();
     const { history } = app([mark("b2", { anchor_state: "needs_review" })], "/bookmarks?mark=b2");
     const inspector = await screen.findByRole("complementary", { name: "Inspector" });
     expect((await within(inspector).findByRole("status")).textContent).toContain("Needs review");
-    await user.click(within(inspector).getByRole("button", { name: "Show on graph" }));
+    await user.click(within(inspector).getByRole("button", { name: "Open in Explorer" }));
     await waitFor(() => expect(history.location.pathname).toBe("/explorer"));
     expect(history.location.search).toContain("symbol=");
-    expect(history.location.search).toContain("view=graph"); // the Explorer opens on the code otherwise
     cleanup();
     app([]);
     expect(await screen.findByText(/No bookmarks match\. Bookmark a symbol from its inspector/)).toBeTruthy();

@@ -4,6 +4,7 @@ import { ToggleButton } from "react-aria-components";
 import { useWorkspace } from "../workspace.ts";
 import { useAddress } from "./address.ts";
 import { BookmarkView, useBookmarks } from "./bookmarks/BookmarkParts.tsx";
+import { Beside } from "./explorer/Beside.tsx";
 import { FolderFilter } from "./FolderFilter.tsx";
 import { useFilesSide, useFollow } from "./files/FilesPane.tsx";
 import { symbolName } from "./notes/NoteParts.tsx";
@@ -17,8 +18,8 @@ const route = getRouteApi("/bookmarks");
 export function BookmarksScreen() {
   const { workspace } = useWorkspace();
   const ws = workspace?.id ?? "";
-  const [given, set] = useAddress(route.useSearch(), ws, ["category", "in"]);
-  const { mark: selected, category = "", review = false, in: prefix = "" } = given;
+  const [given, set] = useAddress(route.useSearch(), ws, ["category", "in", "at"]);
+  const { mark: selected, at, category = "", review = false, in: prefix = "" } = given;
   const marks = useBookmarks(ws, {
     ...(category ? { category } : {}),
     ...(review ? { state: "needs_review" } : {}),
@@ -35,27 +36,31 @@ export function BookmarksScreen() {
   const items = marks.data?.items ?? [];
   // The selected bookmark stays in the inspector while the filters leave it out.
   const chosen = items.find((b) => b.id === selected) ?? all.data?.items.find((b) => b.id === selected);
-  // Files beside the list: it opens to the selected bookmark's symbol while Sync is on, and a folder or file
-  // picked there lists the bookmarks in it.
-  const anchor = chosen?.anchor_symbol;
+  // Files beside the list: it opens to the selected bookmark's symbol while Sync is on.
+  const anchor = chosen && (at ?? chosen.anchor_symbol);
+  const onAt = (id?: string) => void set({ at: id }, true);
   useFollow(ws, anchor ? { symbol: anchor } : undefined);
   const side = useFilesSide(ws, { selected: anchor });
   return (
     <Panes
       picked={selected}
+      inspectorFor={at}
       title="Bookmarks"
       side={side}
       meta={marks.data ? plural(marks.data.total, "bookmark") : undefined}
       inspector={
         ws ? (
           chosen ? (
-            <BookmarkView
-              key={chosen.id}
-              ws={ws}
-              mark={chosen}
-              categories={categories}
-              onDeleted={() => set({ mark: undefined }, true)}
-            />
+            <Beside ws={ws} at={at} onAt={onAt} item="the bookmark">
+              <BookmarkView
+                key={chosen.id}
+                ws={ws}
+                mark={chosen}
+                categories={categories}
+                onSymbol={onAt}
+                onDeleted={() => set({ mark: undefined }, true)}
+              />
+            </Beside>
           ) : undefined
         ) : undefined
       }
@@ -96,7 +101,7 @@ export function BookmarksScreen() {
               type="button"
               className="cx-edge-row"
               aria-current={b.id === selected ? "true" : undefined}
-              onClick={() => set({ mark: b.id }, true)}
+              onClick={() => set({ mark: b.id, at: undefined }, true)}
             >
               <span className="cx-mono">{symbolName(b.anchor_symbol)}</span>{" "}
               <span className="cx-faint">

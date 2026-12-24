@@ -397,10 +397,12 @@ describe("Tests screen", () => {
     // A file's row says how many of its tests failed.
     expect(within(files[0] as HTMLElement).getByRole("button", { expanded: true }).textContent).toContain("2 1 failed");
     expect(within(files[2] as HTMLElement).getByRole("button", { expanded: true }).textContent).not.toContain("failed");
-    // A covered symbol opens on the Explorer.
     await user.click(within(files[0] as HTMLElement).getByRole("button", { name: "Shape.scale" }));
-    await waitFor(() => expect(history.location.pathname).toBe("/explorer"));
-    expect(history.location.search).toContain(encodeURIComponent("py:app/area.py:Shape.scale"));
+    // Its code shows beside the list, which stays (Beside.test.tsx shows the code itself).
+    await waitFor(() =>
+      expect(new URLSearchParams(history.location.search).get("at")).toBe("py:app/area.py:Shape.scale"),
+    );
+    expect(history.location.pathname).toBe("/tests");
   });
 
   it("is as it was left after going to a symbol and Back (NAV-04)", async () => {
@@ -799,13 +801,13 @@ describe("Tests screen", () => {
     expect(brokenCause("a.py:2: in <module>\n    assert X == 2\nE   assert 1 == 2")).toBe("assert 1 == 2");
   });
 
-  it("shows a test's symbol on the graph, not at its code, where the Explorer opens otherwise", async () => {
+  it("opens a test in the Explorer from beside its code", async () => {
     const user = userEvent.setup();
     const { history } = setup();
     await user.click(await screen.findByRole("button", { name: /test_total/ }));
-    await user.click(await screen.findByRole("button", { name: "Show on graph" }));
+    await user.click(await screen.findByRole("button", { name: "Open in Explorer" }));
     await waitFor(() => expect(history.location.pathname).toBe("/explorer"));
-    expect(new URLSearchParams(history.location.search).get("view")).toBe("graph");
+    expect(history.location.search).toContain("symbol=");
   });
 
   it("finds tests, runs all, runs only the failed ones, and runs one from its inspector", async () => {
@@ -846,11 +848,11 @@ describe("Tests screen", () => {
     expect(posts("/tests/run")).toHaveLength(3);
     // The error it raised is one click away (TRACE-01).
     expect(await within(inspector).findByRole("button", { name: /^See the path to this error/ })).toBeTruthy();
-    // A test with a symbol links to the graph; a broken test cannot be run.
+    // A test with a symbol shows its code; a broken test cannot be run.
     await user.click(screen.getByRole("button", { name: /test_total/ }));
-    expect(within(inspector).getByRole("button", { name: "Show on graph" })).toBeTruthy();
+    expect(within(inspector).getByRole("button", { name: "Open in Explorer" })).toBeTruthy();
     expect(within(inspector).queryByRole("button", { name: /^See the path to this error/ })).toBeNull(); // it passed
-    // The symbols the test is linked to, each opening on the graph.
+    // The symbols the test is linked to, each showing its code here.
     const linked = await within(inspector).findByRole("region", { name: "Tests these" });
     const asked = seen.filter((x) => x.url.pathname.endsWith("/tests/links")).at(-1)?.url.searchParams;
     expect(asked?.get("test")).toBe("pytest:tests/test_area.py::test_total");
@@ -942,11 +944,12 @@ describe("Tests screen", () => {
     expect(await within(panel).findByText("Every measured line under lib is reached by a test.")).toBeTruthy();
     inFolder(history, "broken");
     expect(await within(panel).findByText(/Could not load the unreached lines\./)).toBeTruthy();
-    // A function opens on the graph.
+    // A function shows its code beside them.
     await user.selectOptions(screen.getByRole("combobox", { name: "Folder" }), "All folders");
     await user.click(await within(panel).findByRole("button", { name: /total_area.*lines 5-7/ }));
-    await waitFor(() => expect(history.location.pathname).toBe("/explorer"));
-    expect(history.location.search).toContain("total_area");
+    await waitFor(() => expect(history.location.search).toContain("at=py%3Aapp%2Farea.py%3Atotal_area"));
+    expect(history.location.pathname).toBe("/tests");
+    expect(await screen.findByRole("button", { name: "Close" })).toBeTruthy(); // its code, beside the list
   });
 
   it("lets go of a folder on Coverage gaps while no tests are found", async () => {
@@ -1063,8 +1066,9 @@ describe("Tests screen", () => {
     ).toBe("docs");
     await user.selectOptions(screen.getByRole("combobox", { name: "Folder" }), "All folders");
     await user.click(await within(map).findByRole("button", { name: /^area / }));
-    await waitFor(() => expect(history.location.pathname).toBe("/explorer"));
-    expect(history.location.search).toContain("area");
+    await waitFor(() => expect(history.location.search).toContain("at=py%3Aapp%2Farea.py%3Aarea"));
+    expect(history.location.pathname).toBe("/tests");
+    expect(await screen.findByRole("button", { name: "Close" })).toBeTruthy(); // its code, beside the list
   });
 
   it("lists coverage gaps with the tested share, under a folder, page by page", async () => {
@@ -1098,11 +1102,12 @@ describe("Tests screen", () => {
     const before = asked();
     await user.click(screen.getByRole("button", { name: "Find tests" }));
     await waitFor(() => expect(asked()).toBeGreaterThan(before));
-    // Escape clears the folder; a function opens on the graph.
+    // A function shows its code beside them.
     await user.selectOptions(screen.getByRole("combobox", { name: "Folder" }), "All folders");
     await user.click(await within(gaps).findByRole("button", { name: /area.*app\/area\.py:4/ }));
-    await waitFor(() => expect(history.location.pathname).toBe("/explorer"));
-    expect(history.location.search).toContain("area");
+    await waitFor(() => expect(history.location.search).toContain("at=py%3Aapp%2Farea.py%3Aarea"));
+    expect(history.location.pathname).toBe("/tests");
+    expect(await screen.findByRole("button", { name: "Close" })).toBeTruthy(); // its code, beside the list
   });
 
   it("says why coverage could not load or start", async () => {

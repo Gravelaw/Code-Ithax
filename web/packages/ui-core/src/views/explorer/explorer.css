@@ -297,6 +297,9 @@ textarea.cx-input {
 .cx-edge-row:hover {
   background: var(--hover);
 }
+.cx-edge-row[aria-current="true"] {
+  background: var(--accent-soft);
+}
 .cx-evidence {
   margin-left: auto;
 }

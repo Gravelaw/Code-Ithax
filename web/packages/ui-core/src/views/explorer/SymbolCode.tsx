@@ -11,11 +11,17 @@ import { useDefinition } from "./SourceNames.tsx";
 export function SymbolCode({
   ws,
   id,
+  lines,
+  brief = false,
   filters,
   onSelect,
 }: {
   ws: string;
   id: string;
+  /** Lines to point out, as the ones a trace names. */
+  lines?: number[] | undefined;
+  /** Beside a list: no word on coverage when no line has a mark. */
+  brief?: boolean;
   filters: Filters;
   onSelect: (id: string) => void;
 }) {
@@ -52,6 +58,7 @@ export function SymbolCode({
           start={source.data.start_line}
           lines={source.data.lines}
           marks={marks}
+          pointed={lines}
           path={s.path}
           onName={goTo}
           scroll
@@ -59,8 +66,13 @@ export function SymbolCode({
       )}
       <p className="cx-faint">Click a name to go to its definition.</p>
       {note && <p role="status">{note}</p>}
+      {lines && lines.length > 0 && !lines.some((l) => l >= s.start_line && l <= s.end_line) && (
+        <p className="cx-faint">
+          {`Line ${lines.join(", ")} is not in this code now: it changed since, or was not the same file.`}
+        </p>
+      )}
       {source.data?.stale && <p className="cx-faint">The file changed since it was indexed: lines may be off.</p>}
-      <MarksLegend tests={tests.data} measured={measured} marked={marks.size} />
+      {(!brief || marks.size > 0) && <MarksLegend tests={tests.data} measured={measured} marked={marks.size} />}
     </section>
   );
 }

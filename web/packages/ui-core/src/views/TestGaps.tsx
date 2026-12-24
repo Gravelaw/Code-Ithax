@@ -1,6 +1,5 @@
 import type { components } from "@codeithax/api-client";
 import { useInfiniteQuery } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
 import { Button } from "react-aria-components";
 import { must, useApi } from "../api.tsx";
 import { num } from "./words.ts";
@@ -11,9 +10,8 @@ type Page = components["schemas"]["CoverageGapsOut"];
 /** Coverage gaps (TEST-07; Screens.md "Tests"): the functions and methods under a folder or file that no
  * test is linked to (statically, by name or by coverage, `GET /tests/gaps`), with the tested share.
  * Each opens on the graph. */
-export function TestGaps({ ws, prefix }: { ws: string; prefix: string }) {
+export function TestGaps({ ws, prefix, onSymbol }: { ws: string; prefix: string; onSymbol: (id: string) => void }) {
   const api = useApi();
-  const navigate = useNavigate();
   const pages = useInfiniteQuery({
     queryKey: ["test-gaps", ws, prefix],
     initialPageParam: 0,
@@ -50,11 +48,7 @@ export function TestGaps({ ws, prefix }: { ws: string; prefix: string }) {
         <ul className="cx-rel-list">
           {items.map((s) => (
             <li key={s.id}>
-              <button
-                type="button"
-                className="cx-edge-row"
-                onClick={() => navigate({ to: "/explorer", search: { symbol: s.id } })}
-              >
+              <button type="button" className="cx-edge-row" onClick={() => onSymbol(s.id)}>
                 <span className="cx-mono">{s.qualname}</span>
                 <span className="cx-faint">
                   {s.path}:{s.start_line}

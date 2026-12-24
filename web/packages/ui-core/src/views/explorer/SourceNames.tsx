@@ -62,6 +62,8 @@ export function useDefinition(ws: string, symbol: Pick<SymbolDetail, "id" | "pat
     },
     [symbol.id],
   );
+  // A file has no code around its names to open: only a symbol's code can lead out to what encloses it.
+  const whole = symbol.id === symbol.path;
   const isLatest = (v: { click: number }) => v.click === latest.current;
   const lookUp = useMutation({
     mutationFn: async ({ line, column }: { line: number; column: number; click: number }) =>
@@ -74,7 +76,9 @@ export function useDefinition(ws: string, symbol: Pick<SymbolDetail, "id" | "pat
       ),
     onSuccess: (d, vars) => {
       if (!isLatest(vars)) return;
-      if (d.symbol && d.symbol.id !== symbol.id && d.match !== "none") {
+      if (whole && d.match === "enclosing") {
+        setNote(d.name ? `No definition found for ${d.name}.` : undefined);
+      } else if (d.symbol && d.symbol.id !== symbol.id && d.match !== "none") {
         setNote(undefined);
         onSelect(d.symbol.id);
       } else if (d.symbol) {

@@ -86,6 +86,9 @@
   white-space: pre;
   overflow-wrap: normal;
 }
+.cx-reading-line[aria-current] {
+  background: var(--accent-soft);
+}
 .cx-reading-mark {
   display: inline-block;
   width: 6px;
@@ -145,4 +148,13 @@
     width: auto;
     margin: var(--space-1) 0 var(--space-2);
   }
+}
+/* Code beside a list (Beside): its own box scrolls, so what stands under it stays in reach. */
+.cx-beside .cx-reading-code {
+  position: relative;
+  max-height: 55vh;
+  overflow: auto;
+}
+.cx-beside-pane:focus {
+  outline: none; /* it takes focus only so reading goes on from its top */
 }
