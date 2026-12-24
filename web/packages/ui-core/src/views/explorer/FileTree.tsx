@@ -1,15 +1,16 @@
 import { ApiError } from "@codeithax/api-client";
 import { useQuery } from "@tanstack/react-query";
-import { createContext, type ReactNode, useContext, useEffect, useMemo } from "react";
+import { createContext, useContext, useEffect, useMemo } from "react";
 import { Button, Tree, TreeItem, TreeItemContent } from "react-aria-components";
 import { must, useApi } from "../../api.tsx";
-import type { CodeSymbol, FileItem } from "../../model.ts";
+import type { FileItem, OutlineItem } from "../../model.ts";
 import { type Bookmark, BookmarkMark, useBookmarkMarks } from "../bookmarks/BookmarkParts.tsx";
-import { type Mark, type Marks, NoteMark, useNoteMarks } from "../notes/marks.tsx";
+import { type Mark, type Marks, NoteMark, pathOf, useNoteMarks } from "../notes/marks.tsx";
 import { type NodeStyle, StyleLabel, useNodeStyles } from "../styles/NodeStyles.tsx";
-import { plural } from "../words.ts";
+import { isFile, plural } from "../words.ts";
 import { type Filters, NO_FILTERS, showsSymbol } from "./FocusFilters.tsx";
 import { KindTag } from "./KindTag.tsx";
+import { inFile } from "./PlaceSummary.tsx";
 
 /** Open notes by symbol and path, for the markers on tree rows (NOTE-05). */
 const MarksContext = createContext<Marks>({
@@ -22,9 +23,15 @@ const MarksContext = createContext<Marks>({
 const StylesContext = createContext<Map<string, NodeStyle>>(new Map());
 const BookmarksContext = createContext<Map<string, Bookmark>>(new Map());
 /** The symbol the tree was asked to show, and how to open the class it is in once its file's outline is in. */
-const RevealContext = createContext<{ id?: string; expanded: Set<string>; open?: (id: string) => void }>({
+const RevealContext = createContext<{ id?: string; expanded: Set<string>; open?: (ids: string[]) => void }>({
   expanded: new Set(),
 });
+
+/** The row a symbol has: its own, or its file's for the file itself (its module). */
+export const rowOf = (id: string) => (isFile(id) ? `#file:${pathOf(id)}` : id);
+
+/** What is set on symbols, by the row each has in the tree. */
+const useByRow = <T,>(of: Map<string, T>) => useMemo(() => new Map([...of].map(([id, v]) => [rowOf(id), v])), [of]);
 
 type Folder = { name: string; path: string; folders: Map<string, Folder>; files: FileItem[] };
 
@@ -82,19 +89,27 @@ function Label({
   );
 }
 
-type OutlineItem = CodeSymbol & { children: CodeSymbol[] };
-
 /** The outline rows that show under the Symbols and Language filters. A hidden symbol takes its own
- * row away, not its members: a shown method of a hidden class moves up to the file's level. */
+ * row away, not its members: a shown method of a hidden class moves up a level. */
 export function filterOutline(items: OutlineItem[], filters: Filters): OutlineItem[] {
   return items.flatMap((s) => {
-    const children = s.children.filter((c) => showsSymbol(filters, c.kind, c.id));
-    if (showsSymbol(filters, s.kind, s.id)) return [{ ...s, children }];
-    return children.map((c) => ({ ...c, children: [] }));
+    const children = filterOutline(s.children, filters);
+    return showsSymbol(filters, s.kind, s.id) ? [{ ...s, children }] : children;
   });
 }
 
-function SymbolNode({ symbol, children }: { symbol: CodeSymbol; children?: ReactNode[] }) {
+/** The symbols a symbol is in, outermost first; none when it is not among these. */
+function above(items: OutlineItem[], id: string): string[] | undefined {
+  for (const s of items) {
+    if (s.id === id) return [];
+    const deeper = above(s.children, id);
+    if (deeper) return [s.id, ...deeper];
+  }
+  return undefined;
+}
+
+/** A symbol and all that is in it, however deep: a method in a class, a class in a class. */
+function SymbolNode({ symbol }: { symbol: OutlineItem }) {
   const marks = useContext(MarksContext);
   const style = useContext(StylesContext).get(symbol.id);
   const bookmark = useContext(BookmarksContext).get(symbol.id);
@@ -102,7 +117,7 @@ function SymbolNode({ symbol, children }: { symbol: CodeSymbol; children?: React
     <TreeItem id={symbol.id} textValue={symbol.name}>
       <TreeItemContent>
         <Label
-          caret={Boolean(children?.length)}
+          caret={symbol.children.length > 0}
           kind={symbol.kind}
           mark={marks.symbols.get(symbol.id)}
           style={style}
@@ -111,7 +126,9 @@ function SymbolNode({ symbol, children }: { symbol: CodeSymbol; children?: React
           {symbol.name}
         </Label>
       </TreeItemContent>
-      {children}
+      {symbol.children.map((c) => (
+        <SymbolNode key={c.id} symbol={c} />
+      ))}
     </TreeItem>
   );
 }
@@ -135,25 +152,31 @@ function FileNode({
       must((await api.GET("/api/v1/ws/{ws}/outline", { params: { path: { ws }, query: { path: file.path } } })).data),
   });
   const marks = useContext(MarksContext);
+  // What was set on the file itself: its module has no row of its own.
+  const own = `#file:${file.path}`;
+  const style = useContext(StylesContext).get(own);
+  const bookmark = useContext(BookmarksContext).get(own);
   const name = file.path.split("/").pop() ?? file.path;
-  const items = outline.data ? filterOutline(outline.data.items, filters) : [];
-  const rows = (list: OutlineItem[]) => list.reduce((n, s) => n + 1 + s.children.length, 0);
-  const hiddenRows = outline.data ? rows(outline.data.items) - rows(items) : 0;
-  // A method asked for shows under its class: the class row opens once the outline says which it is, also
+  // The file's row stands for its module, which would only be one more row to open.
+  const all = inFile(outline.data?.items ?? []);
+  const items = filterOutline(all, filters);
+  const rows = (list: OutlineItem[]): number => list.reduce((n, s): number => n + 1 + rows(s.children), 0);
+  const hiddenRows = rows(all) - rows(items);
+  // A method asked for shows under its class: the rows it is in open once the outline says which they are, also
   // when it is open already, since `open` ends the reveal and the person can then fold it.
   const want = useContext(RevealContext);
-  const parent = want.id ? items.find((s) => s.children.some((c) => c.id === want.id))?.id : undefined;
+  const parents = want.id ? above(items, want.id)?.join("\n") : undefined;
   useEffect(() => {
-    if (parent) want.open?.(parent);
-  }, [parent, want]);
+    if (parents) want.open?.(parents.split("\n"));
+  }, [parents, want]);
   return (
     <TreeItem id={`#file:${file.path}`} textValue={name}>
       <TreeItemContent>
-        <Label caret mark={marks.paths.get(file.path)}>
+        <Label caret mark={marks.paths.get(file.path)} style={style} bookmark={bookmark}>
           {name}
         </Label>
       </TreeItemContent>
-      {outline.data && outline.data.items.length === 0 ? (
+      {outline.data && all.length === 0 ? (
         <TreeItem key="empty" id={`#empty:${file.path}`} textValue="No symbols">
           <TreeItemContent>
             <span className="cx-empty">No symbols.</span>
@@ -167,13 +190,7 @@ function FileNode({
         </TreeItem>
       ) : outline.data ? (
         [
-          ...items.map((s) => (
-            <SymbolNode key={s.id} symbol={s}>
-              {s.children.map((c) => (
-                <SymbolNode key={c.id} symbol={c} />
-              ))}
-            </SymbolNode>
-          )),
+          ...items.map((s) => <SymbolNode key={s.id} symbol={s} />),
           ...(hiddenRows > 0
             ? [
                 <TreeItem key="hidden" id={`#hidden:${file.path}`} textValue="Hidden by the filters">
@@ -248,13 +265,13 @@ export function FileTree(props: {
   onSelectPath?: (path: string, folder: boolean) => void;
   /** A symbol to show: the class it is in opens through `onExpand` once its file's outline is loaded. */
   reveal?: string;
-  onExpand?: (id: string) => void;
+  onExpand?: (ids: string[]) => void;
 }) {
   treeDraws.count++;
   const filters = props.filters ?? NO_FILTERS;
   const marks = useNoteMarks(props.ws, filters.hideLangs);
-  const styles = useNodeStyles(props.ws);
-  const bookmarks = useBookmarkMarks(props.ws);
+  const styles = useByRow(useNodeStyles(props.ws));
+  const bookmarks = useByRow(useBookmarkMarks(props.ws));
   const shown = useMemo(
     () => props.files.filter((f) => !filters.hideLangs.includes(f.lang)),
     [props.files, filters.hideLangs],
@@ -266,6 +283,9 @@ export function FileTree(props: {
     () => ({ id: props.reveal, expanded: props.expanded, open: props.onExpand }),
     [props.reveal, props.expanded, props.onExpand],
   );
+  const picked = props.selected
+    ? rowOf(props.selected)
+    : props.selectedPath && `${props.selectedPath.folder ? "#dir:" : "#file:"}${props.selectedPath.path}`;
   const selectedHidden = Boolean(props.selected && filters.hideLangs.includes(props.selected.split(":", 1)[0] ?? ""));
   return (
     <MarksContext.Provider value={marks}>
@@ -282,17 +302,13 @@ export function FileTree(props: {
               aria-label="Files"
               className="cx-tree"
               selectionMode="single"
-              selectedKeys={
-                props.selected
-                  ? [props.selected]
-                  : props.selectedPath
-                    ? [`${props.selectedPath.folder ? "#dir:" : "#file:"}${props.selectedPath.path}`]
-                    : []
-              }
+              escapeKeyBehavior="none" // Escape would empty the pick, which reads as a click on it
+              selectedKeys={picked ? [picked] : []}
               expandedKeys={props.expanded}
               onExpandedChange={(keys) => props.onExpandedChange(new Set([...keys].map(String)))}
               onSelectionChange={(keys) => {
-                const id = [...(keys as Set<string>)][0];
+                // A click on the picked row empties the pick: the row still does what it does.
+                const id = [...(keys as Set<string>)][0] ?? picked;
                 if (id && !id.startsWith("#"))
                   props.onSelectSymbol(id); // # marks folder, file and status rows
                 else if (id?.startsWith("#dir:")) props.onSelectPath?.(id.slice(5), true);

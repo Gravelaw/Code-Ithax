@@ -587,7 +587,7 @@ describe("changes", () => {
     await waitFor(() => expect(seen.some((x) => x.url.pathname === "/api/v1/ws/w2/history/uncommitted")).toBe(true));
     const asked = seen.filter((x) => x.url.pathname === "/api/v1/ws/w2/history/uncommitted");
     expect(asked.map((x) => x.url.searchParams.get("prefix"))).toEqual([""]);
-    expect(screen.queryByRole("button", { name: "All folders" })).toBeNull();
+    expect((screen.getByRole("combobox", { name: "Folder" }) as HTMLSelectElement).value).toBe("");
   });
 
   it("says that Impact takes all the changes, not only those of the folder shown", async () => {

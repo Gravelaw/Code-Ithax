@@ -30,7 +30,7 @@ import { CommandPalette } from "./CommandPalette.tsx";
 import { HelpDialog } from "./HelpDialog.tsx";
 import { TutorialCard, useStartTutorial } from "./TutorialCard.tsx";
 import "./shell.css";
-import { num, plural } from "@codeithax/ui-core/views/words.ts";
+import { isFile, nameOf, num, plural } from "@codeithax/ui-core/views/words.ts";
 
 type NavItem = { to: NonNullable<LinkProps["to"]>; label: string; count?: Counted };
 
@@ -113,7 +113,13 @@ function useCount(ws: string | undefined, what: Counted): number | undefined {
   return q.data;
 }
 
-const visitLink = (v: Visit) => ({ to: "/explorer" as const, search: { symbol: v.id } });
+/** A file opens as a click on it in Files does. */
+const visitLink = (v: Visit) => ({
+  to: "/explorer" as const,
+  search: isFile(v.id) ? { in: v.path } : { symbol: v.id },
+});
+/** Visits kept in the browser by an older version name a file `<module>`. */
+const visitName = (v: Visit) => nameOf({ ...v, qualname: v.name });
 
 /** The workspace's name in the location. With more than one workspace open it is a menu that switches to
  * another one, on the screen the person is on, or goes to the Workspaces screen. */
@@ -178,16 +184,30 @@ function Location({ ws, workspaces, trail }: { ws: Workspace; workspaces: Worksp
       ? trail.findLast((v) => v.id === symbol)
       : undefined;
   const parts: ReactNode[] = [];
+  // Each folder, and the file a symbol is in, leads up to it (Screens.md "Zoom keeps the path").
+  const up = (path: string, count: number) =>
+    path
+      .split("/")
+      .slice(0, count)
+      .forEach((name, i, all) => {
+        const to = all.slice(0, i + 1).join("/");
+        parts.push(
+          <Link key={to} to="/explorer" search={{ in: to }} className="cx-crumb-up">
+            {name}
+          </Link>,
+        );
+      });
   if (shown) {
-    for (const p of shown.path.split("/")) parts.push(<span key={`p:${parts.length}`}>{p}</span>);
+    const depth = shown.path.split("/").length;
+    up(shown.path, isFile(shown.id) ? depth - 1 : depth);
     parts.push(
       <span key="symbol" className="cx-crumb-here" aria-current="location">
-        {shown.name}
+        {visitName(shown)}
       </span>,
     );
   } else if (place) {
     const names = place.split("/");
-    for (const n of names.slice(0, -1)) parts.push(<span key={`p:${parts.length}`}>{n}</span>);
+    up(place, names.length - 1);
     parts.push(
       <span key="place" className="cx-crumb-here" aria-current="location">
         {names.at(-1)}
@@ -268,7 +288,7 @@ function RailLists({ ws, trail }: { ws: string; trail: Visit[] }) {
           <h2 className="cx-rail-heading">Recent symbols</h2>
           {recent.map((v) => (
             <Link key={v.id} {...visitLink(v)} className="cx-nav-item cx-mono" title={v.path}>
-              {v.name}
+              {visitName(v)}
             </Link>
           ))}
         </section>
@@ -596,7 +616,7 @@ export function Shell() {
                 : []),
               // biome-ignore lint/suspicious/noArrayIndexKey: a trail repeats symbols, so its steps are positions
               <Link key={`step:${i}`} {...visitLink(v)} className="cx-status-link">
-                {v.name}
+                {visitName(v)}
               </Link>,
             ])}
           </nav>

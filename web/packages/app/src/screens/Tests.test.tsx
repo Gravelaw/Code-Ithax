@@ -457,22 +457,21 @@ describe("Tests screen", () => {
     expect(open()).toEqual(["tests/b.py", "tests/c.py"]);
   });
 
-  it("lists only the tests in the folder picked in Files, with their counts, in every view (D9)", async () => {
+  it("lists only the tests in the folder chosen, with their counts, in every view (D9)", async () => {
     const user = userEvent.setup();
     const { history } = setup(undefined, {
       tests: [row("tests/unit/a.py::t1", { last_status: "failed" }), row("tests/unit2/b.py::t2"), row("lib/c.py::t3")],
     });
     await screen.findByRole("rowgroup", { name: "tests/unit/a.py" });
-    expect(screen.getByText(/^Pick a folder or file in Files/)).toBeTruthy();
     inFolder(history, "tests/unit");
     await waitFor(() => expect(filesShown()).toEqual(["tests/unit/a.py"]));
     expect(screen.getByRole("radio", { name: /^All/ }).textContent).toBe("All 1");
     await user.click(screen.getByRole("radio", { name: "Coverage gaps" }));
-    expect(await screen.findByText("In tests/unit")).toBeTruthy();
+    expect((screen.getByRole("combobox", { name: "Folder" }) as HTMLSelectElement).value).toBe("tests/unit");
     await user.click(screen.getByRole("radio", { name: "List" }));
     inFolder(history, "docs");
     expect(await screen.findByText("No tests in docs.")).toBeTruthy();
-    await user.click(screen.getByRole("button", { name: "All folders" }));
+    await user.selectOptions(screen.getByRole("combobox", { name: "Folder" }), "All folders");
     await waitFor(() => expect(filesShown()).toHaveLength(3));
   });
 
@@ -484,7 +483,7 @@ describe("Tests screen", () => {
       path: "/tests?in=/tests/",
     });
     await waitFor(() => expect(filesShown()).toEqual(["tests/a.py"]));
-    expect(screen.getByText("In tests")).toBeTruthy();
+    expect((screen.getByRole("combobox", { name: "Folder" }) as HTMLSelectElement).value).toBe("tests");
     await user.click(screen.getByRole("radio", { name: /^Flaky/ }));
     expect(
       await screen.findByText("No flaky tests in tests: none has passed and failed on the same code."),
@@ -944,7 +943,7 @@ describe("Tests screen", () => {
     inFolder(history, "broken");
     expect(await within(panel).findByText(/Could not load the unreached lines\./)).toBeTruthy();
     // A function opens on the graph.
-    await user.click(screen.getByRole("button", { name: "All folders" }));
+    await user.selectOptions(screen.getByRole("combobox", { name: "Folder" }), "All folders");
     await user.click(await within(panel).findByRole("button", { name: /total_area.*lines 5-7/ }));
     await waitFor(() => expect(history.location.pathname).toBe("/explorer"));
     expect(history.location.search).toContain("total_area");
@@ -953,8 +952,9 @@ describe("Tests screen", () => {
   it("lets go of a folder on Coverage gaps while no tests are found", async () => {
     const user = userEvent.setup();
     const { history } = setup(undefined, { tests: [], path: "/tests?view=gaps&in=lib" });
-    expect(await screen.findByText("In lib")).toBeTruthy();
-    await user.click(screen.getByRole("button", { name: "All folders" }));
+    await screen.findByRole("combobox", { name: "Folder" });
+    expect((screen.getByRole("combobox", { name: "Folder" }) as HTMLSelectElement).value).toBe("lib");
+    await user.selectOptions(screen.getByRole("combobox", { name: "Folder" }), "All folders");
     await waitFor(() => expect(history.location.search).not.toContain("in="));
   });
 
@@ -1061,7 +1061,7 @@ describe("Tests screen", () => {
         .at(-1)
         ?.url.searchParams.get("prefix"),
     ).toBe("docs");
-    await user.click(screen.getByRole("button", { name: "All folders" }));
+    await user.selectOptions(screen.getByRole("combobox", { name: "Folder" }), "All folders");
     await user.click(await within(map).findByRole("button", { name: /^area / }));
     await waitFor(() => expect(history.location.pathname).toBe("/explorer"));
     expect(history.location.search).toContain("area");
@@ -1099,7 +1099,7 @@ describe("Tests screen", () => {
     await user.click(screen.getByRole("button", { name: "Find tests" }));
     await waitFor(() => expect(asked()).toBeGreaterThan(before));
     // Escape clears the folder; a function opens on the graph.
-    await user.click(screen.getByRole("button", { name: "All folders" }));
+    await user.selectOptions(screen.getByRole("combobox", { name: "Folder" }), "All folders");
     await user.click(await within(gaps).findByRole("button", { name: /area.*app\/area\.py:4/ }));
     await waitFor(() => expect(history.location.pathname).toBe("/explorer"));
     expect(history.location.search).toContain("area");

@@ -4,7 +4,7 @@ import { ToggleButton } from "react-aria-components";
 import { useWorkspace } from "../workspace.ts";
 import { useAddress } from "./address.ts";
 import { BookmarkView, useBookmarks } from "./bookmarks/BookmarkParts.tsx";
-import { FolderChip } from "./FolderChip.tsx";
+import { FolderFilter } from "./FolderFilter.tsx";
 import { useFilesSide, useFollow } from "./files/FilesPane.tsx";
 import { symbolName } from "./notes/NoteParts.tsx";
 import { Panes } from "./Panes.tsx";
@@ -39,11 +39,7 @@ export function BookmarksScreen() {
   // picked there lists the bookmarks in it.
   const anchor = chosen?.anchor_symbol;
   useFollow(ws, anchor ? { symbol: anchor } : undefined);
-  const side = useFilesSide(ws, {
-    selected: anchor,
-    within: prefix,
-    onPath: (p) => void set({ in: p.path }),
-  });
+  const side = useFilesSide(ws, { selected: anchor });
   return (
     <Panes
       picked={selected}
@@ -87,7 +83,7 @@ export function BookmarksScreen() {
         >
           Needs review only
         </ToggleButton>
-        <FolderChip value={prefix} onClear={() => void set({ in: undefined })} />
+        <FolderFilter ws={ws} value={prefix} onChange={(p) => void set({ in: p || undefined })} />
       </div>
       {marks.isError && <p className="cx-empty">Could not load the bookmarks. {marks.error.message}</p>}
       {marks.data && items.length === 0 && (

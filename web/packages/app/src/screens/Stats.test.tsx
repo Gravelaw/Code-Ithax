@@ -299,7 +299,7 @@ describe("project stats", () => {
     expect(last("/ws/w1/stats")?.get("group_by")).toBe("language");
     expect(last("/tests/summary")?.get("group_by")).toBe("folder");
     expect(last("/history/hotspots")?.get("commits")).toBe("2000");
-    await user.click(screen.getByRole("button", { name: "All folders" }));
+    await user.selectOptions(screen.getByRole("combobox", { name: "Folder" }), "All folders");
     await waitFor(() => expect(last("/history/hotspots")?.get("prefix")).toBe(""));
     expect(screen.queryByText(/^Of the whole project/)).toBeNull();
     expect(history.location.search).toBe("?by=language&testsby=folder&commits=2000");

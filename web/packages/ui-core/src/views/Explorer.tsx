@@ -39,7 +39,7 @@ import { NoCode } from "./NoCode.tsx";
 import { pathOf } from "./notes/marks.tsx";
 import { Panes } from "./Panes.tsx";
 import { type ExplorerState, SavedViews, useOpenedView } from "./SavedViews.tsx";
-import { plural } from "./words.ts";
+import { isFile, plural } from "./words.ts";
 
 const route = getRouteApi("/explorer");
 
@@ -155,15 +155,20 @@ export function ExplorerScreen() {
   });
   const applied: Filters = status.data ? { ...filters, status: status.data } : filters;
   const select = (id: string) => navigate({ to: "/explorer", search: { symbol: id } });
+  // A file found by its name opens as one, as from Files.
+  const selectOrFile = (id: string) => {
+    const path = isFile(id) ? pathOf(id) : undefined;
+    return path ? navigate({ to: "/explorer", search: { in: path } }) : select(id);
+  };
   // The key handler below is set up once; it reads the open symbol from here.
   const symbolRef = useRef(symbol);
   symbolRef.current = symbol;
-  // A folder or file row's summary shows while no symbol is selected; a picked symbol keeps its graph,
-  // so opening folders to reach another symbol does not lose it. Picked from a summary, the tree opens
-  // down to it.
+  // A file always opens. A folder's summary shows while no symbol is open; an open one stays, so opening
+  // folders to reach another symbol does not lose it. Picked from a summary, the tree opens down to it.
   const pick = (p: Place) => {
     const path = p.path === "." ? "" : p.path;
-    if (!symbol && path !== (within ?? "")) void setAddress({ in: path || undefined }, true);
+    if (symbol && !p.folder) void navigate({ to: "/explorer", search: { in: path } });
+    else if (!symbol && path !== (within ?? "")) void setAddress({ in: path || undefined }, true);
   };
   // Files opens to the place shown and picks its row, however it was reached (a click, Back, a link).
   // Only for another place: a new list of files must not open again what the person folded.
@@ -171,6 +176,18 @@ export function ExplorerScreen() {
   useEffect(() => {
     if (!symbol && placePath !== undefined) reveal({ path: placePath, folder: placeFolder === true }, "/explorer");
   }, [symbol, placePath, placeFolder]);
+  // A file's own relations, tests and notes stand beside its code, as a function's do.
+  const filePath = !symbol && place && !place.folder ? place.path : undefined;
+  const outline = useQuery({
+    queryKey: ["outline", workspace?.id, filePath],
+    enabled: Boolean(workspace) && filePath !== undefined,
+    queryFn: async () => {
+      const params = { path: { ws: workspace?.id ?? "" }, query: { path: filePath ?? "" } };
+      return must((await api.GET("/api/v1/ws/{ws}/outline", { params })).data);
+    },
+  });
+  const codeOpen = Boolean(symbol) || filePath !== undefined;
+  const inspected = symbol ?? (filePath !== undefined ? outline.data?.items.find((s) => isFile(s.id))?.id : undefined);
   const bare = !symbol && !within;
   // biome-ignore lint/correctness/useExhaustiveDependencies: only as the screen opens, not after Back clears it
   useEffect(() => {
@@ -262,23 +279,23 @@ export function ExplorerScreen() {
     <ShowDisputed value={showDisputed}>
       <Panes
         title="Explorer"
-        // With a symbol open the location bar names it, so the graph gets the heading's room.
-        quietTitle={Boolean(symbol)}
+        // With code open the location bar names it, so the code gets the heading's room.
+        quietTitle={codeOpen}
         // Split needs the width for the graph beside the code, and the graph shows what Relations lists, so
         // there only a tab that is asked for opens the inspector.
         foldInspector={Boolean(symbol) && mode === "split"}
-        inspectorFor={symbol ? `${symbol}\n${tab ?? ""}` : undefined}
+        inspectorFor={inspected ? `${inspected}\n${tab ?? ""}` : undefined}
         askedTab={symbol && tab ? `${symbol}\n${tab}` : undefined}
         meta={files.data ? `${plural(files.data.length, "file")} indexed` : undefined}
-        // No inspector until a symbol is open (Screens.md "Explorer"): the search and summaries get the width.
+        // No inspector until a file or symbol is open (Screens.md "Explorer"): the search and summaries get the width.
         inspector={
-          ws && symbol ? (
+          ws && inspected ? (
             <SymbolInspector
               ws={ws}
-              id={symbol}
+              id={inspected}
               tab={tab}
               // Beside its code, what it is linked to: the same code twice would say nothing new.
-              usualTab={mode === "graph" ? "code" : "relations"}
+              usualTab={symbol && mode === "graph" ? "code" : "relations"}
               filters={applied}
               langs={langs}
               onSelect={select}
@@ -290,12 +307,12 @@ export function ExplorerScreen() {
       >
         {ws ? (
           <>
-            {!symbol && (
+            {!codeOpen && (
               <div className="cx-explorer-toolbar">
                 <SavedViews ws={ws} />
               </div>
             )}
-            {!symbol && <SymbolSearch ws={ws} langs={langs} selected={symbol} onSelect={select} />}
+            {!codeOpen && <SymbolSearch ws={ws} langs={langs} selected={symbol} onSelect={selectOrFile} />}
             {!symbol && filterBar && <FocusFilters value={filters} langs={langCounts} onChange={setFilters} />}
             {status.isError && testsNarrowed(filters) && (
               <p className="cx-empty" role="alert">

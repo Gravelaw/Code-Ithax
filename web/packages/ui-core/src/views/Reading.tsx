@@ -12,7 +12,7 @@ import { MarkedLines, MarksLegend, useLineMarks } from "./MarkedCode.tsx";
 import { Markdown } from "./notes/markdown.tsx";
 import { type Note, useNotes } from "./notes/NoteParts.tsx";
 import { withCode } from "./withCode.tsx";
-import { num, plural } from "./words.ts";
+import { nameOf, num, plural } from "./words.ts";
 
 const SURE: Edge["confidence"][] = ["low", "medium", "high"];
 const NONE = { id: "", path: "" };
@@ -143,10 +143,10 @@ export function ReadingScreen() {
   }
   const possible = s.disputed?.calls_in ?? 0;
   return (
-    <article key={s.id} className="cx-reading-mode" aria-label={`Reading ${s.qualname}`}>
+    <article key={s.id} className="cx-reading-mode" aria-label={`Reading ${nameOf(s)}`}>
       <header className="cx-reading-top">
         <span className="cx-faint">
-          {folders.join(" / ")} / <strong className="cx-mono">{s.qualname}</strong>
+          {folders.join(" / ")} / <strong className="cx-mono">{nameOf(s)}</strong>
         </span>
         <span className="cx-faint">
           Reading mode · <kbd className="cx-kbd">Esc</kbd> or <kbd className="cx-kbd">G</kbd> back to the graph
@@ -157,7 +157,7 @@ export function ReadingScreen() {
         {possible > 0 && ` · ${num(possible)} more not confirmed`}
         {s.is_test ? " · a test" : testCount !== undefined && ` · ${plural(testCount, "test")}`}
       </p>
-      <h1 className="cx-reading-name">{s.qualname}</h1>
+      <h1 className="cx-reading-name">{nameOf(s)}</h1>
       {summary && <p className="cx-reading-summary">{withCode(summary)}</p>}
       {source.isError && <p className="cx-empty">Could not load the source. {source.error.message}</p>}
       {source.data && (
@@ -218,14 +218,14 @@ export function ReadingScreen() {
               <span>
                 <kbd className="cx-kbd">K</kbd>{" "}
                 <Link to="/read" search={{ symbol: before.id }} className="cx-link cx-mono">
-                  ← {before.qualname}
+                  ← {nameOf(before)}
                 </Link>
               </span>
             )}
             {after && (
               <span>
                 <Link to="/read" search={{ symbol: after.id }} className="cx-link cx-mono">
-                  {after.qualname} →
+                  {nameOf(after)} →
                 </Link>{" "}
                 <kbd className="cx-kbd">J</kbd>
               </span>

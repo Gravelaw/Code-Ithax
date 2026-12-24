@@ -43,6 +43,18 @@ combined graph and code view in the browser app (ADPT-06, #97).
 **Now** (as of 2026-12-22; the lanes below are finished unless they name a next item. Next for this list:
 "Journeys by career level" under the Journeys lane, items 2 to 9 in order)
 
+0. **Clicks and simple screens** (owner, 2026-12-24: every screen judged by what someone new expects; the five
+   rules are first under "Interaction rules" in the spec). Four pull requests, in order:
+   1. Files opens a file's code on every screen, lists methods, and never filters; the path at the top is
+      links; files go by their names; Folder is a choice on the screens it narrows (VIEW-03, NAV-01, NAV-04).
+      Done in the PR that adds this item.
+   2. A bookmark, note, test, error step and Impact caller show their code beside the list (ADPT-08, NOTE-01,
+      TEST-01, TRACE-04, ADPT-03).
+   3. Screens open on their most useful answer: the first screen on the project, Impact on the uncommitted
+      changes, Tests on the list (found on opening a trusted project), Changes without the compare form open,
+      Errors on the newest error.
+   4. The function page with code and links first and only unsure links labelled, a shorter menu, and plainer
+      words.
 1. Done (#324): the beta-run and tutorial-run bugs #321 and #323 left (VIEW-01, VIEW-02, STATS-05,
    WS-01, NAV-02, ADPT-02, TRACE-04, NOTE-01): Project stats says finding tests needs trust on an
    untrusted workspace; a graph wider than its pane says so and scrolls by keys; the server's terminal

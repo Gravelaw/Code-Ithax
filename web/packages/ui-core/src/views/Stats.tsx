@@ -5,7 +5,7 @@ import { useState } from "react";
 import { must, useApi } from "../api.tsx";
 import { useWorkspace } from "../workspace.ts";
 import { among, useAddress } from "./address.ts";
-import { FolderChip } from "./FolderChip.tsx";
+import { FolderFilter } from "./FolderFilter.tsx";
 import { useFilesSide } from "./files/FilesPane.tsx";
 import { HealthStats } from "./HealthStats.tsx";
 import { HotspotStats, WINDOWS } from "./HotspotStats.tsx";
@@ -136,7 +136,7 @@ export function StatsScreen() {
   const groupBy = among(GROUPS, given.by, "folder");
   const testsBy = among(TEST_GROUPS, given.testsby, "framework");
   const commits = WINDOWS.find((n) => n === given.commits) ?? 500;
-  const side = useFilesSide(ws, { within: prefix, onPath: (p) => void set({ in: p.path }) });
+  const side = useFilesSide(ws);
   const stats = useQuery({
     queryKey: ["stats", ws, prefix, groupBy, includeTests, includeGenerated],
     enabled: Boolean(ws),
@@ -181,7 +181,7 @@ export function StatsScreen() {
           Include generated code
         </label>
         <span className="cx-faint">Lines are counted by reading the code.</span>
-        <FolderChip value={prefix} onClear={() => void set({ in: undefined })} />
+        <FolderFilter ws={ws} value={prefix} onChange={(p) => void set({ in: p || undefined })} />
       </div>
       {stale && (
         <p className="cx-faint" role="status">

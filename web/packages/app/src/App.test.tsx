@@ -319,7 +319,7 @@ describe("shell", () => {
       ["Files", ["compute/run.py", "billing/compute.py"]],
     ]);
     expect(within(dialog).getByText("billing/invoice.py · function")).toBeTruthy();
-    await user.keyboard("{ArrowDown}{Enter}");
+    await user.click(within(dialog).getByText("compute_total"));
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(await screen.findByRole("heading", { name: "compute_total" })).toBeTruthy();
   });
@@ -344,7 +344,8 @@ describe("shell", () => {
         ?.searchParams.get("q"),
     ).toBe("a/run.py");
     await user.click(within(dialog).getByText("a/run.py"));
-    await waitFor(() => expect(asked.some((u) => u.searchParams.get("id") === "py:a/run.py")).toBe(true));
+    // As a click on it in Files does.
+    await waitFor(() => expect(document.title).toBe("run.py · Explorer · Code-Ithax"));
   });
 
   it("drops a result once the query no longer asks for it, and says when searching fails", async () => {

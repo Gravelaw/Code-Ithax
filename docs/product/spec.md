@@ -345,6 +345,11 @@ system's `GraphEdge` component and the `graph` tokens implement it.
 
 ### Interaction rules
 
+- A click shows the thing itself, code first: a file, function, test, note or bookmark shows its code, with facts and forms beside or under it (owner, 2026-12-24).
+- The user stays where they are: what is picked in a list shows beside the list, with one button that opens it in the Explorer.
+- The same click does the same thing on every screen. A file in Files always opens its code; narrowing a list to a folder is a control of its own.
+- What looks like a link or a button does something. The folders and the file in the path at the top open what they name.
+- Each screen opens on its most useful answer, with the rarer controls one step away.
 - Selecting a symbol anywhere (tree, graph, search, test list) selects it everywhere.
 - Test results mark graph nodes with a small status dot and a label: pass, fail, not run. Status colours are muted and appear only where state matters.
 - Every list has keyboard navigation. Every action has a command palette entry.

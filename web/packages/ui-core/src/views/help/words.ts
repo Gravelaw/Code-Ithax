@@ -8,7 +8,7 @@ export type ScreenWords = {
 };
 
 const SYMBOL: Word = ["Symbol", "Anything in the code that has a name: a function, a class, a method or a variable."];
-const FILES: Word = ["Files", "Every folder and file of the project. Pick one to see only what is in it."];
+const FILES: Word = ["Files", "Every folder and file of the project. Click a file to read its code."];
 
 /** Each screen's help, by its title, in the order the navigation lists them. One text for the hover, the ?
  * beside a screen's title and Help's list, so that they never say different things. */

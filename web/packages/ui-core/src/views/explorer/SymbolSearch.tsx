@@ -12,7 +12,7 @@ import {
 } from "react-aria-components";
 import { must, useApi } from "../../api.tsx";
 import { SEARCH_KINDS } from "../../model.ts";
-import { langName } from "../words.ts";
+import { isFile, langName, nameOf } from "../words.ts";
 import { KindTag } from "./KindTag.tsx";
 
 function useDebounced<T>(value: T, ms: number): T {
@@ -127,12 +127,10 @@ export function SymbolSearch(props: {
             )}
           >
             {(s) => (
-              <ListBoxItem id={s.id} textValue={s.qualname} className="cx-result">
+              <ListBoxItem id={s.id} textValue={nameOf(s)} className="cx-result">
                 <KindTag kind={s.kind} className="cx-tag" />
-                <span className="cx-mono">{s.name}</span>
-                <span className="cx-faint">
-                  {s.qualname} · {s.path}:{s.start_line}
-                </span>
+                <span className="cx-mono">{isFile(s.id) ? nameOf(s) : s.name}</span>
+                <span className="cx-faint">{isFile(s.id) ? s.path : `${s.qualname} · ${s.path}:${s.start_line}`}</span>
               </ListBoxItem>
             )}
           </ListBox>

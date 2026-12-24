@@ -14,6 +14,13 @@ export const msText = (ms: number): string =>
 /** A count with its noun: "1 file", "1,420 files"; `many` when the plural is not the noun with an s. */
 export const plural = (n: number, one: string, many = `${one}s`): string => `${num(n)} ${n === 1 ? one : many}`;
 
+/** Whether a symbol is a file's own code (its module), not a name in it. */
+export const isFile = (id: string): boolean => id.endsWith(":<module>");
+
+/** A symbol's name for a person: a file's own code, `<module>` in the index, goes by the file's name. */
+export const nameOf = (s: { id: string; qualname: string; path: string }): string =>
+  isFile(s.id) ? (s.path.split("/").at(-1) ?? s.path) : s.qualname;
+
 /** The codes of the index (`py`, `ts`) and the longer ones of tests and errors (`python`). */
 const LANG: Record<string, string> = {
   py: "Python",

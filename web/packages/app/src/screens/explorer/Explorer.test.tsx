@@ -1,7 +1,7 @@
 import { createApiClient } from "@codeithax/api-client";
 import { ApiContext } from "@codeithax/ui-core/api.tsx";
 import { useLive } from "@codeithax/ui-core/live.ts";
-import type { FileItem } from "@codeithax/ui-core/model.ts";
+import type { FileItem, OutlineItem } from "@codeithax/ui-core/model.ts";
 import { buildCallTree, pruneCalls } from "@codeithax/ui-core/views/explorer/CallTree.tsx";
 import { buildTree, filterOutline } from "@codeithax/ui-core/views/explorer/FileTree.tsx";
 import { NO_FILTERS } from "@codeithax/ui-core/views/explorer/FocusFilters.tsx";
@@ -447,6 +447,7 @@ function setup(path = "/explorer", opts: Options = {}) {
               items: [
                 {
                   ...sym("area_module", "module"),
+                  id: "ts:web/area.ts:<module>",
                   children: [
                     {
                       ...sym("Shape", "class"),
@@ -761,9 +762,9 @@ describe("explorer", () => {
   it("lists and counts what is in a file at every level, a class's methods too, without its module", async () => {
     setup("/explorer?in=web%2Farea.ts", { outline: "module" });
     const file = await screen.findByRole("region", { name: "File web/area.ts" });
-    expect(await within(file).findByText(/^TypeScript · 4 symbols/)).toBeTruthy();
+    expect(await within(file).findByText(/^TypeScript · 4 functions, classes and other names in it/)).toBeTruthy();
     for (const name of ["Shape", "width", "height", "total_area"])
-      expect(within(file).getByRole("button", { name })).toBeTruthy();
+      expect(within(within(file).getByRole("group")).getByRole("button", { name })).toBeTruthy();
   });
 
   it("summarises a folder or file picked in the tree, with its files and symbols, until a symbol is picked", async () => {
@@ -779,7 +780,7 @@ describe("explorer", () => {
     // Its own files, each opening the same way.
     await user.click(within(folder).getByRole("button", { name: "area.ts" }));
     const file = await screen.findByRole("region", { name: "File web/area.ts" });
-    expect(within(file).getByText(/^TypeScript · 3 symbols/)).toBeTruthy();
+    expect(within(file).getByText(/^TypeScript · 3 functions, classes and other names in it/)).toBeTruthy();
     expect(within(file).getByRole("button", { name: "area" })).toBeTruthy(); // a class's method too
     expect(within(tree).getByText("area.ts").closest('[role="row"]')?.getAttribute("aria-selected")).toBe("true");
     // Show in Overview opens the file's folder there.
@@ -793,9 +794,10 @@ describe("explorer", () => {
       within(await screen.findByRole("region", { name: "Folder web" })).getByRole("button", { name: "area.ts" }),
     );
     await user.click(
-      within(await screen.findByRole("region", { name: "File web/area.ts" })).getByRole("button", {
-        name: "total_area",
-      }),
+      within(within(await screen.findByRole("region", { name: "File web/area.ts" })).getByRole("group")).getByRole(
+        "button",
+        { name: "total_area" },
+      ),
     );
     await waitFor(() => expect(history.location.search).toContain("symbol="));
     expect(screen.queryByRole("region", { name: /^File / })).toBeNull();
@@ -1289,7 +1291,6 @@ describe("explorer", () => {
   });
 
   it("marks open notes on tree rows, graph nodes and code lines (NOTE-05)", async () => {
-    const user = userEvent.setup();
     setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area&zoom=file", { notes: true });
     const tree = await screen.findByRole("treegrid", { name: "Files" });
     const row = (name: string) => within(tree).getByText(name).closest('[role="row"]') as HTMLElement;
@@ -1298,10 +1299,8 @@ describe("explorer", () => {
       expect(within(row("app/")).getByRole("img").getAttribute("aria-label")).toBe("2 open notes, 1 needing review"),
     );
     expect(within(row("web/")).queryByRole("img")).toBeNull();
-    await user.click(row("app/"));
-    await user.keyboard("{ArrowRight}");
-    await user.click(await within(tree).findByText("area.py"));
-    await user.keyboard("{ArrowRight}");
+    // Files is open down to the symbol shown.
+    await within(tree).findByText("total_area");
     await within(tree).findByText("total_area");
     expect(within(row("area.py")).getByRole("img").getAttribute("title")).toBe("2 open notes, 1 needing review");
     expect(within(row("total_area")).getByRole("img").textContent).toBe("✎2");
@@ -1461,11 +1460,8 @@ describe("explorer", () => {
     expect(run.textContent).toContain("Entry");
     // A tree row.
     const tree = screen.getByRole("treegrid", { name: "Files" });
-    const row = (name: string) => within(tree).getByText(name).closest('[role="row"]') as HTMLElement;
-    await user.click(row("app/"));
-    await user.keyboard("{ArrowRight}");
-    await user.click(await within(tree).findByText("area.py"));
-    await user.keyboard("{ArrowRight}");
+    // Files is open down to the symbol shown.
+    await within(tree).findByText("total_area");
     expect(
       within(
         await within(tree)
@@ -2460,17 +2456,17 @@ describe("showCommand", () => {
 });
 
 describe("filterOutline", () => {
-  const item = (name: string, kind: string, children: ReturnType<typeof sym>[] = []) => ({
+  const item = (name: string, kind: string, children: OutlineItem[] = []): OutlineItem => ({
     ...sym(name, kind),
     children,
   });
   it("keeps everything with no filter and drops a hidden language", () => {
-    const items = [item("Shape", "class", [sym("area", "method")]), item("total_area", "function")];
+    const items = [item("Shape", "class", [item("area", "method")]), item("total_area", "function")];
     expect(filterOutline(items, NO_FILTERS)).toEqual(items);
     expect(filterOutline(items, { ...NO_FILTERS, hideLangs: ["py"] })).toEqual([]);
   });
   it("drops hidden kinds and lifts shown children of a hidden parent", () => {
-    const items = [item("Shape", "class", [sym("area", "method"), sym("side", "attribute")])];
+    const items = [item("Shape", "class", [item("area", "method"), item("side", "attribute")])];
     const out = filterOutline(items, { ...NO_FILTERS, symbols: ["method"] });
     expect(out.map((s) => [s.name, s.children.length])).toEqual([["area", 0]]);
     const kept = filterOutline(items, { ...NO_FILTERS, symbols: ["class", "method"] });
