@@ -10,7 +10,7 @@ import { paletteKey } from "@codeithax/ui-core/views/chrome.ts";
 import { Tip } from "@codeithax/ui-core/views/help/Help.tsx";
 import { HELP } from "@codeithax/ui-core/views/help/words.ts";
 import { symbolName } from "@codeithax/ui-core/views/notes/NoteParts.tsx";
-import { PaneToggle, usePaneOpen } from "@codeithax/ui-core/views/Panes.tsx";
+import { PaneEdge, PaneToggle, RAIL, usePaneOpen, usePaneWidth } from "@codeithax/ui-core/views/Panes.tsx";
 import { useChosenWorkspace, useWorkspace } from "@codeithax/ui-core/workspace.ts";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -411,6 +411,7 @@ export function Shell() {
   const [helpOpen, setHelpOpen] = useState(false);
   const tutorial = useStartTutorial();
   const [navOpen, setNavOpen] = usePaneOpen(NAV_OPEN_KEY);
+  const navWidth = usePaneWidth(RAIL);
   const navTop = useLayout((s) => s.nav) === "top";
   const hello = useHello();
   const {
@@ -560,6 +561,7 @@ export function Shell() {
           {ws && <RailLists ws={ws.id} trail={trail} />}
         </nav>
       )}
+      {!navTop && navOpen && <PaneEdge of={RAIL} width={navWidth} />}
       {hello.isSuccess ? <Outlet /> : null}
       <footer className="cx-status">
         <span>{hello.data ? (hello.data.version ? `Server ${hello.data.version}` : "Connected") : "Connecting"}</span>

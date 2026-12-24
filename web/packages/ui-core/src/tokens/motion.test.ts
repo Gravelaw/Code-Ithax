@@ -42,7 +42,7 @@ function level(path: string, selector: string): number {
 it("keeps the command palette over the panes, which lie over each other while they slide", () => {
   const scrim = level("../../../app/src/shell/shell.css", ".cx-scrim");
   expect(scrim).toBeGreaterThan(level("../views/motion.css", ".cx-inspector"));
-  expect(scrim).toBeGreaterThan(level("../views/frame.css", ".cx-inspector-edge"));
+  expect(scrim).toBeGreaterThan(level("../views/frame.css", ".cx-pane-edge"));
 });
 
 it("brings a new faint line in to its faint strength, not to full strength first", () => {

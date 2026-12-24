@@ -2,7 +2,7 @@ import { createApiClient } from "@codeithax/api-client";
 import { treeDraws } from "@codeithax/ui-core/views/explorer/FileTree.tsx";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory } from "@tanstack/react-router";
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { App } from "../App.tsx";
@@ -555,6 +555,51 @@ describe("the Files pane on other screens", () => {
     await waitFor(() => expect(scrolled).toEqual([AREA]));
     await new Promise((r) => setTimeout(r, 50));
     expect(scrolled).toEqual([AREA]);
+  });
+
+  it("sets the Files width by dragging its edge or by keys, within limits, kept in the browser", async () => {
+    const user = userEvent.setup();
+    const width = () => document.documentElement.style.getPropertyValue("--side-width");
+    const kept = () => localStorage.getItem("codeithax.sideWidth");
+    const drag = (el: HTMLElement, from: number, ...to: number[]) => {
+      fireEvent.pointerDown(el, { clientX: from, button: 0 });
+      for (const x of to) fireEvent.pointerMove(window, { clientX: x });
+      fireEvent.pointerUp(window);
+    };
+    onTestFinished(() => {
+      localStorage.clear();
+      document.documentElement.style.removeProperty("--side-width");
+    });
+    setup("/overview");
+    const edge = await screen.findByRole("separator", { name: "Files width" });
+    const files = screen.getByRole("complementary", { name: "Files" });
+    expect(document.getElementById(edge.getAttribute("aria-controls") ?? "")).toBe(files);
+    drag(edge, 480, 500, 540); // to the right is wider
+    expect(width()).toBe("300px");
+    expect(kept()).toBe("300");
+    fireEvent.pointerMove(window, { clientX: 900 }); // let go: the pointer moves nothing any more
+    expect(width()).toBe("300px");
+    drag(edge, 540, 0);
+    expect(width()).toBe("160px");
+    drag(edge, 400, 5000);
+    expect(width()).toBe(`${Math.round(window.innerWidth * 0.4)}px`);
+    // Drawn narrower than it was set, for the main pane's room: a drag goes on from what is seen.
+    files.getBoundingClientRect = () => ({ width: 200 }) as DOMRect;
+    drag(edge, 440, 450);
+    expect(width()).toBe("210px");
+    fireEvent.doubleClick(edge);
+    expect(width()).toBe("");
+    expect(kept()).toBeNull();
+    Reflect.deleteProperty(files, "getBoundingClientRect");
+    edge.focus();
+    await user.keyboard("{ArrowLeft}");
+    expect(width()).toBe("200px");
+    expect(edge.getAttribute("aria-valuenow")).toBe("200");
+    await user.keyboard("{Home}");
+    expect(width()).toBe("");
+    // Folded, Files has no edge to drag.
+    await user.click(screen.getByRole("button", { name: "Hide files" }));
+    expect(screen.queryByRole("separator", { name: "Files width" })).toBeNull();
   });
 
   it("with the panes stacked, scrolls the Files list alone, and a picked row's inspector into view", async () => {
