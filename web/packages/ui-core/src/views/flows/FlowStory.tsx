@@ -80,20 +80,23 @@ function SceneCode({
   story,
   n,
   onScene,
+  disputed,
 }: {
   ws: string;
   story: Story;
   n: number;
+  disputed: boolean;
   onScene: (scene: number) => void;
 }) {
   const api = useApi();
   const [all, setAll] = useState(false);
   const { scenes } = story;
   const id = scenes[n]?.step.id ?? "";
+  const unsure = disputed ? { include_disputed: true } : {};
   const detail = useQuery({
-    queryKey: ["symbol", ws, id, {}],
+    queryKey: ["symbol", ws, id, unsure],
     queryFn: async () =>
-      must((await api.GET("/api/v1/ws/{ws}/symbol", { params: { path: { ws }, query: { id } } })).data),
+      must((await api.GET("/api/v1/ws/{ws}/symbol", { params: { path: { ws }, query: { id, ...unsure } } })).data),
   });
   const s = detail.data;
   const last = s && (all ? s.end_line : Math.min(s.end_line, s.start_line + FIRST_LINES - 1));
@@ -173,6 +176,7 @@ export function FlowStory({
   n,
   onScene,
   picked,
+  disputed,
 }: {
   ws: string;
   flow: Flow;
@@ -180,6 +184,8 @@ export function FlowStory({
   n: number;
   /** Picked in the list of entry points, which the story took the place of: true until the story is in view. */
   picked: { current: boolean };
+  /** The flow follows calls that are not confirmed too. */
+  disputed: boolean;
   onScene: (scene: number) => void;
 }) {
   const { scenes } = story;
@@ -244,7 +250,7 @@ export function FlowStory({
         </p>
       )}
       <Arrival ws={ws} scenes={scenes} n={n} />
-      <SceneCode key={scene.step.id} ws={ws} story={story} n={n} onScene={onScene} />
+      <SceneCode key={scene.step.id} ws={ws} story={story} n={n} onScene={onScene} disputed={disputed} />
       {atEnd && n > 0 && <p className="cx-faint">That is the last step of this path.</p>}
     </section>
   );

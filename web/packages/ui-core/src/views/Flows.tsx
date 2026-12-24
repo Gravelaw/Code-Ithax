@@ -219,7 +219,7 @@ export function FlowsScreen() {
     selected: at,
     within: prefix,
     // The entry points in a folder are what a click on it asks for, also while a story is open.
-    onPath: (p) => void set({ in: p.path, entry: undefined, step: undefined }, Boolean(selected)),
+    onPath: (p) => void set({ in: p.path, entry: undefined, step: undefined, disputed: undefined }, Boolean(selected)),
   });
   if (selected)
     return (
@@ -259,7 +259,16 @@ export function FlowsScreen() {
         {trace.isLoading && <p className="cx-faint cx-wait">Following the calls.</p>}
         {trace.data && !flow && <p className="cx-empty">No flow starts at this entry point.</p>}
         {flow && story && (
-          <FlowStory key={selected} ws={ws} flow={flow} story={story} n={n} onScene={onScene} picked={picked} />
+          <FlowStory
+            key={selected}
+            ws={ws}
+            flow={flow}
+            story={story}
+            n={n}
+            onScene={onScene}
+            picked={picked}
+            disputed={given.disputed === true}
+          />
         )}
       </Panes>
     );

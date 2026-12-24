@@ -303,6 +303,7 @@ describe("notes", () => {
     await user.click(within(inspector).getByRole("button", { name: "Show on graph" }));
     await waitFor(() => expect(history.location.pathname).toBe("/explorer"));
     expect(history.location.search).toContain("py%3Aapp%2Fa.py%3AShape.area");
+    expect(history.location.search).toContain("view=graph"); // the Explorer opens on the code otherwise
   });
 
   it("moves a note to another symbol, and shows the block a note is on (NOTE-01, ADR-49)", async () => {

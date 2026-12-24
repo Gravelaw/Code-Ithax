@@ -284,7 +284,7 @@ export function BookmarkView({
           </button>
           <Button
             className="cx-button"
-            onPress={() => navigate({ to: "/explorer", search: { symbol: mark.anchor_symbol } })}
+            onPress={() => navigate({ to: "/explorer", search: { symbol: mark.anchor_symbol, view: "graph" } })}
           >
             Show on graph
           </Button>

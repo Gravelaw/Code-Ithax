@@ -308,6 +308,16 @@ describe("flows", () => {
     expect(history.location.search).not.toContain("disputed");
   });
 
+  it("names every line of a disputed call", async () => {
+    const { seen } = app([entry(LIST)], `/flows?entry=${encodeURIComponent(LIST)}&disputed=true`, {
+      edges: calls,
+    });
+    const story = await screen.findByRole("region", { name: "Story" });
+    await within(story).findByRole("list", { name: "Code of list_shapes" });
+    const symbol = seen.find((x) => x.url.pathname.endsWith("/symbol") && x.url.searchParams.get("id") === LIST);
+    expect(symbol?.url.searchParams.get("include_disputed")).toBe("true");
+  });
+
   it("says where each registration of a handler registered many times is", async () => {
     // A test server per test registers one handler again and again (ky's test/headers.ts, beta run).
     const handler = { path: "test/headers.ts", line: 11, detail: "GET /", framework: "express" };
