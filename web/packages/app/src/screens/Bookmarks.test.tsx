@@ -293,6 +293,7 @@ describe("bookmarks", () => {
     await user.click(within(inspector).getByRole("button", { name: "Show on graph" }));
     await waitFor(() => expect(history.location.pathname).toBe("/explorer"));
     expect(history.location.search).toContain("symbol=");
+    expect(history.location.search).toContain("view=graph"); // the Explorer opens on the code otherwise
     cleanup();
     app([]);
     expect(await screen.findByText(/No bookmarks match\. Bookmark a symbol from its inspector/)).toBeTruthy();

@@ -347,7 +347,7 @@ describe("the Files pane on other screens", () => {
 
   it("on Flows, Files opens to the entry point and to a step picked; a folder picked there filters the list", async () => {
     const user = userEvent.setup();
-    const { requests } = setup("/flows?entry=py%3Aapp%2Fapi%2Froutes.py%3Aget");
+    const { requests, history } = setup("/flows?entry=py%3Aapp%2Fapi%2Froutes.py%3Aget&disputed=true");
     const tree = await screen.findByRole("treegrid", { name: "Files" });
     await waitFor(() => expect(row(tree, "routes.py").getAttribute("aria-expanded")).toBe("true"));
     const inspector = screen.getByRole("complementary", { name: "Inspector" });
@@ -364,6 +364,8 @@ describe("the Files pane on other screens", () => {
       ),
     );
     expect(screen.getByText("In app")).toBeTruthy();
+    // The next entry point is not followed along unconfirmed calls because this one was.
+    expect(history.location.search).toBe("?in=app");
   });
 
   it("picks on a screen only what that screen has picked, and lets a revealed method's class fold", async () => {

@@ -78,15 +78,18 @@ and variables by name, and by the words in their docstrings.
 
 You can search from anywhere, too: press Ctrl+K (⌘K on a Mac) and type a name.
 
-Click **total** (`Cart.total`). Explorer draws its **focus graph**:
+Click **total** (`Cart.total`). Explorer opens its code in the middle; click a name in it to go to where that
+name is defined. The **inspector**, on the far right, shows its signature and docstring. Its tabs list every
+relation, the tests that reach it, and its notes.
+
+Now click **Graph**, above the code, to see the same function as a picture:
 
 ![The focus graph of Cart.total: called by format_receipt and a test, calls subtotal and apply_discount; its code on the right](../media/tutorial/focus.png)
 
 - **Called by**, on the left: `format_receipt` and the test `test_total_no_code` call it. Each card shows
   the line of the call and the arguments it passes.
 - **Calls**, on the right: it calls `subtotal` and `apply_discount`.
-- The **inspector**, on the far right, shows its signature, docstring and code. Its tabs list every
-  relation, the tests that reach it, and its notes.
+- The **inspector** now shows the code.
 
 Every card ends with a confidence, such as **high · Jedi**:
 
@@ -98,8 +101,8 @@ Use **Filters** to hide the guesses. This sample project is small and plain, so 
 high. In a larger project you will see all three.
 
 Click any card to move to that function. Its graph replaces this one, and the back arrow at the top
-returns. **Code** and **Split** show the source instead of the graph, or beside it. **File** and
-**Project** zoom out to the whole file, or to the whole project.
+returns. **Code** goes back to the source, and **Split** shows both side by side; Explorer remembers the one
+you pick. **File** and **Project** zoom the graph out to the whole file, or to the whole project.
 
 ## 5. Run the tests
 

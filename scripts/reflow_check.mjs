@@ -132,7 +132,7 @@ try {
     "explorer",
     ...["code", "relations", "tests", "notes", "history", "run"].map((tab) => `explorer?symbol=${symbol}&tab=${tab}`),
     ...["project", "file"].map((zoom) => `explorer?symbol=${symbol}&zoom=${zoom}`),
-    `explorer?symbol=${symbol}&view=split`,
+    ...["graph", "split"].map((view) => `explorer?symbol=${symbol}&view=${view}`),
     `read?symbol=${symbol}`,
     `flows?entry=${encodeURIComponent("py:tinyshop/__main__.py:<module>")}`,
     `impact?symbol=${symbol}`,

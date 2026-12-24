@@ -477,7 +477,7 @@ function TestDetails({ ws, test }: { ws: string; test: TestRow }) {
         {test.symbol_id && (
           <Button
             className="cx-button"
-            onPress={() => navigate({ to: "/explorer", search: { symbol: test.symbol_id ?? "" } })}
+            onPress={() => navigate({ to: "/explorer", search: { symbol: test.symbol_id ?? "", view: "graph" } })}
           >
             Show on graph
           </Button>

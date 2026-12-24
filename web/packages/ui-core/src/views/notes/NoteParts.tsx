@@ -308,7 +308,7 @@ export function NoteView({
         {showSymbol && note.anchor_symbol && (
           <Button
             className="cx-button"
-            onPress={() => navigate({ to: "/explorer", search: { symbol: note.anchor_symbol ?? "" } })}
+            onPress={() => navigate({ to: "/explorer", search: { symbol: note.anchor_symbol ?? "", view: "graph" } })}
           >
             Show on graph
           </Button>

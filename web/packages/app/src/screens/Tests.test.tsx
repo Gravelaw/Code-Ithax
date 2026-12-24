@@ -800,6 +800,15 @@ describe("Tests screen", () => {
     expect(brokenCause("a.py:2: in <module>\n    assert X == 2\nE   assert 1 == 2")).toBe("assert 1 == 2");
   });
 
+  it("shows a test's symbol on the graph, not at its code, where the Explorer opens otherwise", async () => {
+    const user = userEvent.setup();
+    const { history } = setup();
+    await user.click(await screen.findByRole("button", { name: /test_total/ }));
+    await user.click(await screen.findByRole("button", { name: "Show on graph" }));
+    await waitFor(() => expect(history.location.pathname).toBe("/explorer"));
+    expect(new URLSearchParams(history.location.search).get("view")).toBe("graph");
+  });
+
   it("finds tests, runs all, runs only the failed ones, and runs one from its inspector", async () => {
     const user = userEvent.setup();
     const { posts, seen } = setup();
