@@ -53,7 +53,7 @@ type RelationsProps = {
   id: string;
   level: Level;
   confidence: Confidence;
-  /** The lines drawn, for a cluster, and for a box past the server's cap. */
+  /** The lines drawn, for a cluster. */
   drawn: Pick<Link, "src" | "dst" | "count" | "kinds">[];
   name: (id: string) => string;
   onBox: (id: string, level: Level) => void;
@@ -74,7 +74,14 @@ function Relations({ ws, id, level, confidence, drawn, name, onBox }: RelationsP
   });
   if (whole.isError) return <p className="cx-empty">Could not load what it uses. {whole.error.message}</p>;
   if (level !== "cluster" && !whole.data) return <p className="cx-empty cx-wait">Loading what it uses.</p>;
-  const links = (whole.data?.ids.has(id) ? whole.data.links : drawn).filter((l) => l.src !== l.dst);
+  if (whole.data?.truncated && !whole.data.ids.has(id))
+    return (
+      <p className="cx-empty">
+        Not counted for this {level}: only the {num(MOST)} {level}s with the most symbols are. Open one of its symbols
+        for what that uses.
+      </p>
+    );
+  const links = whole.data?.links ?? drawn;
   const list = (title: string, none: string, mine: typeof links, other: "src" | "dst") => (
     <Rows
       title={title}
@@ -306,7 +313,19 @@ export const BoxPanel = memo(function BoxPanel(props: {
   const before = steps.at(-2);
   const backTo = !before ? name(box.id) : "file" in before ? before.file : "the last symbol";
   return (
-    <section ref={top} tabIndex={-1} className="cx-box-panel" aria-label={`Details of ${name(box.id)}`}>
+    <section
+      ref={top}
+      tabIndex={-1}
+      className="cx-box-panel"
+      aria-label={`Details of ${name(box.id)}`}
+      onKeyDown={(e) => {
+        // As on the drawing. Not from a menu over the pane, which closes itself, nor out of a note being written.
+        if (e.key !== "Escape" || e.defaultPrevented || !(e.target instanceof HTMLElement)) return;
+        if (!e.currentTarget.contains(e.target) || e.target.closest("input, textarea, select")) return;
+        e.preventDefault();
+        props.onClose();
+      }}
+    >
       <div className="cx-box-nav">
         {step && (
           <button type="button" className="cx-link" onClick={() => setSteps(steps.slice(0, -1))}>

@@ -25,7 +25,7 @@ const USES: [string, string, number][] = [
 ];
 const RUN = "py:app/a.py:run";
 
-function setup(at = "/overview", opts: { fail?: string } = {}) {
+function setup(at = "/overview", opts: { fail?: string; capped?: boolean } = {}) {
   const asked: URL[] = [];
   const sym = (id: string, name: string, kind: string) => ({
     id,
@@ -107,13 +107,16 @@ function setup(at = "/overview", opts: { fail?: string } = {}) {
       return {
         path_prefix: prefix,
         level,
-        nodes: [...new Set(shown.map(of))].map((id) => ({
-          id,
-          files: shown.filter((f) => of(f) === id).length,
-          symbols: 3,
-          external_in: 0,
-          external_out: 0,
-        })),
+        // Past its cap the server leaves out the smallest.
+        nodes: [...new Set(shown.map(of))]
+          .filter((id) => prefix || !opts.capped || id !== "app/a.py")
+          .map((id) => ({
+            id,
+            files: shown.filter((f) => of(f) === id).length,
+            symbols: 3,
+            external_in: 0,
+            external_out: 0,
+          })),
         edges: USES.filter(([a, b]) => shown.includes(a) && shown.includes(b) && of(a) !== of(b)).map(
           ([a, b, count]) => ({
             src: of(a),
@@ -122,7 +125,7 @@ function setup(at = "/overview", opts: { fail?: string } = {}) {
             count,
           }),
         ),
-        truncated: false,
+        truncated: Boolean(opts.capped) && !prefix,
       };
     })();
     return new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
@@ -165,6 +168,7 @@ describe("a picked box's details on the Overview (VIEW-01; owner, 2026-12-24)", 
     await user.click(within(panel).getByRole("button", { name: /^lib/ }));
     expect((await box(/^lib 10 files/)).getAttribute("aria-pressed")).toBe("true");
     const lib = await details("lib");
+    expect(document.activeElement).toBe(lib); // the pressed row is gone
     expect(await rows(lib, "Uses")).toEqual([]);
     expect(within(lib).getByText("Nothing else in this project.")).toBeTruthy();
     // A long list starts short.
@@ -215,7 +219,9 @@ describe("a picked box's details on the Overview (VIEW-01; owner, 2026-12-24)", 
     await user.click(within(panel).getByRole("tab", { name: "Relations" }));
     await user.click(await within(panel).findByRole("button", { name: /^lib\/l0\.py/ }));
     expect((await box(/^l0\.py 1 file/)).getAttribute("aria-pressed")).toBe("true");
-    await user.click(within(await details("lib/l0.py")).getByRole("button", { name: "Open in Explorer" }));
+    const l0 = await details("lib/l0.py");
+    await waitFor(() => expect(document.activeElement).toBe(l0));
+    await user.click(within(l0).getByRole("button", { name: "Open in Explorer" }));
     await waitFor(() => expect(history.location.pathname).toBe("/explorer"));
     expect(history.location.search).toContain("l0.py");
   });
@@ -230,6 +236,12 @@ describe("a picked box's details on the Overview (VIEW-01; owner, 2026-12-24)", 
     expect(screen.getByText(/^Click a folder to see its files/)).toBeTruthy();
     expect(document.activeElement).toBe(screen.getByRole("figure", { name: "Dependencies between folders" }));
     await user.click(await box(/^app 2 files/));
+    await user.keyboard("{Escape}");
+    await gone();
+    // From inside the pane too.
+    await user.click(await box(/^app 2 files/));
+    await user.click(await within(await details("app")).findByRole("button", { name: "a.py" }));
+    await within(await details("app")).findByRole("list", { name: "Code of app/a.py" });
     await user.keyboard("{Escape}");
     await gone();
     await user.click(await box(/^app 2 files/));
@@ -253,7 +265,7 @@ describe("a picked box's details on the Overview (VIEW-01; owner, 2026-12-24)", 
     await user.click(within(pane).getByRole("button", { name: "Hide inspector" }));
     await user.dblClick(await box(/^lib 10 files/));
     await box(/^l0\.py 1 file/);
-    await new Promise((r) => setTimeout(r, 400));
+    await new Promise((r) => setTimeout(r, 600));
     expect(pane.classList.contains("cx-pane-collapsed")).toBe(true);
   });
 
@@ -290,6 +302,16 @@ describe("a picked box's details on the Overview (VIEW-01; owner, 2026-12-24)", 
     const row = await screen.findByRole("row", { name: /^app lib/ });
     await user.click(within(row).getByRole("button", { name: "lib" }));
     expect(await details("lib")).toBeTruthy();
+  });
+
+  it("says a file past the server's cap was not counted, never that it uses nothing", async () => {
+    const user = userEvent.setup();
+    setup("/overview?path=app", { capped: true });
+    await user.click(await box(/^a\.py 1 file/));
+    const panel = await details("app/a.py");
+    await user.click(within(panel).getByRole("tab", { name: "Relations" }));
+    expect(await within(panel).findByText(/^Not counted for this file: only the 2,000 files/)).toBeTruthy();
+    expect(within(panel).queryByText(/^Nothing/)).toBeNull();
   });
 
   it("says when the code or the files cannot be loaded", async () => {

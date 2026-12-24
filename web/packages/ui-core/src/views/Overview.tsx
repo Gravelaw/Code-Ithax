@@ -68,7 +68,7 @@ const PAD = 24;
 const DIRECT_LIMIT = 2000;
 /** The inspector opens for a picked box once a second click can no longer make it a double click: opening it
  * makes the drawing narrower, which could move the box from under the pointer. */
-const SETTLE = 300;
+const SETTLE = 500;
 /** Past this many dependencies the lines are drawn faint until a box is hovered or selected. */
 const BUSY = 40;
 /** Ctrl+wheel distance for one zoom step: one mouse-wheel notch (about 100), or a few pinch events. */
@@ -566,6 +566,8 @@ export function OverviewScreen() {
     [hide],
   );
   // The picked box's details, in the inspector (owner, 2026-12-24).
+  const node = selected !== undefined ? graph.data?.nodes.find((x) => x.id === selected) : undefined;
+  const intoPanel = useRef(false);
   const [settled, setSettled] = useState<string>();
   useEffect(() => {
     if (selected === undefined) return setSettled(undefined);
@@ -573,9 +575,18 @@ export function OverviewScreen() {
     return () => clearTimeout(wait);
   }, [selected]);
   const toBox = (id: string, of: Level) => {
-    if (of === level && at.has(id)) setPick({ view: viewKey, id });
+    const onMap = of === level && at.has(id);
+    // The pressed row goes with its box's details: focus goes on to those of the next, or to the folder opened.
+    if (onMap || of === "file") intoPanel.current = true;
+    else focusNext.current = "drawing";
+    if (onMap) setPick({ view: viewKey, id });
     else openPath({ path: id === "." ? "" : id, folder: of === "folder" });
   };
+  useEffect(() => {
+    if (!intoPanel.current || !node) return;
+    intoPanel.current = false;
+    document.querySelector<HTMLElement>(".cx-box-panel")?.focus();
+  });
   const toBoxRef = useRef(toBox);
   toBoxRef.current = toBox;
   const onBox = useCallback((id: string, of: Level) => toBoxRef.current(id, of), []);
@@ -589,7 +600,6 @@ export function OverviewScreen() {
   }, []);
   // Files beside the drawing (owner, 2026-12-14): with Sync on it opens to the picked box, or to the folder
   // whose files are shown; a folder picked there opens here, and a file opens its folder with it picked.
-  const node = selected !== undefined ? graph.data?.nodes.find((x) => x.id === selected) : undefined;
   useFollow(
     ws,
     selected !== undefined
