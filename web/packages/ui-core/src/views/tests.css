@@ -197,19 +197,6 @@
   width: 100%;
   overflow: visible;
 }
-/* A medium (~) or low (?) link's mark at the line's midpoint; `top` is set inline from the rows. */
-.cx-tmap-mark {
-  position: absolute;
-  left: 50%;
-  transform: translate(-50%, -100%);
-  padding: 0 var(--space-1);
-  background: var(--ground);
-  color: var(--text-muted);
-  font-family: var(--type-code-sm-family);
-  font-size: var(--type-code-sm-size);
-  line-height: var(--type-code-sm-line);
-  pointer-events: none;
-}
 .cx-tmap-line {
   fill: none;
   stroke: var(--edge);
@@ -224,7 +211,10 @@
 .cx-tmap-warn {
   stroke: var(--warn);
 }
-/* Low confidence is dashed, never fainter (GraphEdge rules). */
+/* How sure the link is, by the line itself, since its colour is the result: never fainter (GraphEdge rules). */
+.cx-tmap-high {
+  stroke-width: 2.5;
+}
 .cx-tmap-low {
   stroke-dasharray: 6 4;
 }
@@ -233,5 +223,4 @@
 }
 .cx-tmap-hot .cx-tmap-line.cx-tmap-on {
   stroke-opacity: 1;
-  stroke-width: 2;
 }

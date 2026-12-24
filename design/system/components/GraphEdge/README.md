@@ -24,7 +24,8 @@ the table view.
   colour. The line stops where the head begins and the tip touches the box, so nothing covers it. Nothing is
   written on a line.
 - **Heads that meet.** Equally sure edges into one side of a box share one head; others stand 9 px apart,
-  the surest on top. Edges between the same two boxes leave from places of their own.
+  the surest on top. Edges between the same two boxes leave from places of their own, and none starts under a
+  head.
 - **A key under the drawing** (`EdgeKey`) names the levels and line styles that are in it, and no others.
 - A **disputed** call (low confidence, and Jedi checked it and could not confirm it) is hidden unless
   the person asks for it ("Show disputed calls"). Shown, it is a guess dashed 3 3 (kept for this state alone), its title
@@ -36,6 +37,8 @@ the table view.
   in the trace". Every call on the path is drawn confirmed, because the trace shows it.
 - All three colours are 4.5:1 on every ground: a guess is never drawn fainter.
 - Edges of the symbol in focus are drawn last, over the others. The colour is not used for that.
+- On the Test map the colour is the test's result, so width and dashes alone say how sure: 2.5 confirmed, thin
+  likely, dashed 6 4 a guess. Nothing is written on its lines either.
 - Edges that carry no confidence (Overview, Project level) are `edge`, those of the picked box `accent`, each
   with its head in the same colour.
 - `count` sets the width (thicker for more calls) and shows a `CountPill`. This is for aggregated

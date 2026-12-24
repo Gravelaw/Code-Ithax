@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import type { Edge } from "../../../model.ts";
+import type { Anchor } from "./layout.ts";
 
 // How the Focus graph and the error path draw a link (design/system/components/GraphEdge/README.md): the
 // colour, weight and head say how sure it is, the line style what sort of link it is. Every head has one
@@ -55,32 +56,47 @@ export function EdgeHeads({ id }: { id: string }) {
 /** The classes of a link's line. */
 export const edgeClass = (kind: string, sureness: Sureness) => `cx-fedge cx-fedge-${family(kind)} cx-fedge-${sureness}`;
 
-type Line = { from: string; to: string; side: string; sureness: Sureness };
+type Side = "left" | "right" | "top" | "bottom";
+type Line = { from: string; to: string; out: Side; into: Side; sureness: Sureness };
 const SLOT = 9;
 
+/** The sides of its boxes a line joins: right to left, or left to right for one going back; between two
+ * symbols of one column both on the right. */
+export function sides(a: Anchor, b: Anchor): { out: Side; into: Side } {
+  if (a.column === b.column) return { out: "right", into: "right" };
+  return a.x <= b.x ? { out: "right", into: "left" } : { out: "left", into: "right" };
+}
+
 /** How far above or below the middle of its boxes each line starts and ends, so that no line or head hides
- * another: heads that meet at one side of a box share a point when they are equally sure and stand apart when
- * they are not, and lines between the same two boxes leave from places of their own, further out when some
- * go the other way, so that none starts under the head of another. */
+ * another. At each side of a box, heads that are equally sure share a place and the others stand apart, the
+ * surest on top; lines that leave from that side start in places after them (before them on the right, so
+ * that a line and one going back run side by side), and lines to the same box each in a place of its own. */
 export function spread(lines: Line[]): { start: number; end: number }[] {
   const order: Sureness[] = ["sure", "likely", "guess"];
   const heads = new Map<string, Set<Sureness>>();
-  const pairs = new Map<string, { n: number; from: string; both: boolean }>();
-  const target = (l: Line) => `${l.side} ${l.to}`;
-  const pair = (l: Line) => [l.from, l.to].sort().join(" ");
+  const pairs = new Map<string, number>();
+  const leaving = new Map<string, number>(); // the most lines from one side of a box to any one other box
+  const pair = (l: Line) => `${l.out} ${l.from} ${l.to}`;
   for (const l of lines) {
-    heads.set(target(l), (heads.get(target(l)) ?? new Set()).add(l.sureness));
-    const p = pairs.get(pair(l)) ?? { n: 0, from: l.from, both: false };
-    pairs.set(pair(l), { ...p, n: p.n + 1, both: p.both || p.from !== l.from });
+    const target = `${l.into} ${l.to}`;
+    const source = `${l.out} ${l.from}`;
+    heads.set(target, (heads.get(target) ?? new Set()).add(l.sureness));
+    const n = (pairs.get(pair(l)) ?? 0) + 1;
+    pairs.set(pair(l), n);
+    leaving.set(source, Math.max(leaving.get(source) ?? 0, n));
   }
+  const place = (side: Side, id: string, i: number, head: boolean) => {
+    const [h, n] = [heads.get(`${side} ${id}`)?.size ?? 0, leaving.get(`${side} ${id}`) ?? 0];
+    const at = side === "right" ? (head ? n + i : i) : head ? i : h + i;
+    return (at - (h + n - 1) / 2) * Math.min(SLOT, (2 * SLOT) / Math.max(1, h + n - 1));
+  };
   const drawn = new Map<string, number>();
-  const slot = (i: number, n: number, gap = SLOT) => (i - (n - 1) / 2) * Math.min(gap, (2 * SLOT) / Math.max(1, n - 1));
   return lines.map((l) => {
-    const here = order.filter((s) => heads.get(target(l))?.has(s));
     const i = drawn.get(pair(l)) ?? 0;
     drawn.set(pair(l), i + 1);
-    const p = pairs.get(pair(l));
-    return { start: slot(i, p?.n ?? 1, p?.both ? 2 * SLOT : SLOT), end: slot(here.indexOf(l.sureness), here.length) };
+    const spare = ((leaving.get(`${l.out} ${l.from}`) ?? 1) - (pairs.get(pair(l)) ?? 1)) / 2;
+    const level = order.filter((s) => heads.get(`${l.into} ${l.to}`)?.has(s)).indexOf(l.sureness);
+    return { start: place(l.out, l.from, spare + i, false), end: place(l.into, l.to, level, true) };
   });
 }
 
