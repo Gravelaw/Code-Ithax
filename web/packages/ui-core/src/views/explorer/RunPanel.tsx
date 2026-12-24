@@ -59,7 +59,7 @@ const JEST_IN_NODE = [".mjs", ".cjs", ".mts", ".cts"];
 const fileOf = (id: string) => id.split(":")[1] ?? "";
 
 const PHASE = {
-  import: "while importing its module",
+  import: "while loading its file",
   init: "while making the instance",
   call: "during the call",
 } as const;

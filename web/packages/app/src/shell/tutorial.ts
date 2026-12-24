@@ -62,7 +62,7 @@ export const STEPS: readonly Step[] = [
   {
     title: "Write down what you learned",
     ask: "Go back to Cart.total, click Notes beside Code, write a sentence and click Add note.",
-    seen: "The note stays with the function, even when its code changes or moves. Notes, in the list of screens, has them all.",
+    seen: "The note stays with the function, even when its code changes or moves. Notes, under Keep in the list of screens, has them all.",
     done: (h) => h.notes !== undefined && h.notesBefore !== undefined && h.notes > h.notesBefore,
     show: { to: "/explorer", search: { symbol: TOTAL, tab: "notes" } } as Step["show"],
   },

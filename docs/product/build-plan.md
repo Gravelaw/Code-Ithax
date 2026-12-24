@@ -53,8 +53,9 @@ combined graph and code view in the browser app (ADPT-06, #97).
    3. Screens open on their most useful answer: the first screen on the project, Impact on the uncommitted
       changes, Tests on the list (found on opening a trusted project), Changes without the compare form open,
       Errors on the newest error (VIEW-01, ADPT-03, TEST-01, HIST-06, TRACE-02). Done in the PR after that.
-   4. The function page with code and links first and only unsure links labelled, a shorter menu, and plainer
-      words.
+   4. The function page with code and links first (Filters, Legend and Saved views behind Options) and only
+      unsure links labelled; a shorter menu (Keep folded, Impact the second part of Changes); plainer words, as
+      listed in `design/system/Screens.md` (VIEW-05, VIEW-06, NAV-01, HIST-02, ADPT-03). Done in the last PR.
 1. Done (#324): the beta-run and tutorial-run bugs #321 and #323 left (VIEW-01, VIEW-02, STATS-05,
    WS-01, NAV-02, ADPT-02, TRACE-04, NOTE-01): Project stats says finding tests needs trust on an
    untrusted workspace; a graph wider than its pane says so and scrolls by keys; the server's terminal

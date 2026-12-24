@@ -92,7 +92,7 @@ export function BookmarksScreen() {
       </div>
       {marks.isError && <p className="cx-empty">Could not load the bookmarks. {marks.error.message}</p>}
       {marks.data && items.length === 0 && (
-        <p className="cx-empty">No bookmarks match. Bookmark a symbol from its inspector in the Explorer.</p>
+        <p className="cx-empty">No bookmarks match. Open a function or class and press Bookmark to add one.</p>
       )}
       <ul className="cx-rel-list" aria-label="Bookmarks">
         {items.map((b) => (

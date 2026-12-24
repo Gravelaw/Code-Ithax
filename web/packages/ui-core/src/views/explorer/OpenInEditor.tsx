@@ -80,8 +80,8 @@ export function OpenInEditor({ ws, target }: { ws: string; target: EditorTarget 
             <p className="cx-empty">
               {links.error instanceof ApiError && links.error.problem.status === 404
                 ? "id" in target && (links.error as ApiError & { askedFor?: string }).askedFor !== "path"
-                  ? "This symbol is not in the index any more. Search again."
-                  : "This file is not in the index any more. Re-index to check."
+                  ? "This is not in the project any more. Search again."
+                  : "This file is not in the project any more. Re-index to check."
                 : "Could not get the editor links. Reload to try again."}
             </p>
           ) : !links.data ? (

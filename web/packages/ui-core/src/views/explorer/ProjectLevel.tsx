@@ -113,7 +113,7 @@ export function ProjectLevel({ ws, path, onOpen }: { ws: string; path: string; o
                     <span className="cx-mod-name">
                       <bdi>{fitLabel(name(n.id))}</bdi>
                     </span>{" "}
-                    <span className="cx-mod-meta">{plural(n.symbols, "symbol")}</span>
+                    <span className="cx-mod-meta">{plural(n.symbols, "name")}</span>
                   </button>
                 </foreignObject>
               ))}
@@ -123,7 +123,7 @@ export function ProjectLevel({ ws, path, onOpen }: { ws: string; path: string; o
       )}
       {graph.data?.truncated && (
         <p className="cx-faint">
-          This folder has more files than can be drawn; those with the fewest symbols are left out.
+          This folder has more files than can be drawn; those with the fewest functions and classes are left out.
         </p>
       )}
     </section>

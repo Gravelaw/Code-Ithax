@@ -177,7 +177,7 @@ export function SavedViews({ ws, shown }: { ws: string; shown?: Shown }) {
               </button>
             </form>
           ) : (
-            <p className="cx-faint">Open a symbol to save what the Explorer shows.</p>
+            <p className="cx-faint">Open a function or class to save what the Explorer shows.</p>
           )}
           <p className="cx-faint">
             Saved as files in .codeithax/views: commit them to share them (not possible while .gitignore lists

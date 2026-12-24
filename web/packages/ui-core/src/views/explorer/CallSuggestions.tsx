@@ -55,7 +55,7 @@ export function CallSuggestions({ ws, id, onSelect }: { ws: string; id: string; 
             {suggest.running ? `Asking ${llm.data.model}` : `Suggest targets with ${llm.data.model}`}
           </Button>
           <p className="cx-faint">
-            For calls the index bound only by name, or could not bind: sends this symbol's code, those calls and the
+            For calls the index bound only by name, or could not bind: sends this function's code, those calls and the
             signatures of the functions they could reach, with secrets removed, to {whereTo(llm.data)}. The answers are
             guesses and change no edge.
           </p>
@@ -89,7 +89,7 @@ export function CallSuggestions({ ws, id, onSelect }: { ws: string; id: string; 
                   </Button>
                 ) : (
                   <span className="cx-mono" title={s.target}>
-                    {`${symbolName(s.target)} (no longer in the index)`}
+                    {`${symbolName(s.target)} (no longer in the project)`}
                   </span>
                 )}
                 {/* Several candidates share the call's name: the file tells them apart. */}

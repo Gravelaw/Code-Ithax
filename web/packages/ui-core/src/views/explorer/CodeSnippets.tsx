@@ -150,7 +150,7 @@ export function CodeSnippets({
               ? "No uses match these filters. Clear filters to see them all."
               : disputed > 0
                 ? "No confirmed use, so there is no calling code to show."
-                : "Nothing in the index uses this symbol, so there is no calling code to show. Its own code is in the inspector."}
+                : "Nothing in the project uses this, so there is no calling code to show. Its own code is in the inspector."}
           </p>
           <DisputedNote count={disputed} />
         </>

@@ -152,8 +152,12 @@ export function CallTree({
               ? "No calls match these filters. Clear filters to see them all."
               : unconfirmed > 0
                 ? "No confirmed call."
-                : `${dir === "in" ? "Nothing in the index calls this" : "This calls nothing the index resolved"}${
-                    minConfidence !== "low" ? ` with ${minConfidence} confidence or better.` : "."
+                : `${dir === "in" ? "Nothing in the project calls this" : "This calls nothing in the project"}${
+                    minConfidence === "high"
+                      ? ", among the sure links."
+                      : minConfidence === "medium"
+                        ? ", among the sure or likely links."
+                        : "."
                   }`}
           </p>
           <DisputedNote count={unconfirmed} direction={dir} />
@@ -163,7 +167,7 @@ export function CallTree({
           <Rows branches={branches} onSelect={onSelect} />
           {hidden > 0 && (
             <p className="cx-faint">
-              {plural(hidden, "call is", "calls are")} hidden by the Symbols, Language or Tests filter.
+              {plural(hidden, "call is", "calls are")} hidden by the Kinds, Language or Tests filter.
             </p>
           )}
           <DisputedNote count={unconfirmed} direction={dir} />

@@ -1,20 +1,25 @@
 import { describe, expect, it } from "vitest";
-import { FOUND_BY, means, RESOLVER_WORDS } from "./Evidence.tsx";
+import { FOUND_BY, means, unsure } from "./Evidence.tsx";
 
 describe("what an edge's confidence means", () => {
   it("calls a parse-tree high edge structure, not a confirmed guess", () => {
-    expect(means("high", "treesitter")).toBe("High confidence: the code says so directly.");
-    expect(means("high", "jedi")).toBe("High confidence: a closer check, a test run or a stack trace confirmed it.");
+    expect(means("high", "treesitter")).toBe("Sure: the code says so directly.");
+    expect(means("high", "jedi")).toBe("Sure: a closer check, a test run or a stack trace confirmed it.");
   });
 
-  it("explains every tool it names", () => {
-    expect(Object.keys(RESOLVER_WORDS).filter((r) => !FOUND_BY[r])).toEqual([]);
-    expect(FOUND_BY.jedi).toBe("Jedi, a tool that works out what each Python name refers to");
+  it("labels only the links that are not sure", () => {
+    expect(unsure({ confidence: "high" })).toBe("");
+    expect(unsure({ confidence: "medium", disputed: false })).toBe("likely");
+    expect(unsure({ confidence: "low" })).toBe("a guess");
+    expect(unsure({ confidence: "low", disputed: true })).toBe("a guess · not confirmed");
+    expect(unsure({ confidence: "high", disputed: true })).toBe("not confirmed");
+  });
+
+  it("says what found a link without naming a tool", () => {
+    expect(FOUND_BY.jedi).toBe("a closer check of what each Python name refers to");
+    expect(Object.values(FOUND_BY).join(" ")).not.toMatch(/jedi|scip|pyright/i);
     // A runtime edge is a call seen while tests ran (ADR-35) or in a pasted trace (TRACE-08); it does not say which.
-    expect([RESOLVER_WORDS.runtime, FOUND_BY.runtime]).toEqual([
-      "seen running",
-      "a test run or a stack trace that shows this very call",
-    ]);
+    expect(FOUND_BY.runtime).toBe("a test run or a stack trace that shows this very call");
   });
 
   it("does not call a followed test link the code's own words", () => {

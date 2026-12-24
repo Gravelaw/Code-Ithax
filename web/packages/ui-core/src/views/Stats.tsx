@@ -25,7 +25,7 @@ const route = getRouteApi("/stats");
 /** The page's blocks in order, for the list that jumps to one. */
 const BLOCKS = [
   ["cx-lang-title", "Languages"],
-  ["cx-kinds-title", "Symbols by kind"],
+  ["cx-kinds-title", "By kind"],
   ["cx-trend-title", "Trend"],
   ["cx-health-title", "Health"],
   ["cx-tests-title", "Tests"],
@@ -195,7 +195,11 @@ export function StatsScreen() {
             <Tile label="App code lines" value={s.app.code} sub={`${num(s.app.files)} files`} />
             <Tile label="Comment lines" value={s.app.comment} />
             <Tile label="Test code lines" value={s.tests.code} sub={`${num(s.tests.files)} files`} />
-            <Tile label="Symbols" value={symbols} sub={s.include_tests ? "in app and tests" : "in app code"} />
+            <Tile
+              label="Functions and classes"
+              value={symbols}
+              sub={s.include_tests ? "in app and tests" : "in app code"}
+            />
             {s.generated_files > 0 && (
               <Tile
                 label="Generated files"
@@ -217,7 +221,7 @@ export function StatsScreen() {
               {s.languages.length > 0 && <LanguageShare langs={s.languages} />}
               <section className="cx-stats-block" aria-labelledby="cx-kinds-title">
                 <h2 id="cx-kinds-title" className="cx-block-title">
-                  Symbols by kind
+                  By kind
                 </h2>
                 <dl className="cx-kinds">
                   {Object.entries(s.symbol_kinds)
@@ -274,7 +278,7 @@ export function StatsScreen() {
                   <th className="cx-num">Code</th>
                   <th className="cx-num">Comment</th>
                   <th className="cx-num">Blank</th>
-                  <th className="cx-num">Symbols</th>
+                  <th className="cx-num">Functions and classes</th>
                 </tr>
               </thead>
               <tbody>

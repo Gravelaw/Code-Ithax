@@ -166,7 +166,7 @@ describe("a picked box's details on the Overview (VIEW-01; owner, 2026-12-24)", 
     setup();
     await user.click(await box(/^app 2 files/));
     const panel = await details("app");
-    expect(within(panel).getByText("2 files · 3 symbols")).toBeTruthy();
+    expect(within(panel).getByText("2 files · 3 names")).toBeTruthy();
     // Its own files, not its subfolder's; most uses first.
     await waitFor(async () => expect(await rows(panel, "Files")).toEqual(["a.py", "b.py"]));
     expect(await rows(panel, "Uses")).toEqual(["lib5 uses", "app/sub1 use"]);
@@ -201,7 +201,7 @@ describe("a picked box's details on the Overview (VIEW-01; owner, 2026-12-24)", 
     const asks = asked.find((u) => u.pathname.endsWith("/definition"))?.searchParams;
     expect([asks?.get("path"), asks?.get("line"), asks?.get("column")]).toEqual(["app/a.py", "1", "5"]);
     // The function as everywhere else: its code, relations and tests.
-    expect(await within(panel).findByRole("tablist", { name: "Symbol views" })).toBeTruthy();
+    expect(await within(panel).findByRole("tablist", { name: "What to show" })).toBeTruthy();
     expect(history.location.pathname).toBe("/overview");
     await user.click(within(panel).getByRole("button", { name: "← Back to app/a.py" }));
     expect(await within(panel).findByRole("list", { name: "Code of app/a.py" })).toBeTruthy();
@@ -219,7 +219,7 @@ describe("a picked box's details on the Overview (VIEW-01; owner, 2026-12-24)", 
     // lib/l0.py and setup.py are not on this drawing.
     expect(await rows(panel, "Uses")).toEqual(["app/b.py9 uses", "lib/l0.py2 uses"]);
     expect(await rows(panel, "Used by")).toEqual(["setup.py4 uses"]);
-    await user.click(within(panel).getByRole("tab", { name: "Symbols" }));
+    await user.click(within(panel).getByRole("tab", { name: "Contents" }));
     // Not the file itself, which is a symbol too.
     expect((await within(panel).findAllByRole("listitem")).map((li) => li.textContent)).toEqual(["fn run"]);
     // One off the drawing opens its folder, with it picked.
@@ -338,7 +338,7 @@ describe("a picked box's details on the Overview (VIEW-01; owner, 2026-12-24)", 
     setup("/overview?level=cluster&path=app", { twins: true });
     await user.click(await box(/^core 1 file/));
     const panel = await details("core");
-    expect(await within(panel).findByText("2 files · 3 symbols")).toBeTruthy();
+    expect(await within(panel).findByText("2 files · 3 names")).toBeTruthy();
     expect(await rows(panel, "Files")).toEqual(["app/a.py", "lib/l0.py"]);
     // Two clusters with one name, neither on the map.
     expect(await rows(panel, "Uses")).toEqual(["other (lib)5 uses", "other (web)2 uses"]);

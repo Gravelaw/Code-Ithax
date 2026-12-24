@@ -439,7 +439,7 @@ describe("project stats", () => {
     const lines = within(within(block).getByRole("list", { name: "Trend lines" })).getAllByRole("listitem");
     expect(lines.map((l) => l.textContent)).toEqual([
       "Code lines1,000 to 1,200",
-      "Symbols100 to 120",
+      "Functions and classes100 to 120",
       "Tests found8 to 10",
       "Failing tests2 to 0",
       "Functions with a test50%",
@@ -508,7 +508,9 @@ describe("project stats", () => {
     setup({ items: [TREND.items[1]] });
     const one = await screen.findByRole("region", { name: "Trend" });
     expect(await within(one).findByText(/One snapshot, at commit bbbbbbb\./)).toBeTruthy();
-    expect(within(one).getByRole("list", { name: "Trend lines" }).textContent).toContain("Code lines1,200Symbols120");
+    expect(within(one).getByRole("list", { name: "Trend lines" }).textContent).toContain(
+      "Code lines1,200Functions and classes120",
+    );
     cleanup();
     setup("500");
     const broken = await screen.findByRole("region", { name: "Trend" });
@@ -528,7 +530,7 @@ describe("project stats", () => {
     });
     expect(within(doubted).getByRole("button", { name: /app\.a\.maybe/ })).toBeTruthy();
     expect(within(block).getByText("and 61 more")).toBeTruthy();
-    expect(within(block).getByText("on symbols in the project")).toBeTruthy();
+    expect(within(block).getByText("on code in the project")).toBeTruthy();
     const cycles = within(block).getByRole("list", { name: "Import cycles, largest first" });
     expect(
       within(cycles)
@@ -569,7 +571,7 @@ describe("project stats", () => {
         .getAllByRole("row")
         .map((r) => [...r.querySelectorAll("th, td")].map((c) => c.textContent)),
     ).toEqual([
-      ["Symbol and file", "Changes", "Lines", "Churn", "Last changed", "Score"],
+      ["Name and file", "Changes", "Lines", "Churn", "Last changed", "Score"],
       ["parseapp/a.py:4", "6", "40", "18", "2026-12-10", "240"],
       ["Shape.areaapp/a.py:4", "2", "10", "6", "2026-12-10", "20"],
     ]);
@@ -611,7 +613,9 @@ describe("project stats", () => {
     const { requests, history } = setup();
     const block = await screen.findByRole("region", { name: "Hotspots" });
     inFolder(history, "docs");
-    expect(await within(block).findByText("No symbol under docs changed in the latest 80 commits read.")).toBeTruthy();
+    expect(
+      await within(block).findByText("No function or class under docs changed in the latest 80 commits read."),
+    ).toBeTruthy();
     inFolder(history, "unread");
     expect(await within(block).findByText(/The git history has not been read yet/)).toBeTruthy();
     // Once the read ends, the hotspots are asked for again.

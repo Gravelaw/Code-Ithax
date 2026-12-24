@@ -6,6 +6,7 @@ import { Button } from "react-aria-components";
 import { must, useApi } from "../api.tsx";
 import { useWorkspace } from "../workspace.ts";
 import { useAddress } from "./address.ts";
+import { ChangeParts } from "./ChangeParts.tsx";
 import { parentLabel } from "./explorer/focus/layout.ts";
 import { FolderFilter } from "./FolderFilter.tsx";
 import { useFilesSide, useFollow } from "./files/FilesPane.tsx";
@@ -13,7 +14,7 @@ import { GraphChanges } from "./GraphChanges.tsx";
 import { Panes } from "./Panes.tsx";
 import { SyntaxText } from "./Syntax.tsx";
 import { highlight, langOf } from "./syntax.ts";
-import { num, plural } from "./words.ts";
+import { num, plural, revOf, sayRev } from "./words.ts";
 
 type Change = components["schemas"]["UncommittedChangeOut"];
 export type Uncommitted = components["schemas"]["UncommittedOut"];
@@ -111,9 +112,10 @@ function SymbolChange(props: { ws: string; id: string; change?: Change; oldId?: 
   const api = useApi();
   const navigate = useNavigate();
   // Both sides: `to` empty is the working folder.
-  const [draft, setDraft] = useState({ from: "HEAD", to: "" });
+  const [draft, setDraft] = useState({ from: "", to: "" });
   const [revs, setRevs] = useState({ from: "HEAD", to: "" });
   const { from, to } = revs;
+  const before = sayRev(from);
   // An uncommitted rename or move: the server finds the symbol at the revision under its old ID too.
   const moved = oldId != null;
   const oldIds = oldId != null ? [oldId] : [];
@@ -143,15 +145,15 @@ function SymbolChange(props: { ws: string; id: string; change?: Change; oldId?: 
   // "as area_sum" when the symbol had another name at the older revision.
   const as = (side: SymbolDiff["old"]) =>
     side.symbol_id && qualName(side.symbol_id) !== qualName(id) ? ` as ${qualName(side.symbol_id)}` : "";
-  const fresh = draft.from.trim() && (draft.from.trim() !== from || draft.to.trim() !== to);
+  const fresh = revOf(draft.from) !== from || draft.to.trim() !== to;
   return (
-    <section aria-label="Symbol change">
+    <section aria-label="Selected change">
       <h3 className="cx-mono">{qualName(id)}</h3>
       <form
         className="cx-note-fields"
         onSubmit={(e) => {
           e.preventDefault();
-          if (draft.from.trim()) setRevs({ from: draft.from.trim(), to: draft.to.trim() });
+          setRevs({ from: revOf(draft.from), to: draft.to.trim() });
         }}
       >
         <label className="cx-field-label">
@@ -159,6 +161,7 @@ function SymbolChange(props: { ws: string; id: string; change?: Change; oldId?: 
           <input
             className="cx-input cx-mono"
             value={draft.from}
+            placeholder="The last commit"
             onChange={(e) => setDraft({ ...draft, from: e.target.value })}
           />
         </label>
@@ -167,7 +170,7 @@ function SymbolChange(props: { ws: string; id: string; change?: Change; oldId?: 
           <input
             className="cx-input cx-mono"
             value={draft.to}
-            placeholder="The working folder"
+            placeholder="Your files now"
             onChange={(e) => setDraft({ ...draft, to: e.target.value })}
           />
         </label>
@@ -175,7 +178,10 @@ function SymbolChange(props: { ws: string; id: string; change?: Change; oldId?: 
           Compare
         </Button>
       </form>
-      <p className="cx-faint">HEAD, HEAD~N or a commit id; To left empty is the working folder.</p>
+      <p className="cx-faint">
+        Leave both empty for what you changed since the last commit. Or type a commit id, or HEAD~2 for two commits
+        before the last.
+      </p>
       {diff.isError && <p className="cx-empty">Could not compare. {diff.error.message}</p>}
       {!listed && <p className="cx-empty cx-wait">Loading.</p>}
       {d && (
@@ -183,16 +189,16 @@ function SymbolChange(props: { ws: string; id: string; change?: Change; oldId?: 
           <p className="cx-faint">
             {d.old.text === null
               ? change?.change === "added" && !to
-                ? `Not in ${from}: the symbol is new.`
+                ? `Not in ${before}: it is new.`
                 : moved
-                  ? `Not in ${from}, under this ID or as ${qualName(oldId ?? "")}.`
-                  : `Not in ${from} under this ID: new, or renamed or moved since then.`
-              : `In ${from} at ${where(d.old)}${as(d.old)}`}
+                  ? `Not in ${before}, under this ID or as ${qualName(oldId ?? "")}.`
+                  : `Not in ${before} under this ID: new, or renamed or moved since then.`
+              : `In ${before} at ${where(d.old)}${as(d.old)}`}
             {" · "}
             {d.new.text === null
               ? to
                 ? `Not in ${to}.`
-                : "Not in the working folder: it was deleted."
+                : "Not in your files now: it was deleted."
               : `${to ? `in ${to}` : "now"} at ${where(d.new)}${as(d.new)}`}
             {` · +${d.lines_added} −${d.lines_removed}`}
           </p>
@@ -224,7 +230,6 @@ function SymbolChange(props: { ws: string; id: string; change?: Change; oldId?: 
 export function ChangesScreen() {
   const api = useApi();
   const client = useQueryClient();
-  const navigate = useNavigate();
   const { workspace } = useWorkspace();
   const ws = workspace?.id ?? "";
   // The folder asked about belongs to the workspace it was typed in.
@@ -268,7 +273,7 @@ export function ChangesScreen() {
       picked={selected}
       title="Changes"
       side={side}
-      meta={c ? `${plural(c.total, "symbol")} in ${plural(c.files, "file")}` : undefined}
+      meta={c ? `${plural(c.total, "change")} in ${plural(c.files, "file")}` : undefined}
       inspector={
         ws && selected ? (
           <SymbolChange
@@ -282,6 +287,7 @@ export function ChangesScreen() {
         ) : undefined
       }
     >
+      <ChangeParts at="changes" />
       <div className="cx-note-fields">
         {!noGit && <FolderFilter ws={ws} value={prefix} onChange={(p) => void set({ in: p || undefined })} />}
         <Button
@@ -295,11 +301,6 @@ export function ChangesScreen() {
         >
           Refresh
         </Button>
-        {c && c.total + c.elsewhere_total + c.unread_total > 0 && (
-          <Button className="cx-button" onPress={() => navigate({ to: "/impact" })}>
-            {prefix ? "What all your changes affect" : "What they affect"}
-          </Button>
-        )}
       </div>
       {noGit && (
         <p className="cx-empty">
@@ -314,10 +315,10 @@ export function ChangesScreen() {
       {c && c.head !== null && (
         <p className="cx-faint">
           {c.items.length === 0 && c.elsewhere.length + c.unread.length > 0
-            ? `No function or class changed${c.unread.length > 0 ? " in the files that could be compared" : ""} since HEAD (${c.head.slice(0, 8)}).`
+            ? `No function or class changed${c.unread.length > 0 ? " in the files that could be compared" : ""} since your last commit (${c.head.slice(0, 8)}).`
             : c.items.length === 0
-              ? `No uncommitted changes since HEAD (${c.head.slice(0, 8)}).`
-              : `Changed since HEAD (${c.head.slice(0, 8)}), staged or not.`}
+              ? `No uncommitted changes since your last commit (${c.head.slice(0, 8)}).`
+              : `Changed since your last commit (${c.head.slice(0, 8)}).`}
           {c.total > c.items.length &&
             ` Only the first ${num(c.items.length)} of ${num(c.total)} are listed: choose a folder to see the rest.`}
         </p>
@@ -346,7 +347,7 @@ export function ChangesScreen() {
         </p>
       )}
       {/* Grouped by file, each a table: Symbol, Change, What changed (the mockup's Changes board). */}
-      <ul className="cx-changes-files" aria-label="Changed symbols">
+      <ul className="cx-changes-files" aria-label="Changed code">
         {byFile(c?.items ?? []).map(([path, rows]) => (
           <li key={path}>
             <table className="cx-table cx-changes-table">
@@ -355,7 +356,7 @@ export function ChangesScreen() {
               </caption>
               <thead>
                 <tr>
-                  <th>Symbol</th>
+                  <th>Name</th>
                   <th>Change</th>
                   <th>What changed</th>
                 </tr>

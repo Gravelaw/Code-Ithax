@@ -58,11 +58,11 @@ export function checkWords(tool: string, done: Record<string, unknown>): string 
   const parts = [`${num(confirmed)} of ${num(calls)} calls`];
   if (reads !== undefined && readsDone !== undefined && reads > 0)
     parts.push(`${num(readsDone)} of ${num(reads)} reads`);
-  // Disputed calls are hidden only until the person turns on "Show disputed calls" in the Explorer.
+  // Disputed calls are hidden only until the person turns on "Show calls that are not confirmed" in the Explorer.
   const skipped = n("skipped") ?? 0;
   const tail =
     (disputed > 0
-      ? `; ${plural(disputed, "disputed call is", "disputed calls are")} hidden unless Show disputed calls is on`
+      ? `; ${plural(disputed, "call it could not confirm is", "calls it could not confirm are")} hidden unless Show calls that are not confirmed is on`
       : "") + (skipped > 0 ? `; ${plural(skipped, "file was", "files were")} not checked` : "");
   const stopped = done.cancelled ? "The check was stopped. " : "";
   return `${stopped}${tool} confirmed ${parts.join(" and ")} in ${plural(files, "file")}${tail}.`;
@@ -106,7 +106,7 @@ function WorkspaceActions({ ws }: { ws: string }) {
           because="can load compiled code from this project"
         >
           Jedi, a tool that works out what each Python name refers to, checks each call and marks the ones it confirms
-          as high confidence.
+          as sure.
         </PythonCheck>
       )}
       {hello.data?.capabilities?.includes("index.pyright") && (

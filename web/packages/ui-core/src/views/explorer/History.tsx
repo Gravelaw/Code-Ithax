@@ -86,7 +86,7 @@ export function History({ ws, id }: { ws: string; id: string }) {
       ) : (
         <p className="cx-faint">
           {items.length === 0
-            ? `No change to this symbol in the ${plural(walked, "commit")} read.`
+            ? `No change to it in the ${plural(walked, "commit")} read.`
             : more
               ? `The ${num(items.length)} latest changes in the ${num(walked)} commits read, newest first; older ones are not shown`
               : `${plural(items.length, "change")} in the ${plural(walked, "commit")} read, newest first`}

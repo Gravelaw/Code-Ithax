@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { ToggleButton } from "react-aria-components";
 import { must, useApi } from "../api.tsx";
 import type { TestRow } from "../model.ts";
+import { unsure } from "./explorer/Evidence.tsx";
 import { testName, testStatus } from "./testRow.tsx";
 import { num, plural } from "./words.ts";
 
@@ -83,7 +84,7 @@ export function lineTitle(l: MapLayout["lines"][number], layout: MapLayout): str
   const test = layout.tests[l.from]?.test;
   const symbol = layout.symbols[l.to]?.symbol;
   const result = test ? testStatus(test).word : "not run";
-  return `${test ? testName(test).name : l.link.test_id} → ${symbol?.qualname ?? l.link.symbol_id} · ${result} · linked by ${l.link.types.map((k) => LINKED_BY[k] ?? k).join(", ")}, ${l.link.confidence} confidence`;
+  return `${test ? testName(test).name : l.link.test_id} → ${symbol?.qualname ?? l.link.symbol_id} · ${result} · linked by ${l.link.types.map((k) => LINKED_BY[k] ?? k).join(", ")}${unsure(l.link) && `, ${unsure(l.link)}`}`;
 }
 
 const LINKED_BY: Record<string, string> = { static: "a call", naming: "its name", coverage: "coverage" };
@@ -256,7 +257,7 @@ function MapTable({
           <th>Result</th>
           <th>Function</th>
           <th>Linked by</th>
-          <th>Confidence</th>
+          <th>How sure</th>
         </tr>
       </thead>
       <tbody>
@@ -278,7 +279,7 @@ function MapTable({
                 </button>
               </td>
               <td>{link.types.map((k) => LINKED_BY[k] ?? k).join(", ")}</td>
-              <td>{link.confidence}</td>
+              <td>{unsure(link) || "sure"}</td>
             </tr>
           );
         })}

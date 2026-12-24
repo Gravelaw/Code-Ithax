@@ -76,8 +76,7 @@ describe("shell", () => {
     const nav = await screen.findByRole("navigation", { name: "Screens" });
     for (const [group, links] of [
       ["Explore", ["Explorer", "Find code", "Overview", "Flows"]],
-      ["Check", ["Tests", "Impact", "Changes", "Errors"]],
-      ["Keep", ["Notes", "Bookmarks"]],
+      ["Check", ["Tests", "Changes", "Errors"]],
     ] as const) {
       const section = within(nav).getByRole("group", { name: group });
       expect(
@@ -86,6 +85,15 @@ describe("shell", () => {
           .map((a) => a.textContent),
       ).toEqual(links);
     }
+    // What the person kept is folded too, on its own; its screens are a press away.
+    const keep = within(nav).getByRole("button", { name: /^Keep/ });
+    expect(within(nav).queryByRole("link", { name: "Notes" })).toBeNull();
+    await user.click(keep);
+    expect(
+      within(within(nav).getByRole("group", { name: /^Keep/ }))
+        .getAllByRole("link")
+        .map((a) => a.textContent),
+    ).toEqual(["Notes", "Bookmarks"]);
     const fold = within(nav).getByRole("button", { name: /^Project/ });
     expect(fold.getAttribute("aria-expanded")).toBe("false");
     expect(within(nav).queryByRole("link", { name: "Settings" })).toBeNull();
@@ -174,7 +182,7 @@ describe("shell", () => {
       within(within(bar).getByRole("group", { name: "Check" }))
         .getAllByRole("link")
         .map((a) => a.textContent),
-    ).toEqual(["Tests", "Impact", "Changes", "Errors"]);
+    ).toEqual(["Tests", "Changes", "Errors"]);
     // The upkeep screens are a menu that names the one shown.
     const project = within(bar).getByRole("button", { name: /^Project: Settings/ });
     expect(project.getAttribute("aria-current")).toBe("page");
@@ -241,7 +249,7 @@ describe("shell", () => {
     const user = userEvent.setup();
     renderApp(SERVER);
     await screen.findByRole("heading", { name: "Explorer" });
-    await user.click(screen.getByRole("button", { name: /Go to symbol, file or command/ }));
+    await user.click(screen.getByRole("button", { name: /Go to a function, file or command/ }));
     await user.keyboard("index status");
     await user.keyboard("{ArrowDown}{Enter}");
     expect(await screen.findByRole("heading", { name: "Index status" })).toBeTruthy();
@@ -314,7 +322,7 @@ describe("shell", () => {
     await user.keyboard("comp");
     await within(dialog).findByText("compute_total");
     expect(groups(dialog)).toEqual([
-      ["Symbols", ["compute_total"]],
+      ["Functions and classes", ["compute_total"]],
       // By path, as the server ranks them; the module both searches find is there once.
       ["Files", ["compute/run.py", "billing/compute.py"]],
     ]);
@@ -422,7 +430,7 @@ describe("shell", () => {
     await user.clear(within(dialog).getByRole("searchbox"));
     await user.keyboard("#go");
     await within(dialog).findByText("compute_total");
-    expect(groups(dialog).map(([g]) => g)).toEqual(["Symbols", "Files"]);
+    expect(groups(dialog).map(([g]) => g)).toEqual(["Functions and classes", "Files"]);
   });
 });
 
@@ -494,7 +502,7 @@ describe("shell chrome", () => {
       { ...CHROME, "/api/v1/ws/w1/symbol": [404, { title: "Not found", status: 404 }] },
       "/explorer?symbol=py%3Abilling%2Fold.py%3Agone",
     );
-    expect(await screen.findByText("This symbol is not in the index any more. Search again.")).toBeTruthy();
+    expect(await screen.findByText("This is not in the project any more. Search again.")).toBeTruthy();
     expect(screen.getByRole("navigation", { name: "Location" }).textContent).toBe("billing/Explorer");
   });
 
@@ -571,6 +579,7 @@ describe("shell chrome", () => {
     const nav = await screen.findByRole("navigation", { name: "Screens" });
     await within(nav).findByTitle("3 traced errors");
     await waitFor(() => expect(asked.some((u) => u.pathname === "/api/v1/ws/w1/notes")).toBe(true));
+    await userEvent.click(within(nav).getByRole("button", { name: /^Keep/ }));
     expect(within(nav).getByRole("link", { name: "Notes" }).textContent).toBe("Notes");
   });
 
@@ -584,7 +593,7 @@ describe("shell chrome", () => {
     await waitFor(() => expect(location.textContent).toBe("billing/billing/invoice.py/compute_total"));
     const trail = screen.getByRole("navigation", { name: "Trail" });
     expect(trail.textContent).toBe("Trail: checkout_view › compute_total");
-    const recent = screen.getByRole("region", { name: "Recent symbols" });
+    const recent = screen.getByRole("region", { name: "Recent" });
     expect(
       within(recent)
         .getAllByRole("link")
@@ -611,8 +620,8 @@ describe("shell chrome", () => {
     // A new page from the middle drops the steps after it.
     await user.click(screen.getByRole("button", { name: "Back" }));
     await waitFor(() => expect(forward.disabled).toBe(false));
-    await user.click(screen.getByRole("link", { name: "Impact" }));
-    await waitFor(() => expect(location.textContent).toBe("billing/Impact"));
+    await user.click(screen.getByRole("link", { name: "Changes" }));
+    await waitFor(() => expect(location.textContent).toBe("billing/Changes"));
     expect(forward.disabled).toBe(true);
   });
 
@@ -620,7 +629,7 @@ describe("shell chrome", () => {
     const user = userEvent.setup();
     const forward = async () => (await screen.findByRole("button", { name: "Forward" })) as HTMLButtonElement;
     const { history, unmount } = renderApp(CHROME, "/tests");
-    await user.click(await screen.findByRole("link", { name: "Impact" }));
+    await user.click(await screen.findByRole("link", { name: "Changes" }));
     await user.click(screen.getByRole("button", { name: "Back" }));
     const now = await forward();
     await waitFor(() => expect(now.disabled).toBe(false));

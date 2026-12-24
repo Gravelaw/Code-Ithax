@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { ToggleButton } from "react-aria-components";
 import { must, useApi } from "../../api.tsx";
-import { RESOLVER_WORDS } from "../explorer/Evidence.tsx";
+import { unsure } from "../explorer/Evidence.tsx";
 import { edgePath } from "../explorer/FocusGraph.tsx";
 import { EdgeHeads, EdgeKey, edgeClass, SURENESS, sides, spread } from "../explorer/focus/edges.tsx";
 import { SIZE } from "../explorer/focus/layout.ts";
@@ -20,7 +20,7 @@ type Edge = ErrorGraph["edges"][number];
 /** An edge in words, for its title and the table: "run calls area at line 4 · seen only in the trace". */
 function evidence(e: Edge): string {
   if (!e.indexed) return "seen only in the trace";
-  return `${RESOLVER_WORDS[e.resolver] ?? e.resolver} · ${e.confidence ?? "unknown"}${e.disputed ? " · disputed" : ""}`;
+  return unsure(e) || "sure";
 }
 
 /** The graph cut to the path's own steps and the links between them. */
@@ -94,7 +94,7 @@ export function ErrorPath(props: { ws: string; id: string; suspects: number; onO
       <h3 id="cx-error-path-title">Error path</h3>
       {graph.isError && <p className="cx-empty">Could not draw the error path. {graph.error.message}</p>}
       {g && g.path.length === 0 && (
-        <p className="cx-empty">No frame of this error maps to a symbol, so there is no path to draw.</p>
+        <p className="cx-empty">No line of this error is in the project's code, so there is no path to draw.</p>
       )}
       {g && g.path.length > 0 && (
         <>
@@ -203,7 +203,7 @@ export function ErrorPath(props: { ws: string; id: string; suspects: number; onO
               <th>From</th>
               <th>Kind</th>
               <th>To</th>
-              <th>Evidence</th>
+              <th>How sure</th>
             </tr>
           </thead>
           <tbody>

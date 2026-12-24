@@ -182,9 +182,9 @@ export function passes(f: Filters, kind: string, confidence: string): boolean {
 }
 
 const CONFIDENCE: [Confidence, string][] = [
-  ["low", "Any confidence"],
-  ["medium", "Medium or high"],
-  ["high", "High only"],
+  ["low", "Any"],
+  ["medium", "Sure or likely"],
+  ["high", "Sure only"],
 ];
 
 /** One filter button and its popover of checkboxes; at least one box stays checked. */
@@ -267,13 +267,13 @@ export function FocusFilters({
         <Button className={value.minConfidence !== "low" ? "cx-button cx-filter-on" : "cx-button"}>
           {value.minConfidence === "low"
             ? value.disputed
-              ? "Confidence · with disputed"
-              : "Confidence"
-            : `Confidence · ${value.minConfidence === "high" ? "high only" : "medium or high"}`}{" "}
+              ? "How sure · with not confirmed"
+              : "How sure"
+            : `How sure · ${value.minConfidence === "high" ? "sure only" : "sure or likely"}`}{" "}
           ▾
         </Button>
         <Popover className="cx-popover" placement="bottom start">
-          <Dialog aria-label="Minimum confidence" className="cx-popover-body">
+          <Dialog aria-label="How sure" className="cx-popover-body">
             {CONFIDENCE.map(([c, label]) => (
               <label key={c} className="cx-check">
                 <input
@@ -293,7 +293,7 @@ export function FocusFilters({
                 onChange={() => onChange({ ...value, disputed: !value.disputed })}
               />
               <span className="cx-check-label">
-                Show disputed calls
+                Show calls that are not confirmed
                 <span className="cx-faint cx-check-note">a closer check could not confirm the target</span>
               </span>
             </label>
@@ -301,8 +301,8 @@ export function FocusFilters({
         </Popover>
       </DialogTrigger>
       <CheckFilter
-        name="Symbols"
-        label="Symbol kinds"
+        name="Kinds"
+        label="Kinds of code"
         options={SYMBOL_KINDS.map(([k, text]) => [k, text])}
         picked={value.symbols}
         onPick={(symbols) => onChange({ ...value, symbols })}

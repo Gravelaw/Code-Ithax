@@ -5,6 +5,7 @@ import { cleanup, render, screen, waitFor, within } from "@testing-library/react
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
 import { App } from "../App.tsx";
+import { options } from "./explorer/filterBar.ts";
 
 const AREA = "py:app/a.py:Shape.area";
 type Saved = { id: string; name: string; screen: string; state: Record<string, unknown> };
@@ -86,6 +87,9 @@ const OVERVIEW = {
 };
 
 const openPanel = async (user: ReturnType<typeof userEvent.setup>) => {
+  // Straight on a screen without a toolbar, behind Options on the Explorer's.
+  await screen.findAllByRole("button", { name: /^(Saved views|Options)/ });
+  if (!screen.queryByRole("button", { name: /^Saved views/ })) await options(user);
   await user.click(await screen.findByRole("button", { name: /^Saved views/ }));
   return screen.findByRole("region", { name: "Saved views" });
 };
@@ -129,7 +133,7 @@ describe("Saved views (VIEW-09)", () => {
     const user = userEvent.setup();
     const { asked, history } = setup("/explorer", [{ id: "o", name: "App", screen: "overview", state: OVERVIEW }]);
     const panel = await openPanel(user);
-    expect(within(panel).getByText("Open a symbol to save what the Explorer shows.")).toBeTruthy();
+    expect(within(panel).getByText("Open a function or class to save what the Explorer shows.")).toBeTruthy();
     await user.click(await within(panel).findByRole("button", { name: "App Overview" }));
     await waitFor(() => expect(history.location.pathname).toBe("/overview"));
     expect(await screen.findByRole("button", { name: "Hide a.py" })).toBeTruthy();

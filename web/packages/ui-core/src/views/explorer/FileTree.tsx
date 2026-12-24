@@ -177,15 +177,15 @@ function FileNode({
         </Label>
       </TreeItemContent>
       {outline.data && all.length === 0 ? (
-        <TreeItem key="empty" id={`#empty:${file.path}`} textValue="No symbols">
+        <TreeItem key="empty" id={`#empty:${file.path}`} textValue="No functions or classes">
           <TreeItemContent>
-            <span className="cx-empty">No symbols.</span>
+            <span className="cx-empty">No functions or classes.</span>
           </TreeItemContent>
         </TreeItem>
       ) : outline.data && items.length === 0 ? (
-        <TreeItem key="filtered" id={`#filtered:${file.path}`} textValue="No symbols match these filters">
+        <TreeItem key="filtered" id={`#filtered:${file.path}`} textValue="Nothing matches these filters">
           <TreeItemContent>
-            <span className="cx-empty">No symbols match these filters. Clear filters to see them all.</span>
+            <span className="cx-empty">Nothing matches these filters. Clear filters to see them all.</span>
           </TreeItemContent>
         </TreeItem>
       ) : outline.data ? (
@@ -196,7 +196,7 @@ function FileNode({
                 <TreeItem key="hidden" id={`#hidden:${file.path}`} textValue="Hidden by the filters">
                   <TreeItemContent>
                     <span className="cx-empty">
-                      {plural(hiddenRows, "symbol is", "symbols are")} hidden by the Symbols filter.
+                      {plural(hiddenRows, "name is", "names are")} hidden by the Kinds filter.
                     </span>
                   </TreeItemContent>
                 </TreeItem>,
@@ -211,7 +211,7 @@ function FileNode({
                 ? "Loading."
                 : outline.error instanceof ApiError && outline.error.problem.status === 404
                   ? "Not indexed."
-                  : "Could not load symbols."}
+                  : "Could not load what is in this file."}
             </span>
           </TreeItemContent>
         </TreeItem>
@@ -295,7 +295,7 @@ export function FileTree(props: {
             {hidden > 0 && (
               <p className="cx-faint">
                 {plural(hidden, "file is", "files are")} hidden by the Language filter.
-                {selectedHidden && " The selected symbol is among them; it stays in focus."}
+                {selectedHidden && " The selected one is among them; it stays in focus."}
               </p>
             )}
             <Tree

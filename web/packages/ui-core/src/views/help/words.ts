@@ -7,7 +7,6 @@ export type ScreenWords = {
   words: readonly Word[];
 };
 
-const SYMBOL: Word = ["Symbol", "Anything in the code that has a name: a function, a class, a method or a variable."];
 const FILES: Word = ["Files", "Every folder and file of the project. Click a file to read its code."];
 
 /** Each screen's help, by its title, in the order the navigation lists them. One text for the hover, the ?
@@ -16,15 +15,16 @@ export const HELP: Readonly<Record<string, ScreenWords>> = {
   Explorer: {
     what: "Find a function or class, read its code, and see what uses it.",
     words: [
-      SYMBOL,
       ["Called by", "The functions that use this one. Look here to see why it exists."],
       ["Calls", "The functions this one uses to do its work."],
       ["Reads", "The constants and variables this code looks at."],
       ["Covered by", "The tests linked to this code: one was seen running it, or its calls or its name lead here."],
-      ["Relations", "Every link between this symbol and the rest of the code, in one list."],
-      ["High, medium, low", "How sure the app is that a link is right. High was confirmed; low is a guess by name."],
-      ["Jedi", "The tool that worked out where a Python name leads. It is named so you know who said so."],
-      ["Disputed", "A call that a closer check could not confirm. Hidden until you ask for it in Filters."],
+      ["Relations", "Every link between this code and the rest of the code, in one list."],
+      [
+        "Likely, a guess",
+        "The app is not sure of this link. Likely: the imports lead there; a guess: only the name matches.",
+      ],
+      ["Not confirmed", "A call that a closer check could not confirm. Hidden until you ask for it in Filters."],
     ],
   },
   "Find code": {
@@ -49,7 +49,7 @@ export const HELP: Readonly<Record<string, ScreenWords>> = {
   Flows: {
     what: "Read the program from where it starts, one function at a time, in the order its calls are written.",
     words: [
-      ["Entry point", "A place where the code starts running: a program, a command, a web address or a test."],
+      ["Starting point", "A place where the code starts running: a program, a command, a web address or a test."],
       ["Main", "What runs when you start the program."],
       ["HTTP route", "A web address the program answers."],
       [

@@ -37,7 +37,7 @@ const ERROR = {
 const entry = { id: SCALE, name: "scale", path: "app/area.py", line: 9, kind: "route", detail: "GET /scale" };
 const IMPACT = {
   changed: [{ id: AREA, name: "area", path: "app/area.py", kind: "function", lines: [4] }],
-  affected: [],
+  affected: [{ id: SCALE, name: "scale", path: "app/area.py", kind: "function", depth: 1, via: AREA }],
   flows: [{ entry, depth: 1, via: AREA }],
   tests: ["", "[2]"].map((n) => ({
     ...{ ...TEST, id: `${TEST.id}${n}`, name: `test_area${n}` },
@@ -175,13 +175,13 @@ describe("code beside the list (owner, 2026-12-24)", () => {
     expect(await code("3 to 5")).toBeTruthy();
     expect(changed.getAttribute("aria-current")).toBe("true");
     expect(within(await pane()).getByRole("button", { name: "Open in Tests" })).toBeTruthy(); // the test's own code too
-    await user.click((await rows("Entry points")).getByRole("button", { name: /scale/ }));
+    await user.click((await rows("Where it starts")).getByRole("button", { name: /scale/ }));
     expect(await code("9 to 10")).toBeTruthy();
     expect(within(await pane()).queryByRole("button", { name: "Open in Tests" })).toBeNull();
     await user.click(within(await pane()).getByRole("button", { name: "Close" }));
     await waitFor(() => expect(screen.queryByRole("complementary", { name: "Inspector" })).toBeNull());
     expect(history.location.search).toBe("");
-    await user.click((await rows("Entry points")).getByRole("button", { name: /scale/ }));
+    await user.click((await rows("Where it starts")).getByRole("button", { name: /scale/ }));
     await user.click(within(await pane()).getByRole("button", { name: "Open in Flows" }));
     await waitFor(() => expect(history.location.pathname).toBe("/flows"));
   });
@@ -211,6 +211,24 @@ describe("code beside the list (owner, 2026-12-24)", () => {
     await user.click(within(await pane()).getByRole("button", { name: "Open in Tests" }));
     await waitFor(() => expect(history.location.pathname).toBe("/tests"));
     expect(new URLSearchParams(history.location.search).get("test")).toBe(`${TEST.id}[2]`);
+  });
+
+  it("goes back on Close to the row that was pressed, not another one for the same code", async () => {
+    const user = userEvent.setup();
+    app("/impact");
+    const entries = within(await screen.findByRole("region", { name: "Where it starts" }));
+    const pressed = entries.getByRole("button", { name: /scale/ });
+    await user.click(pressed);
+    await code("9 to 10");
+    await user.click(within(await pane()).getByRole("button", { name: "Close" }));
+    expect(document.activeElement).toBe(pressed);
+    cleanup();
+    app("/tests?view=gaps");
+    const gap = await screen.findByRole("button", { name: /^scale/ });
+    await user.click(gap);
+    await code("9 to 10");
+    await user.click(within(await pane()).getByRole("button", { name: "Close" }));
+    expect(document.activeElement).toBe(gap);
   });
 
   it("shows no code of the change before beside a new diff", async () => {

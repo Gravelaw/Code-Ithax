@@ -189,7 +189,7 @@ const ModBox = memo(function ModBox(props: {
             <bdi>{props.label}</bdi>
           </span>{" "}
           <span className="cx-mod-meta">
-            {props.mark ?? `${plural(n.files, "file")} · ${plural(n.symbols, "symbol")}`}
+            {props.mark ?? `${plural(n.files, "file")} · ${plural(n.symbols, "name")}`}
             {/* Spaces between the marks, so the box's name reads "… 9 symbols 1 open note 1 bookmark". */}
             {(props.notes?.open ?? 0) > 0 && " "}
             <NoteMark mark={props.notes} />
@@ -820,12 +820,12 @@ export function OverviewScreen() {
       {filters && (
         <div className="cx-overview-controls" role="toolbar" aria-label="Filters">
           <Segmented<Confidence>
-            label="Minimum confidence"
+            label="How sure"
             value={minConfidence}
             options={[
-              ["low", "All edges"],
-              ["medium", "Medium or high"],
-              ["high", "High only"],
+              ["low", "All links"],
+              ["medium", "Sure or likely"],
+              ["high", "Sure only"],
             ]}
             onChange={(c) => void set({ confidence: c === "low" ? undefined : c })}
           />
@@ -901,12 +901,12 @@ export function OverviewScreen() {
       {graph.data?.truncated && (
         <p className="cx-empty">
           {direct || cluster
-            ? `This ${cluster ? "cluster" : "folder"} has more than ${num(DIRECT_LIMIT)} files below it, so some of its own files with the fewest symbols may not be listed.`
+            ? `This ${cluster ? "cluster" : "folder"} has more than ${num(DIRECT_LIMIT)} files below it, so some of its own files with the least code may not be listed.`
             : level === "cluster"
               ? `Only the ${num(graph.data.nodes.length)} largest clusters are shown. Pick a folder in Files, then Clusters, to see the clusters there.`
               : level === "folder"
-                ? `Only the ${num(graph.data.nodes.length)} folders with the most symbols are shown. Pick a folder in Files, then Folders, to see the rest.`
-                : `Only the ${num(graph.data.nodes.length)} files with the most symbols are shown. Switch to Folders and open a box, or pick a folder in Files, to see the files in it.`}
+                ? `Only the ${num(graph.data.nodes.length)} folders with the most code are shown. Pick a folder in Files, then Folders, to see the rest.`
+                : `Only the ${num(graph.data.nodes.length)} files with the most code are shown. Switch to Folders and open a box, or pick a folder in Files, to see the files in it.`}
         </p>
       )}
       {drawn && size && hasCanvas && (

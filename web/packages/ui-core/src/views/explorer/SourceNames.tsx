@@ -84,9 +84,7 @@ export function useDefinition(ws: string, symbol: Pick<SymbolDetail, "id" | "pat
         onSelect(d.symbol.id);
       } else if (d.symbol) {
         // Resolved to this same symbol: its own name, or a recursive call.
-        setNote(
-          d.match === "reference" ? `${d.name} calls this symbol itself.` : `${d.name ?? "This"} is defined here.`,
-        );
+        setNote(d.match === "reference" ? `${d.name} calls itself.` : `${d.name ?? "This"} is defined here.`);
       } else if (d.match === "reference") {
         setNote(`${d.name} is ${d.how === "external" ? "from a library" : "not resolved by the index"}.`);
       } else if (d.match === "definition") {

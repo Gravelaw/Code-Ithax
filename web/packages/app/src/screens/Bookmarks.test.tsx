@@ -218,8 +218,8 @@ describe("bookmarks", () => {
     // Move it to another symbol.
     await user.click(within(card).getByRole("button", { name: "Move" }));
     const move = within(inspector).getByRole("region", { name: "Move this bookmark" });
-    await user.type(within(move).getByRole("textbox", { name: "Move to the symbol named" }), "Shape{Enter}");
-    const choices = await within(move).findByRole("list", { name: "Symbols to move to" });
+    await user.type(within(move).getByRole("textbox", { name: "Move to the function or class named" }), "Shape{Enter}");
+    const choices = await within(move).findByRole("list", { name: "Places to move to" });
     await user.click(within(choices).getByRole("button", { name: /Shape\.size/ }));
     await waitFor(() =>
       expect(seen.filter((x) => x.method === "PATCH").at(-1)?.body).toEqual({ symbol_id: "py:app/a.py:Shape.size" }),
@@ -295,6 +295,6 @@ describe("bookmarks", () => {
     expect(history.location.search).toContain("symbol=");
     cleanup();
     app([]);
-    expect(await screen.findByText(/No bookmarks match\. Bookmark a symbol from its inspector/)).toBeTruthy();
+    expect(await screen.findByText(/No bookmarks match\. Open a function or class and press Bookmark/)).toBeTruthy();
   });
 });

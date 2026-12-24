@@ -114,7 +114,7 @@ function WorkspaceHealth({ ws, prefix = "" }: { ws: string; prefix?: string }) {
             <div className="cx-kpi">
               <span className="cx-kpi-label">Notes needing review</span>
               <span className="cx-kpi-value">{num(h.notes_needing_review)}</span>
-              <span className="cx-faint">on symbols {where}</span>
+              <span className="cx-faint">on code {where}</span>
             </div>
             {h.rules.items.length > 0 && (
               <div className="cx-kpi">

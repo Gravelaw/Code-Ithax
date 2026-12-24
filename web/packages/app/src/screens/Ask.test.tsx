@@ -328,11 +328,11 @@ describe("Find code", () => {
 
   it("is offered by the palette and the symbol search for more than one word", async () => {
     const { user, asked, history } = setup("/explorer");
-    await user.type(await screen.findByLabelText("Find a symbol"), "send a parcel");
+    await user.type(await screen.findByLabelText("Find a function or class"), "send a parcel");
     const link = await screen.findByRole("link", { name: "Find code about “send a parcel”" });
     expect(link.getAttribute("href")).toContain("/ask?q=send");
     await user.keyboard("{Control>}k{/Control}");
-    const field = await screen.findByRole("searchbox", { name: "Go to a symbol, file or command" });
+    const field = await screen.findByRole("searchbox", { name: "Go to a function, class, file or command" });
     await user.type(field, "parcel");
     expect(screen.queryByRole("menuitem", { name: /^Find code about/ })).toBeNull();
     await user.type(field, " sent");

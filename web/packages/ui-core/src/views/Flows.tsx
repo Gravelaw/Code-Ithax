@@ -242,17 +242,17 @@ export function FlowsScreen() {
               document.getElementById("cx-main")?.focus(); // this button goes away
             }}
           >
-            ← All entry points
+            ← All starting points
           </button>
         </p>
         {trace.isError &&
           (trace.error instanceof ApiError && trace.error.problem.status === 404 ? (
-            <p className="cx-empty">This entry point is no longer in the index.</p>
+            <p className="cx-empty">This starting point is no longer in the project.</p>
           ) : (
             <p className="cx-empty">Could not trace the flow. {trace.error.message}</p>
           ))}
         {trace.isLoading && <p className="cx-faint cx-wait">Following the calls.</p>}
-        {trace.data && !flow && <p className="cx-empty">No flow starts at this entry point.</p>}
+        {trace.data && !flow && <p className="cx-empty">No flow starts here.</p>}
         {flow && story && (
           <FlowStory
             key={selected}
@@ -271,10 +271,10 @@ export function FlowsScreen() {
     <Panes
       title="Flows"
       side={side}
-      meta={entries.data ? `${plural(total, "entry point")}${kindWords(entries.data.pages[0]?.by_kind)}` : undefined}
+      meta={entries.data ? `${plural(total, "starting point")}${kindWords(entries.data.pages[0]?.by_kind)}` : undefined}
     >
       <p className="cx-intro">
-        Where the code starts running. Select an entry point to read what it does, a step at a time.
+        Where the code starts running. Select a starting point to read what it does, a step at a time.
       </p>
       <div className="cx-note-filters">
         <Segmented<(typeof KINDS)[number][0]>
@@ -285,13 +285,13 @@ export function FlowsScreen() {
         />
         <FolderFilter ws={ws} value={prefix} onChange={(p) => void set({ in: p || undefined })} />
       </div>
-      {entries.isError && <p className="cx-empty">Could not load the entry points. {entries.error.message}</p>}
+      {entries.isError && <p className="cx-empty">Could not load the starting points. {entries.error.message}</p>}
       {entries.data && items.length === 0 && (
         <p className="cx-empty">
-          No entry points match. They are found when the project is indexed: mains, commands, HTTP routes and tests.
+          No starting points match. They are found when the project is read: mains, commands, HTTP routes and tests.
         </p>
       )}
-      <ul className="cx-rel-list" aria-label="Entry points">
+      <ul className="cx-rel-list" aria-label="Starting points">
         {items.map((e) => (
           <li key={entryKey(e)}>
             <button

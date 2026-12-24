@@ -272,10 +272,20 @@ abbr.cx-kind-tag {
   background: var(--surface);
   box-shadow: var(--shadow-segment);
 }
-.cx-seg-item[data-selected] {
+.cx-seg-item[data-selected],
+.cx-seg-item[aria-current="page"] {
   color: var(--text);
   font-weight: var(--type-label-weight);
 }
+/* A choice that is a link (Changes and Impact) has no sliding thumb: its own ground shows where you are. */
+a.cx-seg-item {
+  text-decoration: none;
+}
+a.cx-seg-item[aria-current="page"] {
+  background: var(--surface);
+  box-shadow: var(--shadow-segment);
+}
+a.cx-seg-item:focus-visible,
 .cx-seg-item[data-focus-visible] {
   outline: var(--focus-ring-width) solid var(--focus-ring);
   outline-offset: var(--focus-ring-offset);

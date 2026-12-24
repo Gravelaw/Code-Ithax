@@ -27,7 +27,7 @@ export type JobRow = {
 
 const NAMES: Record<string, string> = {
   index: "Index",
-  precise: "Jedi check",
+  precise: "Python call check",
   pyright: "Pyright check",
   "tests.discover": "Test discovery",
   "tests.run": "Test run",

@@ -115,7 +115,7 @@ export function References({
             ? "No uses match these filters. Clear filters to see them all."
             : disputed > 0
               ? "No confirmed use."
-              : "Nothing in the index uses this symbol."}
+              : "Nothing in the project uses this."}
         </p>
         <DisputedNote count={disputed} />
       </>

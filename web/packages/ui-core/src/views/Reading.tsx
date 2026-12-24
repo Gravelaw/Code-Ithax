@@ -103,13 +103,13 @@ export function ReadingScreen() {
 
   const { note, goTo } = useDefinition(ws, s ?? NONE, (to) => navigate({ to: "/read", search: { symbol: to } }));
 
-  if (!id) return <p className="cx-empty cx-reading-empty">Open a symbol, then press R to read it.</p>;
+  if (!id) return <p className="cx-empty cx-reading-empty">Open a function or class, then press R to read it.</p>;
   if (detail.isError)
     return (
       <p className="cx-empty cx-reading-empty">
         {detail.error instanceof ApiError && detail.error.problem.status === 404
-          ? "This symbol is not in the index any more."
-          : `Could not load this symbol. ${detail.error.message}`}{" "}
+          ? "This is not in the project any more."
+          : `Could not load this code. ${detail.error.message}`}{" "}
         <Link to="/explorer">Back to the Explorer</Link>
       </p>
     );

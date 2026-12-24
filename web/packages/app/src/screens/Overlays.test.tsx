@@ -126,7 +126,7 @@ describe("Overlays on the Overview (VIEW-07)", () => {
   it("marks import cycles on the boxes and the lines between them, and lists each cycle's files", async () => {
     const user = userEvent.setup();
     setup();
-    expect((await box(/^app 2 files · 9 symbols/)).className).toBe("cx-mod");
+    expect((await box(/^app 2 files · 9 names/)).className).toBe("cx-mod");
     expect(document.querySelectorAll(".cx-mod-edge-cycle")).toHaveLength(0);
     await pick(user, "Import cycles");
     // The count in words, and a stripe that widens with the share: 2 of 3, 1 of 6, none.
@@ -147,7 +147,7 @@ describe("Overlays on the Overview (VIEW-07)", () => {
     expect(await box(/^b\.py in no cycle/)).toBeTruthy();
     // Back to no mark: the sizes again.
     await pick(user, "Nothing");
-    expect(await box(/^a\.py 2 files · 9 symbols/)).toBeTruthy();
+    expect(await box(/^a\.py 2 files · 9 names/)).toBeTruthy();
     expect(screen.queryByRole("region", { name: "Import cycles" })).toBeNull();
   });
 

@@ -23,9 +23,9 @@ export type NoteFilters = {
 
 /** Where a note's anchor stands, in words (NOTE-02, NOTE-03). */
 export const ANCHOR: Record<string, string> = {
-  attached: "On its symbol",
-  moved: "Followed its symbol after a move or rename",
-  needs_review: "Needs review: its code could not be found with confidence",
+  attached: "On its code",
+  moved: "Followed its code after a move or rename",
+  needs_review: "Needs review: its code could not be found for certain",
 };
 
 /** Tags as typed: split on commas, trimmed, empty ones and repeats dropped. */
@@ -172,7 +172,7 @@ export function NoteForm(props: {
         <label className="cx-field-label">
           On
           <select className="cx-input" value={block} onChange={(e) => setBlock(e.target.value)}>
-            <option value="">The whole symbol</option>
+            <option value="">All of it</option>
             {props.blocks.map((b) => (
               <option key={b.path} value={b.path}>
                 {b.start_line === b.end_line
@@ -258,8 +258,8 @@ export function NoteView({
     <article className="cx-note" aria-label={`Note by ${note.author || "someone"}`}>
       {note.anchor_state === "needs_review" && (
         <p className="cx-banner" role="status">
-          Needs review: its code could not be found with confidence. It is kept, and this ends when its code is found
-          again or the note is moved to another symbol.
+          Needs review: its code could not be found for certain. It is kept, and this ends when its code is found again
+          or the note is moved to other code.
         </p>
       )}
       <Markdown className="cx-note-body" text={note.body} />
@@ -360,7 +360,7 @@ export function SymbolNotes({ ws, id }: { ws: string; id: string }) {
   return (
     <section aria-label="Notes">
       {notes.isError && <p className="cx-empty">Could not load the notes. {notes.error.message}</p>}
-      {notes.data && notes.data.items.length === 0 && <p className="cx-empty">No notes on this symbol yet.</p>}
+      {notes.data && notes.data.items.length === 0 && <p className="cx-empty">No notes here yet.</p>}
       {notes.data?.items.map((n) => (
         <NoteView key={n.id} ws={ws} note={n} />
       ))}

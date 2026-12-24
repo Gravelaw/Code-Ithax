@@ -144,7 +144,7 @@ describe("flows", () => {
     app([entry(list)], `/flows?entry=${encodeURIComponent(list)}`, {
       edges: [
         { src: list, dst: area, passed: true },
-        { src: area, dst: list, passed: true }, // back to the entry point: the flow starts there
+        { src: area, dst: list, passed: true }, // back to the starting point: the flow starts there
         { src: list, dst: scale, passed: true },
         { src: area, dst: scale, passed: false },
       ],
@@ -161,10 +161,10 @@ describe("flows", () => {
       entry("py:app/web.py:list_shapes"),
       entry("py:tools/cli.py:main", { path: "tools/cli.py", kind: "cli", framework: "click", detail: "shapes" }),
     ]);
-    const list = await screen.findByRole("list", { name: "Entry points" });
+    const list = await screen.findByRole("list", { name: "Starting points" });
     await within(list).findByRole("button", { name: /list_shapes/ });
     // The count says what kinds the list holds (GET /flows by_kind).
-    expect(screen.getByText("2 entry points: 1 command, 1 route")).toBeTruthy();
+    expect(screen.getByText("2 starting points: 1 command, 1 route")).toBeTruthy();
     expect(
       within(list)
         .getAllByRole("button")
@@ -289,10 +289,10 @@ describe("flows", () => {
     // One call deep there is no such step: the story starts at its first.
     await user.selectOptions(screen.getByRole("combobox", { name: "Calls deep" }), "1");
     expect((await screen.findByText("Step 1 of 2")).textContent).toContain("list_shapes");
-    await user.click(screen.getByRole("button", { name: "← All entry points" }));
+    await user.click(screen.getByRole("button", { name: "← All starting points" }));
     expect(history.location.search).toBe("");
     expect(document.activeElement).toBe(screen.getByRole("main"));
-    expect(await screen.findByRole("list", { name: "Entry points" })).toBeTruthy();
+    expect(await screen.findByRole("list", { name: "Starting points" })).toBeTruthy();
   });
 
   it("follows calls that are not confirmed when the address asks, until they are left out", async () => {
@@ -326,7 +326,7 @@ describe("flows", () => {
       entry("ts:test/headers.ts:echoHeaders", { ...handler, declared_at: { path: "test/headers.ts", line: 37 } }),
       entry("py:app/web.py:list_shapes"),
     ]);
-    const list = await screen.findByRole("list", { name: "Entry points" });
+    const list = await screen.findByRole("list", { name: "Starting points" });
     await within(list).findByRole("button", { name: /list_shapes/ });
     expect(
       within(list)
@@ -343,9 +343,9 @@ describe("flows", () => {
     const user = userEvent.setup();
     const many = Array.from({ length: 150 }, (_, i) => entry(`py:app/web.py:r${i}`));
     const { seen } = app(many, "/flows?entry=py%3Aapp%2Fweb.py%3Agone");
-    expect(await screen.findByText("This entry point is no longer in the index.")).toBeTruthy();
-    await user.click(screen.getByRole("button", { name: "← All entry points" }));
-    const list = await screen.findByRole("list", { name: "Entry points" });
+    expect(await screen.findByText("This starting point is no longer in the project.")).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "← All starting points" }));
+    const list = await screen.findByRole("list", { name: "Starting points" });
     await waitFor(() => expect(within(list).getAllByRole("button")).toHaveLength(100));
     await user.click(screen.getByRole("button", { name: "Show more (100 of 150)" }));
     await waitFor(() => expect(within(list).getAllByRole("button")).toHaveLength(150));
@@ -357,16 +357,16 @@ describe("flows", () => {
       ["100", "100"],
     ]);
     await user.click(within(screen.getByRole("radiogroup", { name: "Kind" })).getByRole("radio", { name: "Mains" }));
-    expect(await screen.findByText(/No entry points match/)).toBeTruthy();
+    expect(await screen.findByText(/No starting points match/)).toBeTruthy();
   });
 
   it("shows entry points past the server's 1000 a page", async () => {
     const user = userEvent.setup();
     const many = Array.from({ length: 1050 }, (_, i) => entry(`py:app/web.py:r${i}`));
     app(many);
-    const list = await screen.findByRole("list", { name: "Entry points" });
+    const list = await screen.findByRole("list", { name: "Starting points" });
     await waitFor(() => expect(within(list).getAllByRole("button")).toHaveLength(100));
-    expect(screen.getByText(/^1,050 entry points/)).toBeTruthy();
+    expect(screen.getByText(/^1,050 starting points/)).toBeTruthy();
     for (let shown = 100; shown < 1050; shown += 100) {
       await user.click(screen.getByRole("button", { name: `Show more (${shown.toLocaleString("en")} of 1,050)` }));
       await waitFor(() => expect(within(list).getAllByRole("button")).toHaveLength(Math.min(shown + 100, 1050)));

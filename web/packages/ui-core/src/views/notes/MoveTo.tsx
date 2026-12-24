@@ -47,7 +47,7 @@ export function MoveTo({
         }}
       >
         <label className="cx-field-label">
-          Move to the symbol named
+          Move to the function or class named
           <input className="cx-input" value={draft} onChange={(e) => setDraft(e.target.value)} />
         </label>
         <Button type="submit" className="cx-button">
@@ -58,9 +58,9 @@ export function MoveTo({
         </Button>
       </form>
       {found.isError && <p role="alert">Could not search. {found.error.message}</p>}
-      {found.data && choices.length === 0 && <p className="cx-empty">No other symbol matches “{q}”.</p>}
+      {found.data && choices.length === 0 && <p className="cx-empty">Nothing else matches “{q}”.</p>}
       {choices.length > 0 && (
-        <ul className="cx-rel-list" aria-label="Symbols to move to">
+        <ul className="cx-rel-list" aria-label="Places to move to">
           {choices.map((s) => (
             <li key={s.id}>
               <Button className="cx-edge-row" isDisabled={busy} onPress={() => onMove(s.id)}>

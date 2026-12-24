@@ -125,7 +125,7 @@ function FrameRow({ frame, onOpen }: { frame: Frame; onOpen: (id: string) => voi
       {frame.state === "unmapped" && <span className="cx-tag">not in the index</span>}
       {frame.edge_from_caller === false && (
         <span className="cx-tag" title="The index has no call from the frame above to this one">
-          call not in the index
+          call not found when reading the code
         </span>
       )}
     </>
@@ -160,7 +160,7 @@ function SuspectList(props: {
     <section aria-label="Suspects">
       <h3>Suspects</h3>
       {suspects.isError && <p className="cx-empty">Could not rank the suspects. {suspects.error.message}</p>}
-      {s && s.items.length === 0 && <p className="cx-empty">No symbol to suspect for this error.</p>}
+      {s && s.items.length === 0 && <p className="cx-empty">No code to suspect for this error.</p>}
       {s && s.items.length > 0 && (
         <p className="cx-faint">
           {s.failing_tests === 0
@@ -249,7 +249,7 @@ export function ErrorView(props: {
       <SuspectList ws={ws} id={e.id} limit={props.suspects} onMore={props.onMoreSuspects} onOpen={props.onSymbol} />
       <Hypotheses ws={ws} id={e.id} errorType={e.error_type} onOpen={props.onSymbol} />
       <h3>Frames</h3>
-      <p className="cx-faint">{`${num(mapped)} of ${plural(e.frames.length, "frame")} mapped to symbols, outermost first.`}</p>
+      <p className="cx-faint">{`${num(mapped)} of ${plural(e.frames.length, "frame")} found in the project, outermost first.`}</p>
       <ol className="cx-rel-list" aria-label="Frames">
         {e.frames.map((f) => (
           <li key={f.idx}>
@@ -351,7 +351,11 @@ export function ErrorsScreen() {
   });
   const items = list.data?.pages.flatMap((p) => p.items) ?? [];
   // The one selected, or the newest: the screen opens on it (owner, 2026-12-24).
-  const shown = selected && selected !== leftBehind ? selected : items[0]?.id;
+  // One that comes in later does not take the place of the one being read.
+  const [first, setFirst] = useState<{ ws: string | undefined; id: string }>();
+  const newest = first?.ws === ws && items.some((e) => e.id === first?.id) ? first?.id : items[0]?.id;
+  if (newest !== undefined && (first?.id !== newest || first.ws !== ws)) setFirst({ ws, id: newest });
+  const shown = selected && selected !== leftBehind ? selected : newest;
   const at = selected && shown === selected ? given : undefined;
   // How many suspects the shown error lists (20, then 50): the list and the path's marks share it, and
   // another error starts again at 20.

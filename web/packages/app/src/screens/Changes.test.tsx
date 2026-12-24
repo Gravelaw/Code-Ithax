@@ -178,7 +178,7 @@ describe("changes", () => {
   it("lists the symbols changed since HEAD and shows the selected one's diff (HIST-02, -03)", async () => {
     const user = userEvent.setup();
     const { seen, history } = app("/changes", { diffs: { "py:app/area.py:area@HEAD": AREA_DIFF } });
-    const list = await screen.findByRole("list", { name: "Changed symbols" });
+    const list = await screen.findByRole("list", { name: "Changed code" });
     await waitFor(() => expect(within(list).getAllByRole("button")).toHaveLength(4));
     expect(
       within(list)
@@ -197,9 +197,9 @@ describe("changes", () => {
       within(files[0] as HTMLElement)
         .getAllByRole("row")
         .map((r) => r.textContent),
-    ).toEqual(["SymbolChangeWhat changed", "areamodified+1 −1", "Shape.scaleadded+3 −0", "perimeterdeleted+0 −2"]);
-    expect(screen.getByText("Changed since HEAD (c0ffee01), staged or not.")).toBeTruthy();
-    expect(screen.getByText("4 symbols in 2 files")).toBeTruthy();
+    ).toEqual(["NameChangeWhat changed", "areamodified+1 −1", "Shape.scaleadded+3 −0", "perimeterdeleted+0 −2"]);
+    expect(screen.getByText("Changed since your last commit (c0ffee01).")).toBeTruthy();
+    expect(screen.getByText("4 changes in 2 files")).toBeTruthy();
     expect(seen.find((x) => x.url.pathname.endsWith("/uncommitted"))?.url.searchParams.get("limit")).toBe("1000");
     await user.click(within(list).getByRole("button", { name: /^modified area/ }));
     await waitFor(() => expect(new URLSearchParams(history.location.search).get("symbol")).toBe("py:app/area.py:area"));
@@ -216,7 +216,9 @@ describe("changes", () => {
       ["−     return w * h", "cx-diff-del"],
       ["+     return abs(w * h)", "cx-diff-add"],
     ]);
-    expect(within(inspector).getByText("In HEAD at app/area.py:1 · now at app/area.py:2 · +1 −1")).toBeTruthy();
+    expect(
+      within(inspector).getByText("In the last commit at app/area.py:1 · now at app/area.py:2 · +1 −1"),
+    ).toBeTruthy();
     await user.click(within(inspector).getByRole("button", { name: "Impact" }));
     await waitFor(() => expect(history.location.pathname).toBe("/impact"));
     expect(new URLSearchParams(history.location.search).get("symbol")).toBe("py:app/area.py:area");
@@ -243,7 +245,7 @@ describe("changes", () => {
       },
     });
     const inspector = await screen.findByRole("complementary", { name: "Inspector" });
-    expect(await within(inspector).findByText(/^Not in HEAD: the symbol is new\./)).toBeTruthy();
+    expect(await within(inspector).findByText(/^Not in the last commit: it is new\./)).toBeTruthy();
     const field = within(inspector).getByRole("textbox", { name: "Compare with" });
     await user.clear(field);
     await user.type(field, "HEAD~2");
@@ -265,7 +267,7 @@ describe("changes", () => {
   it("lists the folder the address says, and picking a symbol keeps it (NAV-04)", async () => {
     const user = userEvent.setup();
     const { seen, history } = app("/changes?in=app%2Fgeo.py");
-    const list = await screen.findByRole("list", { name: "Changed symbols" });
+    const list = await screen.findByRole("list", { name: "Changed code" });
     await user.click(await within(list).findByRole("button"));
     expect(seen.find((s) => s.url.pathname.endsWith("/uncommitted"))?.url.searchParams.get("prefix")).toBe(
       "app/geo.py",
@@ -276,7 +278,7 @@ describe("changes", () => {
 
   it("narrows to a folder, says when nothing changed or there is no commit, and reports a failure", async () => {
     const { history, seen } = app("/changes");
-    const list = await screen.findByRole("list", { name: "Changed symbols" });
+    const list = await screen.findByRole("list", { name: "Changed code" });
     await waitFor(() => expect(within(list).getAllByRole("button")).toHaveLength(4));
     inFolder(history, "app/geo.py");
     await waitFor(() => expect(within(list).getAllByRole("button")).toHaveLength(1));
@@ -285,11 +287,11 @@ describe("changes", () => {
     cleanup();
     app("/changes?symbol=py%3Aapp%2Farea.py%3Aperimeter");
     const inspector = await screen.findByRole("complementary", { name: "Inspector" });
-    await within(await screen.findByRole("list", { name: "Changed symbols" })).findAllByRole("button");
+    await within(await screen.findByRole("list", { name: "Changed code" })).findAllByRole("button");
     expect(within(inspector).queryByRole("button", { name: "Open on Explorer" })).toBeNull();
     cleanup();
     app("/changes", { changes: { ...CHANGES, items: [], total: 0, files: 0 } });
-    expect(await screen.findByText("No uncommitted changes since HEAD (c0ffee01).")).toBeTruthy();
+    expect(await screen.findByText("No uncommitted changes since your last commit (c0ffee01).")).toBeTruthy();
     cleanup();
     // A file that could not be parsed did change.
     app("/changes", {
@@ -298,7 +300,7 @@ describe("changes", () => {
     expect(await screen.findByText("app/odd.py")).toBeTruthy();
     expect(screen.getByText(/ and 2 more/)).toBeTruthy();
     expect(
-      screen.getByText(/^No function or class changed in the files that could be compared since HEAD/),
+      screen.getByText(/^No function or class changed in the files that could be compared since your last commit/),
     ).toBeTruthy();
     expect(screen.queryByText(/No uncommitted changes/)).toBeNull();
     cleanup();
@@ -306,7 +308,7 @@ describe("changes", () => {
     app("/changes", {
       changes: { ...CHANGES, items: [], total: 0, files: 0, elsewhere: ["app/limits.py"], elsewhere_total: 7 },
     });
-    expect(await screen.findByText("No function or class changed since HEAD (c0ffee01).")).toBeTruthy();
+    expect(await screen.findByText("No function or class changed since your last commit (c0ffee01).")).toBeTruthy();
     const outside = screen.getByRole("region", { name: "Changed outside functions and classes" });
     expect(within(outside).getByText("app/limits.py")).toBeTruthy();
     expect(screen.queryByText(/could not be read to compare/)).toBeNull();
@@ -319,7 +321,7 @@ describe("changes", () => {
     app("/changes", { changes: { ...CHANGES, truncated: true, total: 1500 } });
     expect(
       await screen.findByText(
-        "Changed since HEAD (c0ffee01), staged or not. Only the first 4 of 1,500 are listed: choose a folder to see the rest.",
+        "Changed since your last commit (c0ffee01). Only the first 4 of 1,500 are listed: choose a folder to see the rest.",
       ),
     ).toBeTruthy();
     cleanup();
@@ -336,10 +338,12 @@ describe("changes", () => {
       new: { ...AREA_DIFF.new, symbol_id: "py:app/geo.py:helpers", path: "app/geo.py" },
     };
     const { seen } = app("/changes", { diffs: { "py:app/geo.py:helpers@HEAD": across } });
-    const list = await screen.findByRole("list", { name: "Changed symbols" });
+    const list = await screen.findByRole("list", { name: "Changed code" });
     await user.click(await within(list).findByRole("button", { name: /^moved helpers/ }));
     const inspector = screen.getByRole("complementary", { name: "Inspector" });
-    expect(await within(inspector).findByText("In HEAD at app/util.py:3 · now at app/geo.py:2 · +1 −1")).toBeTruthy();
+    expect(
+      await within(inspector).findByText("In the last commit at app/util.py:3 · now at app/geo.py:2 · +1 −1"),
+    ).toBeTruthy();
     expect(within(inspector).getByLabelText("Diff")).toBeTruthy();
     const asked = seen.filter((x) => x.url.pathname.endsWith("/history/diff"));
     // Asked once, after the list said where the symbol came from.
@@ -373,7 +377,7 @@ describe("changes", () => {
       },
     });
     const again = await screen.findByRole("complementary", { name: "Inspector" });
-    expect(await within(again).findByText(/^In HEAD at app\/area\.py:1 as area · now at/)).toBeTruthy();
+    expect(await within(again).findByText(/^In the last commit at app\/area\.py:1 as area · now at/)).toBeTruthy();
     const field = within(again).getByRole("textbox", { name: "Compare with" });
     await user.clear(field);
     await user.type(field, "HEAD~9");
@@ -391,16 +395,16 @@ describe("changes", () => {
       new: { ...AREA_DIFF.new, symbol_id: "py:app/geo.py:helpers", path: "app/geo.py" },
     };
     const { history, seen } = app("/changes", { diffs: { "py:app/geo.py:helpers@HEAD": across } });
-    const list = await screen.findByRole("list", { name: "Changed symbols" });
+    const list = await screen.findByRole("list", { name: "Changed code" });
     await user.click(await within(list).findByRole("button", { name: /^moved helpers/ }));
     const inspector = screen.getByRole("complementary", { name: "Inspector" });
-    await within(inspector).findByText(/^In HEAD at app\/util\.py:3/);
+    await within(inspector).findByText(/^In the last commit at app\/util\.py:3/);
     inFolder(history, "app/area.py");
     await waitFor(() => expect(within(list).getAllByRole("button")).toHaveLength(3));
     // Every diff request carried the old ID, and the inspector still shows where the symbol was.
     const asked = seen.filter((x) => x.url.pathname.endsWith("/history/diff"));
     expect(asked.map((x) => x.url.searchParams.getAll("old_id"))).toEqual(asked.map(() => ["py:app/util.py:helpers"]));
-    expect(within(inspector).getByText(/^In HEAD at app\/util\.py:3/)).toBeTruthy();
+    expect(within(inspector).getByText(/^In the last commit at app\/util\.py:3/)).toBeTruthy();
   });
 
   it("counts the uses of names outside the project, and lists them when asked (HIST-06)", async () => {
@@ -493,7 +497,9 @@ describe("changes", () => {
     expect(seen.some((x) => x.url.pathname.endsWith("/history/graph"))).toBe(false);
     await user.click(within(block).getByRole("button", { name: "Compare connections" }));
     expect(
-      await within(block).findByText("3 added and 1 removed between HEAD and the working folder, in 2 files compared."),
+      await within(block).findByText(
+        "3 added and 1 removed between the last commit and your files now, in 2 files compared.",
+      ),
     ).toBeTruthy();
     const req = seen.find((x) => x.url.pathname.endsWith("/history/graph"))?.url.searchParams;
     expect([req?.get("from_rev"), req?.get("to_rev"), req?.get("prefix")]).toEqual(["HEAD", "working", ""]);
@@ -504,16 +510,16 @@ describe("changes", () => {
         .map((li) => li.textContent),
     ).toEqual([
       "+ area calls Shape.scale line 3",
-      "+ area calls helpers line 4 · matched by name only",
+      "+ area calls helpers line 4 · a guess by name",
       "+ app/area.py imports app/geo.py line 1",
     ]);
     expect(within(block).getByRole("list", { name: "Connections removed" }).textContent).toBe(
-      "− helpers imports math.hypot line 1 · no symbol known",
+      "− helpers imports math.hypot line 1 · not found in the project",
     );
     // A source the index no longer holds says so rather than open a missing symbol.
     await user.click(within(block).getByRole("button", { name: /helpers imports math\.hypot/ }));
     expect((await within(block).findByRole("status")).textContent).toBe(
-      "helpers is not in the index now, so it cannot open on the graph.",
+      "helpers is not in the project now, so it cannot open.",
     );
     expect(history.location.pathname).toBe("/changes");
     // Another failure is not taken for a missing symbol.
@@ -580,7 +586,7 @@ describe("changes", () => {
     // area's check is held; helpers' answers at once that it is gone.
     await user.click(await within(block).findByRole("button", { name: /area calls scale/ }));
     await user.click(within(block).getByRole("button", { name: /helpers calls hypot/ }));
-    expect((await within(block).findByRole("status")).textContent).toContain("helpers is not in the index now");
+    expect((await within(block).findByRole("status")).textContent).toContain("helpers is not in the project now");
     release();
     await new Promise((r) => setTimeout(r, 50));
     expect(history.location.pathname).toBe("/changes");
@@ -589,7 +595,7 @@ describe("changes", () => {
 
   it("starts another workspace with no folder, and asks it for all of its changes", async () => {
     const { history, seen, client, workspaces } = app("/changes");
-    await screen.findByRole("list", { name: "Changed symbols" });
+    await screen.findByRole("list", { name: "Changed code" });
     inFolder(history, "app/geo.py");
     await waitFor(() => expect(seen.at(-1)?.url.searchParams.get("prefix")).toBe("app/geo.py"));
     workspaces.splice(0, 1, { id: "w2", name: "other", root: "/o", watch: "off" });
@@ -600,13 +606,6 @@ describe("changes", () => {
     expect((screen.getByRole("combobox", { name: "Folder" }) as HTMLSelectElement).value).toBe("");
   });
 
-  it("says that Impact takes all the changes, not only those of the folder shown", async () => {
-    const { history } = app("/changes?in=app");
-    const user = userEvent.setup();
-    await user.click(await screen.findByRole("button", { name: "What all your changes affect" }));
-    await waitFor(() => expect(history.location.pathname).toBe("/impact"));
-  });
-
   it("says what a folder without git needs, as no failure, and offers no folder filter there", async () => {
     app("/changes?in=app", { changes: "no git" });
     const said = await screen.findByText(/^This folder is not in a git repository/);
@@ -614,31 +613,25 @@ describe("changes", () => {
     expect(screen.queryByText(/Could not read the changes/)).toBeNull();
     expect(screen.queryByText("app")).toBeNull();
     expect(screen.queryByRole("button", { name: "Compare connections" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "What they affect" })).toBeNull();
     expect(screen.getByRole("button", { name: "Refresh" })).toBeTruthy(); // reads again after git init
   });
 
-  it("leads to what the changes affect, while there are any", async () => {
+  it("is one entry in the menu with Impact: what changed, and what it affects, a press apart", async () => {
     const user = userEvent.setup();
-    const { history } = app("/changes");
-    await user.click(await screen.findByRole("button", { name: "What they affect" }));
+    const { history } = app("/changes?in=app");
+    const parts = async () => within(await screen.findByRole("navigation", { name: "Your changes" }));
+    expect((await parts()).getByRole("link", { name: "What changed" }).getAttribute("aria-current")).toBe("page");
+    await user.click((await parts()).getByRole("link", { name: "What it affects" }));
     await waitFor(() => expect(history.location.pathname).toBe("/impact"));
+    // All the changes, not those of the folder shown.
     expect(history.location.search).toBe("");
-    cleanup();
-    app("/changes", {
-      changes: {
-        ...structuredClone(CHANGES),
-        total: 0,
-        files: 0,
-        items: [],
-        elsewhere: [],
-        elsewhere_total: 0,
-        unread: [],
-        unread_total: 0,
-      },
-    });
-    await screen.findByText(/^No uncommitted changes since HEAD/);
-    expect(screen.queryByRole("button", { name: "What they affect" })).toBeNull();
+    await screen.findByRole("heading", { level: 1, name: "Impact" });
+    expect((await parts()).getByRole("link", { name: "What it affects" }).getAttribute("aria-current")).toBe("page");
+    const menu = within(screen.getByRole("navigation", { name: "Screens" }));
+    expect(menu.getByRole("link", { name: "Changes" }).getAttribute("aria-current")).toBe("page");
+    expect(menu.queryByRole("link", { name: "Impact" })).toBeNull();
+    await user.click((await parts()).getByRole("link", { name: "What changed" }));
+    await waitFor(() => expect(history.location.pathname).toBe("/changes"));
   });
 
   it("reads the list and the open diff again on Refresh, as both come from the files on disk", async () => {
@@ -646,7 +639,7 @@ describe("changes", () => {
     const changes: Uncommitted = structuredClone(CHANGES);
     const diffs: Record<string, SymbolDiff | 400> = { "py:app/area.py:area@HEAD": AREA_DIFF };
     app("/changes?symbol=py%3Aapp%2Farea.py%3Aarea", { changes, diffs });
-    const list = await screen.findByRole("list", { name: "Changed symbols" });
+    const list = await screen.findByRole("list", { name: "Changed code" });
     await within(list).findByRole("button", { name: /^modified area app\/area.py · \+1 −1/ });
     const inspector = screen.getByRole("complementary", { name: "Inspector" });
     await within(inspector).findByText(/· \+1 −1$/);
@@ -685,17 +678,19 @@ describe("changes", () => {
       diffs,
       changes: { ...CHANGES, items: CHANGES.items.slice(0, 3) },
     });
-    const list = await screen.findByRole("list", { name: "Changed symbols" });
+    const list = await screen.findByRole("list", { name: "Changed code" });
     inFolder(history, "app/area.py");
     await waitFor(() => expect(within(list).getAllByRole("button")).toHaveLength(3));
     const inspector = screen.getByRole("complementary", { name: "Inspector" });
     expect(
-      await within(inspector).findByText(/^Not in HEAD under this ID: new, or renamed or moved since then\./),
+      await within(inspector).findByText(
+        /^Not in the last commit under this ID: new, or renamed or moved since then\./,
+      ),
     ).toBeTruthy();
     cleanup();
     app("/changes?symbol=py%3Aapp%2Farea.py%3Aperimeter", { diffs, changes: { ...CHANGES, items: [] } });
     const again = await screen.findByRole("complementary", { name: "Inspector" });
-    expect(await within(again).findByText(/Not in the working folder: it was deleted\./)).toBeTruthy();
+    expect(await within(again).findByText(/Not in your files now: it was deleted\./)).toBeTruthy();
     expect(within(again).queryByRole("button", { name: "Open on Explorer" })).toBeNull();
     expect(within(again).queryByRole("button", { name: "Impact" })).toBeNull();
   });

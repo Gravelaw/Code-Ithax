@@ -55,7 +55,7 @@ About an hour, on a project you know. Skip what does not fit.
    one too many?
 3. **Find something you do not know** (10 min). Describe it in **Find code**, such as "how login works". Did
    you get to the right code? Would your usual way have been faster?
-4. **Before a change** (10 min). Pick a function you would like to change, and open **Impact**. Does it name
+4. **Before a change** (10 min). Pick a function you would like to change, click it, and press **Impact**. Does it name
    what you would have checked? What does it miss?
 5. **Tests** (10 min, only if you trust the project's code: this runs it). Find the tests and run them. Were all
    found?

@@ -124,11 +124,11 @@ export function EdgeSample({
   );
 }
 
-/** What the look of each level means, with the confidence word that lists and filters use for it. */
-export const SURE_WORDS: [Sureness, string, Confidence, string][] = [
-  ["sure", "Confirmed", "high", "the code says so, or a check or a run showed it"],
-  ["likely", "Likely", "medium", "the name leads here through this file and its imports"],
-  ["guess", "Guess", "low", "only the name matches"],
+/** What the look of each level means, in the words that lists and filters use. */
+export const SURE_WORDS: [Sureness, string, string][] = [
+  ["sure", "Sure", "the code says so, or a check or a run showed it"],
+  ["likely", "Likely", "the name leads here through this file and its imports"],
+  ["guess", "A guess", "only the name matches"],
 ];
 export const FAMILY_WORDS: [Family, string, string][] = [
   ["runs", "calls", "calls, inherits or imports"],
@@ -149,7 +149,7 @@ export function EdgeKey({
   return (
     <div className="cx-edge-key cx-faint">
       <ul aria-label="What the arrows mean">
-        {SURE_WORDS.filter(([s]) => lines.some((l) => l.sureness === s)).map(([s, name, , words]) => (
+        {SURE_WORDS.filter(([s]) => lines.some((l) => l.sureness === s)).map(([s, name, words]) => (
           <li key={s}>
             <EdgeSample sureness={s} />
             <span>
@@ -161,7 +161,7 @@ export function EdgeKey({
           <li>
             <EdgeSample sureness="guess" disputed />
             <span>
-              <strong>Disputed</strong>: a closer check of the call could not confirm it
+              <strong>Not confirmed</strong>: a closer check of the call could not confirm it
             </span>
           </li>
         )}

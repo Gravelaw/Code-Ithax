@@ -55,10 +55,12 @@ it("shows a tip to a pointer that rests on a link, and keeps it while the pointe
 it("has help for every screen in the navigation, and for nothing else", async () => {
   renderAt("/stats");
   const nav = await screen.findByRole("navigation", { name: "Screens" });
+  await userEvent.click(within(nav).getByRole("button", { name: /^Keep/ }));
   const names = within(nav)
     .getAllByRole("link")
     .map((a) => a.textContent);
-  expect(names.sort()).toEqual(Object.keys(HELP).sort());
+  // Impact is the second part of Changes, not a link of its own (Shell, "also").
+  expect([...names, "Impact"].sort()).toEqual(Object.keys(HELP).sort());
 });
 
 it("says what a screen is for when its name in the navigation takes the keyboard's focus", async () => {
@@ -76,7 +78,7 @@ it("explains a screen's words behind the ? beside its title, which is not part o
   await userEvent.click(await screen.findByRole("button", { name: "What is Flows?" }));
   const about = screen.getByRole("dialog", { name: "About Flows" });
   expect(about.textContent).toContain(flows());
-  expect(within(about).getByText("Entry point")).toBeTruthy();
+  expect(within(about).getByText("Starting point")).toBeTruthy();
   await userEvent.keyboard("{Escape}");
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Flows");

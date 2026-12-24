@@ -11,7 +11,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, onTestFinished } from "vitest";
 import { App } from "../../App.tsx";
 import { withMotion } from "../../frames.ts";
-import { filter } from "./filterBar.ts";
+import { filter, options } from "./filterBar.ts";
 import { openTab } from "./inspectorTabs.ts";
 
 const ID = "py:billing/invoice.py:compute_total";
@@ -294,7 +294,7 @@ describe("Explorer zoom levels", () => {
     // Every card names its file; a call card shows the line of the call and the arguments it passes.
     const callers = within(level).getByRole("region", { name: "Called by · 10" });
     const first = within(callers).getByRole("button", {
-      name: "fn checkout_view api/checkout.py line 44 · (cart.invoice, region=r) high · Jedi",
+      name: "fn checkout_view api/checkout.py line 44 · (cart.invoice, region=r)",
     });
     expect(within(first).getByText("line 44 · (cart.invoice, region=r)")).toBeTruthy();
     expect(within(callers).getAllByRole("button", { name: /^fn / })).toHaveLength(CARDS_SHOWN);
@@ -313,11 +313,11 @@ describe("Explorer zoom levels", () => {
     // Covered by lists the tests the inspector's Tests tab lists (tutorial run: 0 beside Tests 2).
     // The second test reaches it through its module, so no edge of its own leads here.
     const covered = await within(level).findByRole("region", { name: "Covered by · 2" });
-    expect(within(covered).getByRole("button", { name: /^test test_total tests\/test_invoice\.py / })).toBeTruthy();
-    expect(within(covered).getByText("high · coverage")).toBeTruthy();
-    expect(within(covered).getByText("medium · followed from the test")).toBeTruthy();
+    expect(within(covered).getByRole("button", { name: /^test test_total tests\/test_invoice\.py/ })).toBeTruthy();
+    expect(within(covered).queryByText(/coverage/)).toBeNull();
+    expect(within(covered).getByText("likely")).toBeTruthy();
     expect(within(level).getByText("def compute_total(invoice, *, region)")).toBeTruthy();
-    expect(within(level).getByText(/\? low: only the name matches/)).toBeTruthy();
+    expect(within(level).getByText(/\? a guess: only the name matches/)).toBeTruthy();
     // A card click focuses that symbol.
     await user.click(within(calls).getByRole("button", { name: /apply_discount/ }));
     await waitFor(() => expect(history.location.search).toContain("apply_discount"));
@@ -383,7 +383,7 @@ describe("Explorer zoom levels", () => {
     expect(modules?.searchParams.get("prefix")).toBe("billing");
     expect(modules?.searchParams.get("level")).toBe("file");
     const own = within(project).getByRole("button", {
-      name: "invoice.py 6 symbols",
+      name: "invoice.py 6 names",
     });
     expect(own.getAttribute("aria-current")).toBe("true");
     expect(within(project).getByText("5")).toBeTruthy();
@@ -425,7 +425,7 @@ describe("Explorer zoom levels", () => {
   it("draws the Project level's counts after every line, so that no line runs over one (D14)", async () => {
     setup(`/explorer?symbol=${encodeURIComponent(ID)}&zoom=project`);
     const project = await screen.findByRole("region", { name: "Project level" });
-    await within(project).findByRole("button", { name: "tax.py 3 symbols" });
+    await within(project).findByRole("button", { name: "tax.py 3 names" });
     const drawn = [...project.querySelectorAll(".cx-mod-edge, .cx-level-count")];
     expect(drawn.map((x) => x.textContent && x.classList[0])).toEqual([
       "cx-mod-edge",
@@ -446,7 +446,7 @@ describe("Explorer zoom levels", () => {
     const user = userEvent.setup();
     const { history } = setup(`/explorer?symbol=${encodeURIComponent(ID)}&zoom=project`);
     const project = await screen.findByRole("region", { name: "Project level" });
-    await user.click(await within(project).findByRole("button", { name: "tax.py 3 symbols" }));
+    await user.click(await within(project).findByRole("button", { name: "tax.py 3 names" }));
     await waitFor(() => expect(history.location.search).toBe("?in=billing%2Ftax.py"));
     expect(screen.queryByRole("region", { name: "Project level" })).toBeNull();
     expect(await screen.findAllByText(/billing\/tax.py/)).not.toHaveLength(0);
@@ -455,7 +455,7 @@ describe("Explorer zoom levels", () => {
   it("shares the Project level's answer with the Overview's view of the same folder", async () => {
     const { history, client } = setup(`/explorer?symbol=${encodeURIComponent(ID)}&zoom=project`);
     const project = await screen.findByRole("region", { name: "Project level" });
-    await within(project).findByRole("button", { name: "tax.py 3 symbols" });
+    await within(project).findByRole("button", { name: "tax.py 3 names" });
     history.push("/overview?path=billing");
     await screen.findByRole("heading", { name: "Overview" });
     await waitFor(() => expect(client.isFetching()).toBe(0));
@@ -471,16 +471,17 @@ describe("Explorer zoom levels", () => {
     await waitFor(() => expect(history.location.search).toContain("tax_for"));
     expect(screen.getByRole("radio", { name: "File" }).getAttribute("aria-checked")).toBe("true");
     expect(screen.queryByRole("complementary", { name: "Legend" })).toBeNull();
+    // The rarer tools wait behind Options, which Filters leaves while it narrows the view.
+    expect(screen.queryByRole("button", { name: /^Filters/ })).toBeNull();
+    await options(user);
     await user.click(screen.getByRole("button", { name: /Legend/ }));
     const legend = screen.getByRole("complementary", { name: "Legend" });
-    expect(
-      within(legend).getByText("Likely (medium): the name leads here through this file and its imports"),
-    ).toBeTruthy();
-    expect(within(legend).getByText("Guess (low): only the name matches")).toBeTruthy();
+    expect(within(legend).getByText("Likely: the name leads here through this file and its imports")).toBeTruthy();
+    expect(within(legend).getByText("A guess: only the name matches")).toBeTruthy();
     expect(within(legend).getByText(/^calls, inherits or imports; point at a line/)).toBeTruthy();
-    expect(within(legend).getByText(/the same in lists: ~ likely \(medium\), \? a guess/)).toBeTruthy();
+    expect(within(legend).getByText(/the same in lists: ~ likely, \? a guess/)).toBeTruthy();
     expect(within(legend).getByText(/fn function, .* iface interface, .* ns namespace, mod a whole file/)).toBeTruthy();
-    expect(within(legend).getByText(/Jedi works out what each Python name refers to/)).toBeTruthy();
+    expect(legend.textContent).not.toContain("Jedi"); // no tool names
   });
 });
 
@@ -542,11 +543,11 @@ describe("Explorer code view and inspector sections", () => {
 
   it("offers the symbol search only while no symbol is open (the palette and tree find others)", async () => {
     setup("/explorer");
-    expect(await screen.findByRole("region", { name: "Symbol search" })).toBeTruthy();
+    expect(await screen.findByRole("region", { name: "Search" })).toBeTruthy();
     cleanup();
     setup(`/explorer?symbol=${encodeURIComponent(ID)}&view=graph`);
     await screen.findByRole("region", { name: "Function level" });
-    expect(screen.queryByRole("region", { name: "Symbol search" })).toBeNull();
+    expect(screen.queryByRole("region", { name: "Search" })).toBeNull();
   });
 
   it("applies a repeated ?zoom= link after the person changed level", async () => {
@@ -648,8 +649,8 @@ describe("Explorer code view and inspector sections", () => {
     const inspector = await screen.findByRole("complementary", { name: "Inspector" });
     const tab = () => within(inspector).getByRole("tab", { name: "Relations" });
     await waitFor(() => expect(tab().textContent).toBe("Relations16"));
-    await user.click(await filter(user, /^Confidence/));
-    await user.click(screen.getByRole("radio", { name: "High only" }));
+    await user.click(await filter(user, /^How sure/));
+    await user.click(screen.getByRole("radio", { name: "Sure only" }));
     await user.keyboard("{Escape}"); // close the filter's popover, which hides the rest of the page
     await waitFor(() => expect(tab().textContent).toBe("Relations15")); // the low guess is left out
   });
@@ -727,8 +728,8 @@ describe("call cards", () => {
   it("names the filters on and disputed calls on the Filters button", () => {
     expect(filtersLabel(0, false)).toBe("Filters");
     expect(filtersLabel(2, false)).toBe("Filters · 2 on");
-    expect(filtersLabel(0, true)).toBe("Filters · with disputed");
-    expect(filtersLabel(1, true)).toBe("Filters · 1 on, with disputed");
+    expect(filtersLabel(0, true)).toBe("Filters · with not confirmed");
+    expect(filtersLabel(1, true)).toBe("Filters · 1 on, with not confirmed");
   });
 
   it("words the note on calls not followed, and has none when every call was followed", () => {
@@ -750,14 +751,14 @@ describe("call cards", () => {
     expect(within(level).getByText(/^2 possible calls are hidden/)).toBeTruthy();
     // The File level's graph has no link either, and says why.
     await user.click(screen.getByRole("radio", { name: "File" }));
-    expect(await screen.findByText("No confirmed link to this symbol.")).toBeTruthy();
-    expect(screen.queryByText("Nothing calls, reads or tests this symbol.")).toBeNull();
+    expect(await screen.findByText("No confirmed link to this.")).toBeTruthy();
+    expect(screen.queryByText("Nothing calls, reads or tests this.")).toBeNull();
     await user.click(screen.getByRole("radio", { name: "Function" }));
     const again = await screen.findByRole("region", { name: "Function level" });
     await user.click(within(again).getByRole("button", { name: "Show it" }));
     expect(await screen.findByRole("region", { name: "Called by · 1" })).toBeTruthy();
     expect(screen.queryByText(/possible caller is hidden/)).toBeNull();
-    expect(screen.getByRole("button", { name: /with disputed/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /with not confirmed/ })).toBeTruthy();
   });
 
   it("says so in the inspector's lists and the code of each use too, both ways", async () => {
@@ -765,7 +766,7 @@ describe("call cards", () => {
     setup(`/explorer?symbol=${encodeURIComponent(ID)}&view=graph`, { doubted: true });
     const inspector = await screen.findByRole("complementary", { name: "Inspector" });
     await openTab(user, inspector, /^Relations/);
-    expect(await within(inspector).findByText("No confirmed relations found by the index yet.")).toBeTruthy();
+    expect(await within(inspector).findByText("No confirmed relations found yet.")).toBeTruthy();
     expect(within(inspector).getByText(/^1 possible caller is hidden/)).toBeTruthy();
     expect(within(inspector).getByText(/^2 possible calls are hidden/)).toBeTruthy();
     await openTab(user, inspector, "References");
@@ -805,7 +806,7 @@ describe("call cards", () => {
     setup(`/explorer?symbol=${encodeURIComponent(ID)}&view=graph`, { doubted: true });
     await screen.findByText("No confirmed caller.");
     await user.keyboard("f");
-    await user.click(await screen.findByRole("button", { name: /^Symbols/ }));
+    await user.click(await screen.findByRole("button", { name: /^Kinds/ }));
     await user.click(await screen.findByRole("checkbox", { name: "Functions" }));
     await user.keyboard("{Escape}");
     const level = screen.getByRole("region", { name: "Function level" });
@@ -818,16 +819,18 @@ describe("call cards", () => {
     const { requests } = setup(`/explorer?symbol=${encodeURIComponent(ID)}&view=graph`, { doubted: true });
     const inspector = await screen.findByRole("complementary", { name: "Inspector" });
     await openTab(user, inspector, "Flows");
-    const panel = await within(inspector).findByRole("region", { name: "Flows through this symbol" });
+    const panel = await within(inspector).findByRole("region", { name: "Flows through this" });
     expect(
-      await within(panel).findByText("No confirmed flow from an entry point reaches this symbol within 3 calls."),
+      await within(panel).findByText("No confirmed flow from where the program starts reaches this within 3 calls."),
     ).toBeTruthy();
     const asked = () => requests.filter((u) => u.pathname.endsWith("/flows/trace")).at(-1)?.searchParams;
     expect(asked()?.get("include_disputed")).toBeNull();
     await user.click(within(panel).getByRole("button", { name: "Show it" }));
     await waitFor(() => expect(asked()?.get("include_disputed")).toBe("true"));
     expect(asked()?.get("min_confidence")).toBe("low");
-    expect(await within(panel).findByText("No entry point reaches this symbol within 3 calls.")).toBeTruthy();
+    expect(
+      await within(panel).findByText("No place where the program starts reaches this within 3 calls."),
+    ).toBeTruthy();
     expect(within(panel).queryByText(/possible caller/)).toBeNull();
   });
 
@@ -848,7 +851,7 @@ describe("call cards", () => {
     setup(`/explorer?symbol=${encodeURIComponent(ID)}&view=graph`);
     await screen.findByRole("region", { name: /^Called by/ });
     await user.keyboard("f");
-    await user.click(await screen.findByRole("button", { name: /^Symbols/ }));
+    await user.click(await screen.findByRole("button", { name: /^Kinds/ }));
     await user.click(await screen.findByRole("checkbox", { name: "Functions" }));
     expect(await screen.findByText("The filters hide its callers.")).toBeTruthy();
     expect(screen.queryByText("No caller found.")).toBeNull();

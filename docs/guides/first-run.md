@@ -118,13 +118,14 @@ screen, or open **Help** in the top bar for all of them.
   draws its callers, callees, references and tests, one to three steps away.
 - The **inspector** beside it lists the symbol's references, call tree, relations, tests, notes and
   history, and its Run tab calls the function with inputs you choose.
-- **Tests**, **Changes**, **Errors**, **Flows**, **Impact** and **Project stats** each have a screen of
-  their own.
+- **Flows**, **Tests**, **Changes** (what you changed, and what it affects), **Errors** and **Project stats**
+  each have a screen of their own.
 
-Every edge carries a confidence. **High** means the code says so directly. **Medium** means a name was
-resolved through the file's imports. **Low** means a name was matched alone. Use the Confidence filter to
-hide guesses. For Python, Jedi checks calls after each index pass. Edges that Jedi does not confirm are
-hidden unless you turn on "show disputed".
+Some links are less sure than others. A link with no label is sure: the code says so directly, or a closer
+check confirmed it. **Likely** means the name was followed through the file's imports. **A guess** means only
+the name matched. Use the How sure filter (under **Options**, then **Filters**) to hide guesses. For Python,
+Jedi checks calls after each index pass. Calls that Jedi does not confirm are hidden unless you turn on
+"Show calls that are not confirmed". Agents and the command line see the same levels as high, medium and low.
 
 ## 4. Let it run your tests (optional)
 
