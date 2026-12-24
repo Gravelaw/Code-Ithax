@@ -975,10 +975,9 @@ describe("errors", () => {
     const ys = (d: string | null | undefined) => [...(d ?? "").matchAll(/(?:M|, )\S+ ([\d.]+)/g)].map((m) => m[1]);
     const left = ys(lines[3]?.getAttribute("d"));
     expect(new Set(left).size).toBe(1);
-    // a and b call each other: the call back starts below the middle of b, clear of the lines and heads there.
-    const rowOf = (name: RegExp) =>
-      Number(within(figure).getByRole("button", { name }).closest("foreignObject")?.getAttribute("y"));
-    expect(Number(ys(lines[1]?.getAttribute("d"))[0])).toBe(rowOf(/^2 function b/) + 14 + 9);
+    // b back up to a leaves b's right side in its middle and enters a's, clear of where a's line to c starts.
+    const back = ys(lines[1]?.getAttribute("d"));
+    expect(Number(back.at(-1)) - Number(ys(lines[2]?.getAttribute("d"))[0])).toBe(9);
     // a to b runs straight down to the next step; b back up to a and a past b to c loop out to the right.
     expect(lines.map((l) => (l.getAttribute("d") ?? "").includes(" C"))).toEqual([false, true, true, true]);
   });

@@ -5,7 +5,7 @@ import { ToggleButton } from "react-aria-components";
 import { must, useApi } from "../../api.tsx";
 import { RESOLVER_WORDS } from "../explorer/Evidence.tsx";
 import { edgePath } from "../explorer/FocusGraph.tsx";
-import { EdgeHeads, EdgeKey, edgeClass, SURENESS, spread } from "../explorer/focus/edges.tsx";
+import { EdgeHeads, EdgeKey, edgeClass, SURENESS, sides, spread } from "../explorer/focus/edges.tsx";
 import { SIZE } from "../explorer/focus/layout.ts";
 import { ScrollCanvas } from "../ScrollCanvas.tsx";
 import { num, plural } from "../words.ts";
@@ -72,9 +72,9 @@ export function ErrorPath(props: { ws: string; id: string; suspects: number; onO
   // A call to the next step runs straight down and enters at the top; any other call between steps (back up in a
   // recursion, or past a step) loops out to the right.
   const down = (e: Edge) => at.get(e.src)?.role === "path" && (stepOf.get(e.dst) ?? 0) === (stepOf.get(e.src) ?? 0) + 1;
-  const sideOf = (l: (typeof lines)[number]) =>
-    down(l.edge) ? "top" : l.a.column !== l.b.column && l.a.x <= l.b.x ? "left" : "right";
-  const offs = spread(lines.map((l) => ({ ...l, side: sideOf(l) })));
+  const offs = spread(
+    lines.map((l) => ({ ...l, ...(down(l.edge) ? { out: "bottom", into: "top" } : sides(l.a, l.b)) })),
+  );
   const last = g?.path[g.path.length - 1];
   /** A box's name: what it shows, in that order (2.5.3, label in name), then the details in words. */
   const words = (n: ErrorGraph["nodes"][number]) => {

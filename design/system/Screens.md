@@ -198,8 +198,8 @@ the inspector ("Fixed it? Re-index to check"). Empty state: "All 412 files are f
   Built: the Test map as the Tests screen's Map view (`GET /tests/map`), not in the Explorer's mode
   control, so a test picked on the map runs from the Tests inspector beside it: a folder or file field, tests on
   the left placed by the mean row of what they test, the functions on the right in path order, one line
-  per link coloured by its test's last result (live as each `tests.result` arrives; a dashed line is a
-  low-confidence link), a function's dot its worst test's result or an outline with "no test"; hover or
+  per link coloured by its test's last result (live as each `tests.result` arrives; a thick
+  line is a confirmed link, a thin one likely, a dashed one a guess), a function's dot its worst test's result or an outline with "no test"; hover or
   focus lights an item's lines and the items at their other ends; a test opens in the inspector, a
   function on the Explorer; "Show as table" lists the links (test, result, function, linked by,
   confidence).
