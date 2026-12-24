@@ -25,7 +25,7 @@ const USES: [string, string, number][] = [
 ];
 const RUN = "py:app/a.py:run";
 
-function setup(at = "/overview", opts: { fail?: string; capped?: boolean } = {}) {
+function setup(at = "/overview", opts: { fail?: string; capped?: boolean; lines?: number } = {}) {
   const asked: URL[] = [];
   const sym = (id: string, name: string, kind: string) => ({
     id,
@@ -67,13 +67,15 @@ function setup(at = "/overview", opts: { fail?: string; capped?: boolean } = {})
         return { path, items: [module] };
       }
       if (p === "/source") {
-        const total = q.get("path") === "app/a.py" ? LINES + 5 : 2;
+        const total = q.get("path") === "app/a.py" ? (opts.lines ?? LINES + 5) : 2;
+        const start = Number(q.get("start"));
         const end = Math.min(Number(q.get("end")), total);
-        const lines = Array.from({ length: end }, (_, i) => (i === 0 ? "def run():" : `    x${i + 1} = 1`));
+        const lines = Array.from({ length: end - start + 1 }, (_, i) => (start + i === 1 ? "def run():" : "    x = 1"));
+        if (lines.length > 5000) throw new Error("the server gives 5,000 lines at most");
         return {
           path: q.get("path"),
           lang: "py",
-          start_line: 1,
+          start_line: start,
           end_line: end,
           total_lines: total,
           lines,
@@ -251,6 +253,8 @@ describe("a picked box's details on the Overview (VIEW-01; owner, 2026-12-24)", 
     await user.click(within(await details("app")).getByRole("button", { name: "Show its files on the map" }));
     expect(await box(/^a\.py 1 file/)).toBeTruthy();
     expect(screen.getByText(/^Click a file to see its code/)).toBeTruthy();
+    const files = screen.getByRole("figure", { name: "Dependencies between files" });
+    await waitFor(() => expect(document.activeElement).toBe(files));
   });
 
   it("opens a folded inspector for a click, but not before a double click could have come", async () => {
@@ -302,6 +306,44 @@ describe("a picked box's details on the Overview (VIEW-01; owner, 2026-12-24)", 
     const row = await screen.findByRole("row", { name: /^app lib/ });
     await user.click(within(row).getByRole("button", { name: "lib" }));
     expect(await details("lib")).toBeTruthy();
+  });
+
+  it("counts a cluster's uses in the whole project, also of one that is hidden, whose details still open", async () => {
+    const user = userEvent.setup();
+    localStorage.setItem("codeithax.overview.hidden.w1", JSON.stringify(["cluster:c2"]));
+    setup("/overview?level=cluster");
+    await user.click(await box(/^core 2 files/));
+    const panel = await details("core");
+    expect(await rows(panel, "Uses")).toEqual(["other5 uses"]);
+    await user.click(within(panel).getByRole("button", { name: /^other/ }));
+    expect(await rows(await details("other"), "Used by")).toEqual(["core5 uses"]);
+  });
+
+  it("loads a file longer than the server gives at once part by part", async () => {
+    const user = userEvent.setup();
+    const { asked } = setup("/overview?path=app", { lines: 6000 });
+    await user.click(await box(/^a\.py 1 file/));
+    const panel = await details("app/a.py");
+    await user.click(await within(panel).findByRole("button", { name: /^Show more/ }));
+    await within(panel).findByRole("button", { name: "Show more (800 of 6,000 lines)" });
+    const parts = asked.filter((u) => u.pathname.endsWith("/source")).map((u) => u.searchParams);
+    expect(parts.map((q) => [q.get("start"), q.get("end")])).toEqual([
+      ["1", "400"],
+      ["401", "800"],
+    ]);
+  });
+
+  it("keeps the code in view when more of it cannot be loaded", async () => {
+    const user = userEvent.setup();
+    const opts: { fail?: string } = {};
+    setup("/overview?path=app", opts);
+    await user.click(await box(/^a\.py 1 file/));
+    const panel = await details("app/a.py");
+    const more = await within(panel).findByRole("button", { name: /^Show more/ });
+    opts.fail = "/source";
+    await user.click(more);
+    expect(await within(panel).findByText("Could not load more of the code. disk full")).toBeTruthy();
+    expect(within(panel).getByRole("list", { name: "Code of app/a.py" })).toBeTruthy();
   });
 
   it("says a file past the server's cap was not counted, never that it uses nothing", async () => {

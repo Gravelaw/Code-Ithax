@@ -73,7 +73,6 @@ const SETTLE = 500;
 const BUSY = 40;
 /** Ctrl+wheel distance for one zoom step: one mouse-wheel notch (about 100), or a few pinch events. */
 const WHEEL_STEP = 50;
-const NO_LINKS: Link[] = [];
 /** In a larger drawing a zoom, and a line's look, change at once: each frame would take too long (NFR-04). */
 const LIVELY = 300;
 
@@ -568,6 +567,8 @@ export function OverviewScreen() {
   // The picked box's details, in the inspector (owner, 2026-12-24).
   const node = selected !== undefined ? graph.data?.nodes.find((x) => x.id === selected) : undefined;
   const intoPanel = useRef(false);
+  /** The view that focus leaves for the drawing of the next one. */
+  const intoMap = useRef<string>(undefined);
   const [settled, setSettled] = useState<string>();
   useEffect(() => {
     if (selected === undefined) return setSettled(undefined);
@@ -575,13 +576,25 @@ export function OverviewScreen() {
     return () => clearTimeout(wait);
   }, [selected]);
   const toBox = (id: string, of: Level) => {
-    const onMap = of === level && at.has(id);
     // The pressed row goes with its box's details: focus goes on to those of the next, or to the folder opened.
-    if (onMap || of === "file") intoPanel.current = true;
-    else focusNext.current = "drawing";
-    if (onMap) setPick({ view: viewKey, id });
-    else openPath({ path: id === "." ? "" : id, folder: of === "folder" });
+    const known = of === level && graph.data?.nodes.some((n) => n.id === id);
+    if (of === "folder" && !known) intoMap.current = viewKey;
+    else intoPanel.current = true;
+    // One hidden here has its details all the same.
+    if (known) setPick({ view: viewKey, id });
+    else if (of === "cluster") {
+      const all: View = { prefix: "", level: "cluster", direct: false, cluster: undefined };
+      setTrail([...trail, here]);
+      showView(all);
+      setPick({ view: keyOf(all), id });
+    } else openPath({ path: id === "." ? "" : id, folder: of === "folder" });
   };
+  useEffect(() => {
+    // Another view's drawing, once it is there.
+    if (intoMap.current === undefined || intoMap.current === viewKey || !drawn) return;
+    intoMap.current = undefined;
+    (canvasRef.current?.querySelector("figure") ?? viewToggleRef.current)?.focus();
+  });
   useEffect(() => {
     if (!intoPanel.current || !node) return;
     intoPanel.current = false;
@@ -592,8 +605,10 @@ export function OverviewScreen() {
   const onBox = useCallback((id: string, of: Level) => toBoxRef.current(id, of), []);
   const openPicked = useCallback(() => {
     const n = selected === undefined ? undefined : at.get(selected);
-    if (n) openRef.current(n);
-  }, [selected, at]);
+    if (!n) return;
+    intoMap.current = viewKey; // the pressed button goes
+    openRef.current(n);
+  }, [selected, at, viewKey]);
   const closeBox = useCallback(() => {
     focusNext.current = "drawing"; // its Close button goes
     setPick({ view: "" });
@@ -663,7 +678,6 @@ export function OverviewScreen() {
                 box={node}
                 level={level}
                 confidence={minConfidence}
-                drawn={drawn?.links ?? NO_LINKS}
                 names={names}
                 root={ROOT}
                 onBox={onBox}

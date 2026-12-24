@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { memo, type ReactNode, useEffect, useRef, useState } from "react";
 import { SelectionIndicator, Tab, TabList, TabPanel, Tabs } from "react-aria-components";
@@ -11,7 +11,7 @@ import { SymbolInspector } from "../explorer/SymbolInspector.tsx";
 import { useFiles } from "../files/FilesPane.tsx";
 import { MarkedLines } from "../MarkedCode.tsx";
 import { langName, num, plural } from "../words.ts";
-import { type Link, mergeEdges } from "./layout.ts";
+import { mergeEdges } from "./layout.ts";
 
 type Level = "folder" | "file" | "cluster";
 type Confidence = "low" | "medium" | "high";
@@ -53,35 +53,38 @@ type RelationsProps = {
   id: string;
   level: Level;
   confidence: Confidence;
-  /** The lines drawn, for a cluster. */
-  drawn: Pick<Link, "src" | "dst" | "count" | "kinds">[];
   name: (id: string) => string;
   onBox: (id: string, level: Level) => void;
 };
 
-/** What a folder, file or cluster uses and what uses it, most uses first. Of a folder or file, in the whole
- * project: the drawing leaves out what is outside the folder it shows. */
-function Relations({ ws, id, level, confidence, drawn, name, onBox }: RelationsProps) {
+/** What a folder, file or cluster uses and what uses it, most uses first. In the whole project: the drawing
+ * leaves out what is hidden or outside the folder it shows. */
+function Relations({ ws, id, level, confidence, name, onBox }: RelationsProps) {
   const api = useApi();
   const whole = useQuery({
     queryKey: ["modules", ws, "whole", level, confidence],
-    enabled: level !== "cluster",
     queryFn: async () => {
       const query = { prefix: "", level, min_confidence: confidence, limit: MOST };
       const data = must((await api.GET("/api/v1/ws/{ws}/graph/modules", { params: { path: { ws }, query } })).data);
-      return { ids: new Set(data.nodes.map((n) => n.id)), links: mergeEdges(data.edges), truncated: data.truncated };
+      return {
+        names: new Map(data.nodes.map((n) => [n.id, n.name])),
+        links: mergeEdges(data.edges),
+        truncated: data.truncated,
+      };
     },
   });
   if (whole.isError) return <p className="cx-empty">Could not load what it uses. {whole.error.message}</p>;
-  if (level !== "cluster" && !whole.data) return <p className="cx-empty cx-wait">Loading what it uses.</p>;
-  if (whole.data?.truncated && !whole.data.ids.has(id))
+  if (!whole.data) return <p className="cx-empty cx-wait">Loading what it uses.</p>;
+  const { names, links, truncated } = whole.data;
+  // A cluster that is not on the drawing has its name from here.
+  const label = (x: string) => (name(x) === x ? (names.get(x) ?? x) : name(x));
+  if (truncated && !names.has(id))
     return (
       <p className="cx-empty">
         Not counted for this {level}: only the {num(MOST)} {level}s with the most symbols are. Open one of its symbols
         for what that uses.
       </p>
     );
-  const links = whole.data?.links ?? drawn;
   const list = (title: string, none: string, mine: typeof links, other: "src" | "dst") => (
     <Rows
       title={title}
@@ -95,7 +98,7 @@ function Relations({ ws, id, level, confidence, drawn, name, onBox }: RelationsP
             title={l.kinds.join(", ")}
             onClick={() => onBox(l[other], level)}
           >
-            <span className="cx-mono">{name(l[other])}</span>
+            <span className="cx-mono">{label(l[other])}</span>
             <span className="cx-faint">{plural(l.count, "use")}</span>
           </button>
         </li>
@@ -116,7 +119,7 @@ function Relations({ ws, id, level, confidence, drawn, name, onBox }: RelationsP
         links.filter((l) => l.dst === id),
         "src",
       )}
-      {whole.data?.truncated && (
+      {truncated && (
         <p className="cx-faint">
           Counted among the {num(MOST)} {level}s with the most symbols.
         </p>
@@ -128,24 +131,30 @@ function Relations({ ws, id, level, confidence, drawn, name, onBox }: RelationsP
 /** A file's code from its first line, each name a way to its definition. */
 function FileCode({ ws, path, onSymbol }: { ws: string; path: string; onSymbol: (id: string) => void }) {
   const api = useApi();
-  const [end, setEnd] = useState(LINES);
-  const source = useQuery({
-    queryKey: ["source", ws, path, 1, end],
-    // The lines in view stay while more of them load.
-    placeholderData: (previous, query) => (query?.queryKey[2] === path ? previous : undefined),
-    queryFn: async () =>
-      must(
-        (await api.GET("/api/v1/ws/{ws}/source", { params: { path: { ws }, query: { path, start: 1, end } } })).data,
-      ),
+  // In parts of their own, as the server gives at most 5,000 lines at a time.
+  const source = useInfiniteQuery({
+    queryKey: ["source", ws, path, "parts"],
+    initialPageParam: 1,
+    queryFn: async ({ pageParam: start }) => {
+      const query = { path, start, end: start + LINES - 1 };
+      return must((await api.GET("/api/v1/ws/{ws}/source", { params: { path: { ws }, query } })).data);
+    },
+    getNextPageParam: (last) => (last.end_line < last.total_lines ? last.end_line + 1 : undefined),
   });
   const { note, goTo } = useDefinition(ws, { id: path, path }, onSymbol);
-  if (source.isError) return <p className="cx-empty">Could not load the code. {source.error.message}</p>;
-  if (!source.data) return <p className="cx-empty cx-wait">Loading the code.</p>;
-  const { lines, total_lines: total, stale } = source.data;
+  if (source.isError && !source.data)
+    return <p className="cx-empty">Could not load the code. {source.error.message}</p>;
+  const parts = source.data?.pages ?? [];
+  const last = parts.at(-1);
+  if (!last) return <p className="cx-empty cx-wait">Loading the code.</p>;
+  const lines = parts.flatMap((p) => p.lines);
+  const total = last.total_lines;
   if (total === 0) return <p className="cx-empty">This file is empty.</p>;
   return (
     <>
-      {stale && <p className="cx-faint">The file changed since it was indexed: lines may be off.</p>}
+      {parts.some((p) => p.stale) && (
+        <p className="cx-faint">The file changed since it was indexed: lines may be off.</p>
+      )}
       <p className="cx-faint">Click a name to go to its definition.</p>
       {note && <p role="status">{note}</p>}
       <MarkedLines
@@ -157,12 +166,13 @@ function FileCode({ ws, path, onSymbol }: { ws: string; path: string; onSymbol: 
         onName={goTo}
         scroll
       />
-      {lines.length < total && (
+      {source.isError && <p role="status">Could not load more of the code. {source.error.message}</p>}
+      {source.hasNextPage && (
         <button
           type="button"
           className="cx-button"
-          disabled={source.isPlaceholderData}
-          onClick={() => setEnd(end + LINES)}
+          disabled={source.isFetchingNextPage}
+          onClick={() => void source.fetchNextPage()}
         >
           Show more ({num(lines.length)} of {num(total)} lines)
         </button>
@@ -272,7 +282,6 @@ export const BoxPanel = memo(function BoxPanel(props: {
   box: { id: string; files: number; symbols: number };
   level: Level;
   confidence: Confidence;
-  drawn: RelationsProps["drawn"];
   names: Map<string, string>;
   /** The name of the "." box. */
   root: string;
@@ -295,16 +304,7 @@ export const BoxPanel = memo(function BoxPanel(props: {
   }, [steps.length]);
   const name = (id: string) => props.names.get(id) ?? (id === "." ? props.root : id);
   const relations = (id: string, of: Level) => (
-    <Relations
-      key={id}
-      ws={ws}
-      id={id}
-      level={of}
-      confidence={props.confidence}
-      drawn={of === level ? props.drawn : []}
-      name={name}
-      onBox={props.onBox}
-    />
+    <Relations key={id} ws={ws} id={id} level={of} confidence={props.confidence} name={name} onBox={props.onBox} />
   );
   const file = (path: string) => (
     <FileDetails key={path} ws={ws} path={path} onSymbol={onSymbol} relations={relations(path, "file")} />
