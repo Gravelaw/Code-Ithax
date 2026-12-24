@@ -1,0 +1,74 @@
+/* A flow as a story (ADPT-02): the bar stays while the code under it scrolls, so Next is always in one place. */
+.cx-story {
+  max-width: 60rem;
+}
+/* It takes the focus when the link that opened a step is gone; it is a place, not a control. */
+.cx-story:focus {
+  outline: none;
+}
+.cx-story-bar {
+  position: sticky;
+  top: calc(-1 * var(--space-6)); /* over the main pane's padding, or the code would show above the bar */
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  padding: var(--space-2) 0;
+  border-bottom: 1px solid var(--soft);
+  background: var(--ground);
+}
+.cx-story-bar .cx-button {
+  margin: 0;
+}
+.cx-story-bar .cx-link {
+  margin-left: auto;
+}
+.cx-button[aria-disabled="true"] {
+  opacity: 0.6;
+  cursor: default;
+}
+.cx-story-way {
+  margin-top: var(--space-3);
+  overflow-wrap: anywhere;
+}
+.cx-story-call {
+  overflow-x: auto;
+}
+.cx-story-name {
+  overflow-wrap: anywhere;
+}
+/* The steps a line leads to stand at its right, or under it when its code leaves them no room. */
+.cx-story .cx-reading-line {
+  display: flex;
+  flex-wrap: wrap;
+  row-gap: 0;
+}
+.cx-story .cx-reading-no {
+  width: 3.5em;
+}
+.cx-story .cx-reading-text {
+  box-sizing: border-box;
+  max-width: calc(100% - 3.5em - 6px - 2 * var(--space-2)); /* beside its number, never under it */
+}
+.cx-story .cx-reading-line:has(.cx-story-next) {
+  background: var(--accent-soft);
+}
+.cx-story-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-3);
+  margin-left: auto;
+}
+.cx-story-next {
+  font-weight: var(--type-label-weight);
+}
+/* With the panes stacked the page scrolls, not the main pane, so the bar holds on to the window. */
+@media (max-width: 900px) {
+  .cx-shell .cx-main:has(.cx-story) {
+    overflow: visible;
+  }
+  .cx-story-bar {
+    top: 0;
+  }
+}

@@ -1,7 +1,7 @@
 import { ApiError, type components } from "@codeithax/api-client";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { getRouteApi, useNavigate } from "@tanstack/react-router";
-import { useState } from "react";
+import { useMemo, useRef } from "react";
 import { Button } from "react-aria-components";
 import { must, useApi } from "../api.tsx";
 import { useWorkspace } from "../workspace.ts";
@@ -9,11 +9,12 @@ import { among, useAddress } from "./address.ts";
 import { ENTRY_WORD, entryKey } from "./entry.ts";
 import { FolderChip } from "./FolderChip.tsx";
 import { useFilesSide, useFollow } from "./files/FilesPane.tsx";
+import { FlowStory } from "./flows/FlowStory.tsx";
+import { type Flow, type Story, storyOf } from "./flows/story.ts";
 import { Panes } from "./Panes.tsx";
 import { Segmented } from "./Segmented.tsx";
 import { num, plural } from "./words.ts";
 
-export type Flow = components["schemas"]["FlowOut"];
 type Page = components["schemas"]["EntriesOut"];
 
 const route = getRouteApi("/flows");
@@ -46,57 +47,65 @@ export function handedOn(flow: Flow): Set<string> {
   return new Set(flow.edges.filter((e) => e.passed && !called.has(e.dst)).map((e) => e.dst));
 }
 
-/** The flow from one entry point, a few calls deep, each step marked when a test's coverage ran it. */
-export function FlowView({
-  ws,
-  entry,
-  step,
-  onStep,
-}: {
-  ws: string;
-  entry: string;
-  /** The step picked (the Flows screen keeps it, so Files can show it as picked). */
-  step?: string;
-  onStep: (id: string) => void;
-}) {
+const DEPTHS = [1, 2, 3, 4, 5];
+const USUAL_DEPTH = 3;
+
+/** The flow from one entry point, a few calls deep. */
+function useFlow(ws: string, entry: string | undefined, depth: number) {
   const api = useApi();
-  const navigate = useNavigate();
-  const [depth, setDepth] = useState(3);
-  const trace = useQuery({
+  return useQuery({
     queryKey: ["flow-trace", ws, entry, depth],
+    enabled: Boolean(ws && entry),
     queryFn: async () =>
-      must((await api.GET("/api/v1/ws/{ws}/flows/trace", { params: { path: { ws }, query: { entry, depth } } })).data),
+      must(
+        (
+          await api.GET("/api/v1/ws/{ws}/flows/trace", {
+            params: { path: { ws }, query: { entry: entry ?? "", depth } },
+          })
+        ).data,
+      ),
   });
+}
+
+/** The steps of the flow being read, in the story's order, each marked when a test's coverage ran it. */
+function FlowSteps({
+  trace,
+  story,
+  n,
+  onScene,
+  depth,
+  onDepth,
+}: {
+  trace: ReturnType<typeof useFlow>;
+  story: Story | undefined;
+  /** The step shown in the main pane. */
+  n: number;
+  onScene: (scene: number) => void;
+  depth: number;
+  onDepth: (depth: number) => void;
+}) {
+  const navigate = useNavigate();
   const flow = trace.data?.flows[0];
   const passed = flow ? handedOn(flow) : new Set<string>();
   return (
     <section aria-label="Flow">
       <label className="cx-field-label">
         Calls deep
-        <select className="cx-input" value={depth} onChange={(e) => setDepth(Number(e.target.value))}>
-          {[1, 2, 3, 4, 5].map((d) => (
+        <select className="cx-input" value={depth} onChange={(e) => onDepth(Number(e.target.value))}>
+          {DEPTHS.map((d) => (
             <option key={d} value={d}>
               {d}
             </option>
           ))}
         </select>
       </label>
-      {trace.isError &&
-        (trace.error instanceof ApiError && trace.error.problem.status === 404 ? (
-          <p className="cx-empty">This entry point is no longer in the index.</p>
-        ) : (
-          <p className="cx-empty">Could not trace the flow. {trace.error.message}</p>
-        ))}
-      {trace.data && !flow && <p className="cx-empty">No flow starts at this entry point.</p>}
-      {flow && (
+      {flow && story && (
         <>
           <p>
             <span className="cx-tag">{ENTRY_WORD[flow.entry.kind] ?? flow.entry.kind}</span>{" "}
             <span className="cx-mono">{flow.entry.name}</span>
             <span className="cx-faint">
-              {" "}
-              · {flow.entry.framework}
-              {flow.entry.detail ? ` · ${flow.entry.detail}` : ""}
+              {[flow.entry.framework, flow.entry.detail].filter(Boolean).map((w) => ` · ${w}`)}
             </span>
           </p>
           <p className="cx-faint">
@@ -106,26 +115,22 @@ export function FlowView({
             {trace.data?.truncated ? " Cut at 2,000 steps: lower the depth to see a whole flow." : ""}
           </p>
           <p className="cx-faint">
-            Click a step to find its file in Files; double-click it to open it in the Explorer.
+            Each step is called by the one above it that is further left. Click one to read it; double-click opens it in
+            the Explorer.
             {passed.size > 0 && " “Handed on by name”: the function is given to another one, which calls it later."}
           </p>
           <ol className="cx-rel-list" aria-label="Steps">
-            {flow.steps.map((s) => (
-              <li key={s.id} style={{ paddingLeft: `calc(${s.depth} * var(--space-3))` }}>
+            {story.scenes.map(({ step: s, depth: inside }, i) => (
+              <li key={s.id} style={{ paddingLeft: `calc(${Math.min(inside, 8)} * var(--space-3))` }}>
                 <button
                   type="button"
                   className="cx-edge-row"
-                  aria-pressed={s.id === step}
-                  title={`${s.id}\nDouble-click or Enter opens it in the Explorer.`}
-                  onClick={() => onStep(s.id)}
+                  aria-current={i === n ? "step" : undefined}
+                  title={s.id}
+                  onClick={() => onScene(i)}
                   onDoubleClick={() => navigate({ to: "/explorer", search: { symbol: s.id } })}
-                  onKeyDown={(e) => {
-                    if (e.key !== "Enter") return;
-                    e.preventDefault();
-                    navigate({ to: "/explorer", search: { symbol: s.id } });
-                  }}
                 >
-                  <span className="cx-kind-tag">{s.kind}</span> <span className="cx-mono">{s.name}</span>{" "}
+                  <span className="cx-faint">{num(i + 1)}</span> <span className="cx-mono">{s.name}</span>{" "}
                   <span className="cx-faint">{s.path}</span>{" "}
                   {passed.has(s.id) && <span className="cx-tag">Handed on by name</span>}
                   {passed.has(s.id) && " "}
@@ -145,8 +150,8 @@ export function FlowView({
 }
 
 /** Entry points of execution flows (ADPT-02, ADR-51; Screens.md "Flows"): mains, commands, HTTP routes and
- * tests, by kind and folder or file. The inspector traces the selected one; `?entry=<id>` selects it. Filters
- * start again when the workspace changes. */
+ * tests, by kind and folder or file. The selected one (`?entry=<id>`) is read as a story in the main pane, a
+ * function at a time (`?step=<id>`), with its steps in the inspector. Filters start again when the workspace changes. */
 export function FlowsScreen() {
   const api = useApi();
   const { workspace } = useWorkspace();
@@ -184,36 +189,73 @@ export function FlowsScreen() {
   const total = entries.data?.pages[0]?.total ?? 0;
   // Files beside the list: it opens to the selected entry point while Sync is on, and a folder or file
   // picked there lists the entry points in it.
-  // The step picked in the flow: Files opens to it while Sync is on; a double click or Enter opens it in
-  // the Explorer. Another entry point starts with none.
-  const [step, setStep] = useState<{ entry?: string; id?: string }>({});
-  const picked = step.entry === selected ? step.id : undefined;
-  useFollow(ws, picked ? { symbol: picked } : selected ? { symbol: selected } : undefined);
+  const picked = useRef(false);
+  const depth = among(DEPTHS, given.depth, USUAL_DEPTH);
+  const trace = useFlow(ws, selected, depth);
+  const flow = trace.data?.flows[0];
+  const story = useMemo(() => flow && storyOf(flow), [flow]);
+  // A step that this depth does not reach reads as the first.
+  const n = Math.max(0, story?.scenes.findIndex((s) => s.step.id === given.step) ?? 0);
+  const at = story?.scenes[n]?.step.id ?? selected;
+  const onScene = (scene: number) => void set({ step: story?.scenes[scene]?.step.id }, true);
+  useFollow(ws, at ? { symbol: at } : undefined);
   const side = useFilesSide(ws, {
-    selected: picked ?? selected,
+    selected: at,
     within: prefix,
-    onPath: (p) => void set({ in: p.path }),
+    // The entry points in a folder are what a click on it asks for, also while a story is open.
+    onPath: (p) => void set({ in: p.path, entry: undefined, step: undefined }, Boolean(selected)),
   });
+  if (selected)
+    return (
+      <Panes
+        title="Flows"
+        side={side}
+        inspector={
+          <FlowSteps
+            trace={trace}
+            story={story}
+            n={n}
+            onScene={onScene}
+            depth={depth}
+            onDepth={(d) => void set({ depth: d === USUAL_DEPTH ? undefined : d })}
+          />
+        }
+      >
+        <p>
+          <button
+            type="button"
+            className="cx-link"
+            onClick={() => {
+              picked.current = false;
+              void set({ entry: undefined, step: undefined, depth: undefined }, true);
+              document.getElementById("cx-main")?.focus(); // this button goes away
+            }}
+          >
+            ← All entry points
+          </button>
+        </p>
+        {trace.isError &&
+          (trace.error instanceof ApiError && trace.error.problem.status === 404 ? (
+            <p className="cx-empty">This entry point is no longer in the index.</p>
+          ) : (
+            <p className="cx-empty">Could not trace the flow. {trace.error.message}</p>
+          ))}
+        {trace.isLoading && <p className="cx-faint cx-wait">Following the calls.</p>}
+        {trace.data && !flow && <p className="cx-empty">No flow starts at this entry point.</p>}
+        {flow && story && (
+          <FlowStory key={selected} ws={ws} flow={flow} story={story} n={n} onScene={onScene} picked={picked.current} />
+        )}
+      </Panes>
+    );
   return (
     <Panes
-      picked={selected}
       title="Flows"
       side={side}
       meta={entries.data ? `${plural(total, "entry point")}${kindWords(entries.data.pages[0]?.by_kind)}` : undefined}
-      // No inspector until an entry point is selected: an empty one only took room from the list.
-      inspector={
-        ws && selected ? (
-          <FlowView
-            key={selected}
-            ws={ws}
-            entry={selected}
-            step={picked}
-            onStep={(id) => setStep({ entry: selected, id })}
-          />
-        ) : undefined
-      }
     >
-      <p className="cx-intro">Where the code starts running. Select an entry point to follow the calls it makes.</p>
+      <p className="cx-intro">
+        Where the code starts running. Select an entry point to read what it does, a step at a time.
+      </p>
       <div className="cx-note-filters">
         <Segmented<(typeof KINDS)[number][0]>
           label="Kind"
@@ -235,8 +277,10 @@ export function FlowsScreen() {
             <button
               type="button"
               className="cx-edge-row"
-              aria-current={e.id === selected ? "true" : undefined}
-              onClick={() => set({ entry: e.id }, true)}
+              onClick={() => {
+                picked.current = true;
+                void set({ entry: e.id, step: undefined }, true);
+              }}
             >
               <span className="cx-tag">{ENTRY_WORD[e.kind] ?? e.kind}</span> <span className="cx-mono">{e.name}</span>{" "}
               <span className="cx-faint">

@@ -1066,6 +1066,9 @@ describe("explorer", () => {
     await waitFor(() => expect(history.location.pathname).toBe("/flows"));
     await waitFor(() => expect(toTop).toHaveBeenCalled()); // another screen: it opens at its top
     expect(new URLSearchParams(history.location.search).get("entry")).toBe("py:tests/test_area.py:test_total");
+    // The flow opens at the symbol it was found through, as deep as it was looked for.
+    expect(new URLSearchParams(history.location.search).get("step")).toBe("py:app/area.py:total_area");
+    expect(new URLSearchParams(history.location.search).get("depth")).toBe("1");
   });
 
   it("says when the flows through a symbol were cut, or cannot be read", async () => {

@@ -1,11 +1,11 @@
 import { createApiClient } from "@codeithax/api-client";
 import type { Entry } from "@codeithax/ui-core/views/entry.ts";
-import type { Flow } from "@codeithax/ui-core/views/Flows.tsx";
+import type { Flow } from "@codeithax/ui-core/views/flows/story.ts";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory } from "@tanstack/react-router";
 import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { App } from "../App.tsx";
 import { inFolder } from "./inFolder.ts";
 
@@ -54,6 +54,31 @@ function app(
       for (const e of all) by_kind[e.kind] = (by_kind[e.kind] ?? 0) + 1;
       return json(200, { entries: all.slice(offset, offset + limit), total: all.length, by_kind, limit, offset });
     }
+    if (p === "/api/v1/ws/w1/symbol") {
+      const id = url.searchParams.get("id") ?? "";
+      const name = id.split(":").at(-1);
+      // scale is longer than the first lines shown.
+      const end_line = name === "scale" ? 109 : 13;
+      return json(200, {
+        id,
+        name,
+        qualname: name,
+        kind: "function",
+        path: id.split(":")[1],
+        start_line: 10,
+        end_line,
+        docstring: `What ${name} is for.\n\nMore.`,
+      });
+    }
+    if (p === "/api/v1/ws/w1/source") {
+      const q = url.searchParams;
+      const start_line = Number(q.get("start"));
+      const lines = Array.from(
+        { length: Number(q.get("end")) - start_line + 1 },
+        (_, i) => `    line_${start_line + i}()`,
+      );
+      return json(200, { path: q.get("path"), start_line, lines, stale: false });
+    }
     if (p === "/api/v1/ws/w1/flows/trace") {
       const id = url.searchParams.get("entry") ?? "";
       const e = entries.find((x) => x.id === id);
@@ -93,6 +118,19 @@ function app(
   return { seen, history, client, workspaces };
 }
 
+// jsdom has none, and another step of a story scrolls to its top.
+const scrolled: string[] = [];
+beforeAll(() => {
+  Element.prototype.scrollIntoView = function (this: Element) {
+    scrolled.push(this.getAttribute("aria-label") ?? "");
+  };
+});
+afterAll(() => {
+  delete (Element.prototype as Partial<Element>).scrollIntoView;
+});
+beforeEach(() => {
+  scrolled.length = 0;
+});
 afterEach(cleanup);
 
 describe("flows", () => {
@@ -140,27 +178,114 @@ describe("flows", () => {
     expect(history.location.search).toBe("?in=app&entry=py%3Aapp%2Fweb.py%3Alist_shapes");
     const inspector = screen.getByRole("complementary", { name: "Inspector" });
     const steps = await within(inspector).findByRole("list", { name: "Steps" });
+    // The story took the list's place: it is brought into view and takes the focus the row had.
+    expect(scrolled).toEqual(["Story"]);
+    expect(document.activeElement).toBe(screen.getByRole("region", { name: "Story" }));
     expect(
       within(steps)
         .getAllByRole("button")
         .map((b) => b.textContent),
     ).toEqual([
-      "function list_shapes app/web.py Run by a test",
-      "function area app/shapes.py Run by a test",
-      "function scale app/shapes.py not run",
+      "1 list_shapes app/web.py Run by a test",
+      "2 area app/shapes.py Run by a test",
+      "3 scale app/shapes.py not run",
     ]);
     expect(within(inspector).getByText("2 of 3 steps run by a test.")).toBeTruthy();
     // One call deep: every step left was run by a test.
     await user.selectOptions(within(inspector).getByRole("combobox", { name: "Calls deep" }), "1");
     expect(await within(inspector).findByText("Every step was run by a test (2 of 2).")).toBeTruthy();
-    // A click picks a step; a double click opens it on the graph.
+    expect(history.location.search).toContain("depth=1");
+    // A click reads a step; a double click opens it on the graph.
     const step = within(inspector).getByRole("button", { name: /area app\/shapes\.py/ });
     await user.click(step);
-    expect(step.getAttribute("aria-pressed")).toBe("true");
+    expect(step.getAttribute("aria-current")).toBe("step");
     expect(history.location.pathname).toBe("/flows");
     await user.dblClick(step);
     await waitFor(() => expect(history.location.pathname).toBe("/explorer"));
     expect(new URLSearchParams(history.location.search).get("symbol")).toBe("py:app/shapes.py:area");
+  });
+
+  const [LIST, AREA, SCALE] = ["py:app/web.py:list_shapes", "py:app/shapes.py:area", "py:app/shapes.py:scale"];
+  // list_shapes calls scale on line 12, after area on line 11, which hands scale on by name.
+  const calls = [
+    { src: LIST, dst: SCALE, line: 12, passed: false },
+    { src: AREA, dst: SCALE, line: 13, passed: true },
+    { src: LIST, dst: AREA, line: 11, passed: false },
+  ];
+  const lineOf = (n: number) => screen.getAllByRole("listitem").find((li) => (li as HTMLLIElement).value === n);
+
+  it("reads a flow as a story: each function's code, how it was reached, Next and Back (ADPT-02)", async () => {
+    const user = userEvent.setup();
+    const { history } = app([entry(LIST)], `/flows?entry=${encodeURIComponent(LIST)}`, { edges: calls });
+    const story = await screen.findByRole("region", { name: "Story" });
+    const button = (name: string) => within(story).getByRole("button", { name });
+    const at = () => new URLSearchParams(history.location.search).get("step");
+    expect(within(story).getByRole("status").textContent).toBe("Step 1 of 3: list_shapes");
+    expect(within(story).getByText(/A web request to GET \/shapes starts here/)).toBeTruthy();
+    await within(story).findByRole("list", { name: "Code of list_shapes" });
+    expect(within(story).getByText("What list_shapes is for.")).toBeTruthy();
+    // Each line that calls names the step it leads to.
+    expect(lineOf(11)?.textContent).toContain("→ 2 area");
+    expect(lineOf(12)?.textContent).toContain("→ 3 scale");
+    expect(lineOf(10)?.textContent).not.toContain("→");
+    // At the start Back does nothing, and keeps the focus.
+    expect(button("Back").getAttribute("aria-disabled")).toBe("true");
+    await user.click(button("Back"));
+    expect(at()).toBeNull();
+    expect(scrolled).toEqual([]);
+
+    await user.click(button("Next"));
+    expect(at()).toBe(AREA);
+    expect(within(story).getByRole("status").textContent).toBe("Step 2 of 3: area");
+    expect(story.textContent).toContain("list_shapes calls area on line 11.");
+    expect(document.activeElement).toBe(button("Next"));
+    expect(scrolled).toEqual(["Story"]);
+    await user.click(button("Next"));
+    expect(at()).toBe(SCALE);
+    expect(story.textContent).toContain("area hands scale on by name on line 13. What it is given to calls it later.");
+    expect(button("Next").getAttribute("aria-disabled")).toBe("true");
+    // The way here goes back to a caller.
+    const way = within(story).getByRole("navigation", { name: "How the program came here" });
+    expect(way.textContent).toBe("list_shapes › area › scale");
+    // Only the first lines of long code, until the rest is asked for.
+    const code = await within(story).findByRole("list", { name: "Code of scale" });
+    expect(within(code).getAllByRole("listitem")).toHaveLength(60);
+    await user.click(button("Show all 100 lines"));
+    await waitFor(() =>
+      expect(within(within(story).getByRole("list", { name: "Code of scale" })).getAllByRole("listitem")).toHaveLength(
+        100,
+      ),
+    );
+    // The browser's Back is the step before.
+    act(() => history.back());
+    await waitFor(() => expect(within(story).getByRole("status").textContent).toBe("Step 2 of 3: area"));
+    await user.click(within(story).getByRole("link", { name: "Open in Explorer" }));
+    await waitFor(() => expect(history.location.pathname).toBe("/explorer"));
+    expect(new URLSearchParams(history.location.search).get("symbol")).toBe(AREA);
+  });
+
+  it("opens at the step in the address, says when the program is back in a caller, and goes to a step from its line", async () => {
+    const user = userEvent.setup();
+    const fork = [calls[0], calls[2]].map((e) => ({ ...e }));
+    const { history } = app(
+      [entry(LIST)],
+      `/flows?entry=${encodeURIComponent(LIST)}&step=${encodeURIComponent(SCALE)}`,
+      { edges: fork },
+    );
+    const story = await screen.findByRole("region", { name: "Story" });
+    expect(within(story).getByRole("status").textContent).toBe("Step 3 of 3: scale");
+    expect(story.textContent).toContain("Back in list_shapes, which calls scale on line 12.");
+    await user.click(within(story).getByRole("button", { name: "list_shapes" }));
+    await user.click(await within(story).findByRole("button", { name: "→ 3 scale" }));
+    expect(document.activeElement).toBe(story);
+    expect(new URLSearchParams(history.location.search).get("step")).toBe(SCALE);
+    // One call deep there is no such step: the story starts at its first.
+    await user.selectOptions(screen.getByRole("combobox", { name: "Calls deep" }), "1");
+    expect((await screen.findByText("Step 1 of 2")).textContent).toContain("list_shapes");
+    await user.click(screen.getByRole("button", { name: "← All entry points" }));
+    expect(history.location.search).toBe("");
+    expect(document.activeElement).toBe(screen.getByRole("main"));
+    expect(await screen.findByRole("list", { name: "Entry points" })).toBeTruthy();
   });
 
   it("says where each registration of a handler registered many times is", async () => {
@@ -188,6 +313,8 @@ describe("flows", () => {
     const user = userEvent.setup();
     const many = Array.from({ length: 150 }, (_, i) => entry(`py:app/web.py:r${i}`));
     const { seen } = app(many, "/flows?entry=py%3Aapp%2Fweb.py%3Agone");
+    expect(await screen.findByText("This entry point is no longer in the index.")).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "← All entry points" }));
     const list = await screen.findByRole("list", { name: "Entry points" });
     await waitFor(() => expect(within(list).getAllByRole("button")).toHaveLength(100));
     await user.click(screen.getByRole("button", { name: "Show more (100 of 150)" }));
@@ -199,8 +326,6 @@ describe("flows", () => {
       ["100", "0"],
       ["100", "100"],
     ]);
-    const inspector = screen.getByRole("complementary", { name: "Inspector" });
-    expect(await within(inspector).findByText("This entry point is no longer in the index.")).toBeTruthy();
     await user.click(within(screen.getByRole("radiogroup", { name: "Kind" })).getByRole("radio", { name: "Mains" }));
     expect(await screen.findByText(/No entry points match/)).toBeTruthy();
   });

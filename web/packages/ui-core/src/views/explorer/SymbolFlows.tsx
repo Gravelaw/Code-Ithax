@@ -8,7 +8,7 @@ import { DisputedNote, useHiddenCalls } from "./disputed.tsx";
 import { disputedParam, type Filters } from "./FocusFilters.tsx";
 
 /** The flows that reach one symbol (ADPT-02, ADR-51): one per entry point among its callers within a few
- * calls, each the shortest call path, mains first. Each flow opens on the Flows screen. Of the filters only
+ * calls, each the shortest call path, mains first. Each flow opens on the Flows screen, at this symbol. Of the filters only
  * "disputed" counts here: a flow is made of calls of medium confidence or more, or of every call with it on. */
 export function SymbolFlows({ ws, id, filters }: { ws: string; id: string; filters: Filters }) {
   const api = useApi();
@@ -52,7 +52,7 @@ export function SymbolFlows({ ws, id, filters }: { ws: string; id: string; filte
                 type="button"
                 className="cx-edge-row"
                 title={f.steps.map((s) => s.name).join(" → ")}
-                onClick={() => navigate({ to: "/flows", search: { entry: f.entry.id } })}
+                onClick={() => navigate({ to: "/flows", search: { entry: f.entry.id, step: id, depth } })}
               >
                 <span className="cx-tag">{ENTRY_WORD[f.entry.kind] ?? f.entry.kind}</span>{" "}
                 <span className="cx-mono">{f.entry.name}</span>{" "}

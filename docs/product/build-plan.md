@@ -536,6 +536,9 @@ graph lane (concepts, guided exploring), keep their own lists.
 
 1. Done (PR 409): what each screen is for and what its words mean, as tips, behind a ? and in Help (NAV-08).
 2. Done (PR 410): a five-step tutorial on the sample project, offered once and then opened from Help (NAV-08, ADR-99).
+3. Done (PR 413): Flows reads like a story, one function's code at a time with Next and Back (ADPT-02).
+4. Next: the code first on a function's page in the Explorer (VIEW-02, NFR-11).
+5. Later: watch a function run with its values, and a first screen that says where to start.
 
 ## Repository layout
 

@@ -51,7 +51,11 @@ export function useAddress<Search extends object>(search: Search, ws: string, ow
 }
 
 /** One of a parameter's known values, or the usual one when the address holds none or another. */
-export function among<V extends string>(values: readonly V[], value: string | undefined, usual: V): V {
+export function among<V extends string | number>(
+  values: readonly V[],
+  value: string | number | undefined,
+  usual: V,
+): V {
   return values.find((v) => v === value) ?? usual;
 }
 

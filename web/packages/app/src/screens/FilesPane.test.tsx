@@ -339,8 +339,9 @@ describe("the Files pane on other screens", () => {
     // The method's file and class open, and its row is picked.
     await waitFor(() => expect(row(tree, "area").getAttribute("aria-selected")).toBe("true"));
     expect(row(tree, "Shape").getAttribute("aria-expanded")).toBe("true");
-    expect(await screen.findByText(/^1 entry point\b/)).toBeTruthy();
+    // A folder asks for the entry points in it, so the list takes the story's place.
     await user.click(within(tree).getByText("app/"));
+    expect(await screen.findByText(/^1 entry point\b/)).toBeTruthy();
     await waitFor(() =>
       expect(requests.some((u) => u.pathname.endsWith("/w1/flows") && u.searchParams.get("prefix") === "app")).toBe(
         true,
@@ -579,13 +580,16 @@ describe("the Files pane on other screens", () => {
     expect(scrolled).toEqual(["Inspector", "Inspector", "Inspector"]);
   });
 
-  it("on Flows, Enter on a step opens it on the Explorer", async () => {
+  it("on Flows, Enter on a step reads it, and its link opens it on the Explorer", async () => {
     const user = userEvent.setup();
     const { history } = setup("/flows?entry=py%3Aapp%2Fapi%2Froutes.py%3Aget");
     const inspector = await screen.findByRole("complementary", { name: "Inspector" });
     const step = await within(inspector).findByRole("button", { name: /area app\/core\/model\.py/ });
     step.focus();
     await user.keyboard("{Enter}");
+    await waitFor(() => expect(step.getAttribute("aria-current")).toBe("step"));
+    expect(history.location.pathname).toBe("/flows");
+    await user.click(screen.getByRole("link", { name: "Open in Explorer" }));
     await waitFor(() => expect(history.location.pathname).toBe("/explorer"));
     expect(decodeURIComponent(history.location.search)).toContain(AREA);
   });
