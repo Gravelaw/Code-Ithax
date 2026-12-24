@@ -5,7 +5,7 @@ import { must, useApi } from "../../api.tsx";
 import type { Edge } from "../../model.ts";
 import { testName } from "../testRow.tsx";
 import { noTestsText, useTestsFound } from "../testsFound.ts";
-import { num } from "../words.ts";
+import { nameOf, num } from "../words.ts";
 import { carry, useCarried } from "./carry.ts";
 import { DisputedNote, hiddenCalls } from "./disputed.tsx";
 import { ConfidenceLegend, Evidence } from "./Evidence.tsx";
@@ -215,7 +215,7 @@ export function CallCards({
         <div className="cx-callcards-mid">
           <div ref={middle} className="cx-callcard cx-callcard-root" aria-current="true">
             <span className="cx-callcard-name">
-              <KindTag kind={s.kind} /> <strong className="cx-mono">{s.qualname}</strong>
+              <KindTag kind={s.kind} /> <strong className="cx-mono">{nameOf(s)}</strong>
             </span>
             <span className="cx-faint cx-callcard-path">
               {s.path}:{s.start_line}

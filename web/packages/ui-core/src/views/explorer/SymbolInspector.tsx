@@ -25,7 +25,7 @@ import { highlight, langOf } from "../syntax.ts";
 import { StatusDot, testName } from "../testRow.tsx";
 import { noTestsText, useTestsFound } from "../testsFound.ts";
 import { withCode } from "../withCode.tsx";
-import { num, plural } from "../words.ts";
+import { nameOf, num, plural } from "../words.ts";
 import { CallSuggestions } from "./CallSuggestions.tsx";
 import { CallTree } from "./CallTree.tsx";
 import { DisputedNote, hiddenCalls } from "./disputed.tsx";
@@ -398,7 +398,7 @@ export function SymbolInspector({
   // Each symbol opened here is a step of the trail the shell shows (Recent symbols, the status line), and
   // the location bar names it only while it is loaded here (not one that is gone from the index).
   useEffect(() => {
-    if (detail.data) visit(ws, { id: detail.data.id, name: detail.data.qualname, path: detail.data.path });
+    if (detail.data) visit(ws, { id: detail.data.id, name: nameOf(detail.data), path: detail.data.path });
     show(ws, detail.data?.id);
   }, [detail.data, ws, visit, show]);
   useEffect(() => () => show(ws, undefined), [ws, show]);
@@ -431,7 +431,7 @@ export function SymbolInspector({
           <KindTag kind={s.kind} className="cx-tag" /> {s.path}:{s.start_line}–{s.end_line}
         </p>
         <h2 className="cx-symbol-name">
-          {breakable(s.qualname)}
+          {breakable(nameOf(s))}
           <StyleLabel style={styles.get(s.id)} />
         </h2>
         {s.signature && (

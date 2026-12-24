@@ -4,6 +4,7 @@ import { Button } from "react-aria-components";
 import { must, useApi } from "../../api.tsx";
 import type { FileItem, OutlineItem } from "../../model.ts";
 import { langName, num, plural } from "../words.ts";
+import { FileCode } from "./FileCode.tsx";
 import { KindTag } from "./KindTag.tsx";
 import { OpenInEditor } from "./OpenInEditor.tsx";
 
@@ -89,14 +90,17 @@ function FolderSummary(props: { path: string; files: FileItem[]; onPick: (p: Pla
           </ul>
         </>
       )}
-      <p className="cx-faint">Pick a file to see its functions and classes, then one of them for its code and uses.</p>
+      <p className="cx-faint">Pick a file to read its code.</p>
     </section>
   );
 }
 
-/** How many symbols a file defines, at every level; the file itself (its module) is not one of them. */
-const countOf = (items: OutlineItem[]): number =>
-  items.reduce((n, s) => n + (s.kind === "module" ? 0 : 1) + countOf(s.children), 0);
+/** What is in a file, without a row for the file itself (its module). */
+export const inFile = (items: OutlineItem[]): OutlineItem[] =>
+  items.flatMap((s) => (s.kind === "module" ? [...inFile(s.children)] : [s]));
+
+/** How many symbols a file defines, at every level. */
+const countOf = (items: OutlineItem[]): number => items.reduce((n, s) => n + 1 + countOf(s.children), 0);
 
 /** Symbols with what is in each below it, down to a class's methods. */
 export function SymbolList({ items, onSelect }: { items: OutlineItem[]; onSelect: (id: string) => void }) {
@@ -115,7 +119,8 @@ export function SymbolList({ items, onSelect }: { items: OutlineItem[]; onSelect
   );
 }
 
-/** A file: its functions, classes and other symbols, each opening in the inspector. */
+/** A file: its code, which is what a click on it asks for (owner, 2026-12-24), under a folded list of what it
+ * defines, each opening in the inspector. */
 function FileSummary(props: { ws: string; file: FileItem | undefined; path: string; onSelect: (id: string) => void }) {
   const api = useApi();
   const outline = useQuery({
@@ -126,7 +131,7 @@ function FileSummary(props: { ws: string; file: FileItem | undefined; path: stri
           .data,
       ),
   });
-  const items = outline.data?.items ?? [];
+  const items = inFile(outline.data?.items ?? []);
   const count = countOf(items);
   return (
     <section className="cx-place" aria-label={`File ${props.path}`}>
@@ -134,7 +139,7 @@ function FileSummary(props: { ws: string; file: FileItem | undefined; path: stri
       <p className="cx-faint">
         {props.file ? `${langName(props.file.lang)} · ` : ""}
         {outline.data ? (
-          plural(count, "symbol")
+          `${plural(count, "function, class or other name", "functions, classes and other names")} in it`
         ) : outline.isError ? (
           "Could not load its symbols."
         ) : (
@@ -146,8 +151,13 @@ function FileSummary(props: { ws: string; file: FileItem | undefined; path: stri
         <ShowInOverview path={folderOf(props.path)} />
         <OpenInEditor ws={props.ws} target={{ path: props.path }} />
       </div>
-      {outline.data && items.length === 0 && <p className="cx-empty">No functions, classes or other symbols in it.</p>}
-      {items.length > 0 && <SymbolList items={items} onSelect={props.onSelect} />}
+      {items.length > 0 && (
+        <details className="cx-place-names">
+          <summary>What is in this file</summary>
+          <SymbolList items={items} onSelect={props.onSelect} />
+        </details>
+      )}
+      <FileCode key={props.path} ws={props.ws} path={props.path} onSymbol={props.onSelect} />
     </section>
   );
 }

@@ -111,7 +111,7 @@ describe("bookmarks", () => {
   it("lists what the address says (NAV-04)", async () => {
     const { seen } = app([mark("b1", { category: "Docs" })], "/bookmarks?category=Docs&review=true&in=lib");
     expect(await screen.findByText(/^No bookmarks match/)).toBeTruthy();
-    expect(screen.getByText("In lib")).toBeTruthy();
+    expect((screen.getByRole("combobox", { name: "Folder" }) as HTMLSelectElement).value).toBe("lib");
     expect(screen.getByRole("button", { name: "Needs review only" }).getAttribute("aria-pressed")).toBe("true");
     const asked = seen.filter((s) => s.url.pathname.endsWith("/bookmarks")).map((s) => s.url.search);
     expect(asked).toContain("?category=Docs&state=needs_review&prefix=lib");
@@ -151,7 +151,7 @@ describe("bookmarks", () => {
         .at(-1)
         ?.url.searchParams.get("prefix"),
     ).toBe("lib");
-    await user.click(screen.getByRole("button", { name: "All folders" }));
+    await user.selectOptions(screen.getByRole("combobox", { name: "Folder" }), "All folders");
     await waitFor(() => expect(within(list).getAllByRole("listitem")).toHaveLength(3));
     // Select one: the inspector edits its category and comment.
     await user.click(within(list).getByRole("button", { name: /Shape\.area/ }));

@@ -138,6 +138,7 @@ export function CommandPalette({
   ];
 
   const open = (id: string) => () => navigate({ to: "/explorer", search: { symbol: id } });
+  const openPath = (path: string) => () => navigate({ to: "/explorer", search: { in: path } });
   // Only results of the query as typed, for this workspace: never an older query's while the new one runs.
   const current = asked.symbols && text.length > 0 && text === asked.text;
   const hits = current ? (found.data ?? []) : [];
@@ -155,7 +156,7 @@ export function CommandPalette({
   for (const h of hits) if (h.kind === "module" && !paths.has(h.id)) paths.set(h.id, { ...h, symbol_id: h.id });
   const files: Item[] = [...paths.values()]
     .slice(0, PALETTE_HITS)
-    .map((f) => ({ id: `file:${f.symbol_id}`, label: f.path, detail: langName(f.lang), run: open(f.symbol_id) }));
+    .map((f) => ({ id: `file:${f.symbol_id}`, label: f.path, detail: langName(f.lang), run: openPath(f.path) }));
   const needle = asked.text.toLocaleLowerCase();
   const matching: Item[] = asked.commands ? commands.filter((c) => c.label.toLocaleLowerCase().includes(needle)) : [];
   // Several words that name no command more often describe something: Find code looks for it in the same index.

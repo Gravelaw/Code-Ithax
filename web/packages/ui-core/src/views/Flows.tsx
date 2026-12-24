@@ -7,7 +7,7 @@ import { must, useApi } from "../api.tsx";
 import { useWorkspace } from "../workspace.ts";
 import { among, useAddress } from "./address.ts";
 import { ENTRY_WORD, entryKey } from "./entry.ts";
-import { FolderChip } from "./FolderChip.tsx";
+import { FolderFilter } from "./FolderFilter.tsx";
 import { useFilesSide, useFollow } from "./files/FilesPane.tsx";
 import { FlowStory } from "./flows/FlowStory.tsx";
 import { type Flow, type Story, storyOf } from "./flows/story.ts";
@@ -215,16 +215,7 @@ export function FlowsScreen() {
   const at = story?.scenes[n]?.step.id ?? selected;
   const onScene = (scene: number) => void set({ step: story?.scenes[scene]?.step.id }, true);
   useFollow(ws, at ? { symbol: at } : undefined);
-  const side = useFilesSide(ws, {
-    selected: at,
-    within: prefix,
-    // The entry points in a folder are what a click on it asks for, also while a story is open.
-    onPath: (p) =>
-      void set(
-        { in: p.path, entry: undefined, step: undefined, depth: undefined, disputed: undefined },
-        Boolean(selected),
-      ),
-  });
+  const side = useFilesSide(ws, { selected: at });
   if (selected)
     return (
       <Panes
@@ -292,7 +283,7 @@ export function FlowsScreen() {
           options={KINDS}
           onChange={(k) => void set({ kind: k || undefined })}
         />
-        <FolderChip value={prefix} onClear={() => void set({ in: undefined })} />
+        <FolderFilter ws={ws} value={prefix} onChange={(p) => void set({ in: p || undefined })} />
       </div>
       {entries.isError && <p className="cx-empty">Could not load the entry points. {entries.error.message}</p>}
       {entries.data && items.length === 0 && (

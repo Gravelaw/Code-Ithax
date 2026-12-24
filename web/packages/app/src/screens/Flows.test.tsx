@@ -407,7 +407,7 @@ describe("flows", () => {
         .getByRole("radio", { name: "All" })
         .getAttribute("aria-checked"),
     ).toBe("true");
-    expect(screen.queryByRole("button", { name: "All folders" })).toBeNull();
+    expect((screen.getByRole("combobox", { name: "Folder" }) as HTMLSelectElement).value).toBe("");
   });
 
   it("does not ask another workspace for the folder an earlier step was in, when Back returns to it", async () => {

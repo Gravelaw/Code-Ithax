@@ -5,7 +5,7 @@ import { Button, Input, SearchField } from "react-aria-components";
 import { must, useApi } from "../api.tsx";
 import { useWorkspace } from "../workspace.ts";
 import { among, useAddress, useTyped } from "./address.ts";
-import { FolderChip } from "./FolderChip.tsx";
+import { FolderFilter } from "./FolderFilter.tsx";
 import { useFilesSide, useFollow } from "./files/FilesPane.tsx";
 import { ANCHOR, type Note, type NoteFilters, NoteView, plainLine, symbolName, useNotes } from "./notes/NoteParts.tsx";
 import { Panes } from "./Panes.tsx";
@@ -152,7 +152,7 @@ export function NotesScreen() {
   const show = among(SHOWS, given.show, "open");
   const typed = useTyped(given.find ?? "", ws, (text) => set({ find: text || undefined }));
   const search = typed.value;
-  // A folder or file picked in Files: the notes on symbols in it (the tabs count those too).
+  // The folder chosen, or the file a link names: the notes on symbols in it (the tabs count those too).
   const prefix = given.in ?? "";
   const under = prefix ? { prefix } : {};
   const notes = useNotes(ws, { ...SHOW[show], ...under });
@@ -184,7 +184,7 @@ export function NotesScreen() {
   // picked there lists the notes in it.
   const anchor = chosen?.anchor_symbol ?? undefined;
   useFollow(ws, anchor ? { symbol: anchor } : undefined);
-  const side = useFilesSide(ws, { selected: anchor, within: prefix, onPath: (p) => void set({ in: p.path }) });
+  const side = useFilesSide(ws, { selected: anchor });
   return (
     <Panes
       picked={selected}
@@ -227,7 +227,7 @@ export function NotesScreen() {
         <SearchField aria-label="Search notes" className="cx-field cx-note-search" {...typed}>
           <Input className="cx-input" placeholder="Search text, tags, authors, symbols and files" />
         </SearchField>
-        <FolderChip value={prefix} onClear={() => void set({ in: undefined })} />
+        <FolderFilter ws={ws} value={prefix} onChange={(p) => void set({ in: p || undefined })} />
       </div>
       {notes.isError && <p className="cx-empty">Could not load the notes. {notes.error.message}</p>}
       {notes.data && items.length === 0 && (

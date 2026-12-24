@@ -24,6 +24,8 @@ const sym = (id: string, name: string, kind: string) => ({
 
 const AREA = "py:app/core/model.py:Shape.area";
 const GET = "py:app/api/routes.py:get";
+/** The file itself, as the index names it. */
+const MODEL = "py:app/core/model.py:<module>";
 const when = "2026-12-11T09:00:00+00:00";
 /** A bookmark and a note on area, and one on get. */
 const MARKS = [
@@ -108,7 +110,9 @@ function setup(at: string, opts: { lateWorkspaces?: boolean; marks?: boolean } =
         const path = q.get("path") ?? "";
         if (path !== "app/core/model.py") return { path, items: [] };
         const area = { ...sym("py:app/core/model.py:Shape.area", "area", "method"), children: [] };
-        return { path, items: [{ ...sym("py:app/core/model.py:Shape", "Shape", "class"), children: [area] }] };
+        const shape = { ...sym("py:app/core/model.py:Shape", "Shape", "class"), children: [area] };
+        // As the server answers for Python: all of it stands in the file's module.
+        return { path, items: [{ ...sym(MODEL, "model", "module"), children: [shape] }] };
       }
       if (p === "/api/v1/ws/w1/graph/modules")
         return q.get("level") === "folder"
@@ -345,7 +349,7 @@ describe("the Files pane on other screens", () => {
     await waitFor(() => expect(selectedRow(tree)).toBe("▸api/"));
   });
 
-  it("on Flows, Files opens to the entry point and to a step picked; a folder picked there filters the list", async () => {
+  it("on Flows, Files opens to the entry point and to a step picked; a folder opens in the tree alone", async () => {
     const user = userEvent.setup();
     const { requests, history } = setup("/flows?entry=py%3Aapp%2Fapi%2Froutes.py%3Aget&depth=5&disputed=true");
     const tree = await screen.findByRole("treegrid", { name: "Files" });
@@ -355,17 +359,12 @@ describe("the Files pane on other screens", () => {
     // The method's file and class open, and its row is picked.
     await waitFor(() => expect(row(tree, "area").getAttribute("aria-selected")).toBe("true"));
     expect(row(tree, "Shape").getAttribute("aria-expanded")).toBe("true");
-    // A folder asks for the entry points in it, so the list takes the story's place.
-    await user.click(within(tree).getByText("app/"));
-    expect(await screen.findByText(/^1 entry point\b/)).toBeTruthy();
-    await waitFor(() =>
-      expect(requests.some((u) => u.pathname.endsWith("/w1/flows") && u.searchParams.get("prefix") === "app")).toBe(
-        true,
-      ),
-    );
-    expect(screen.getByText("In app")).toBeTruthy();
-    // The next entry point is not followed along unconfirmed calls because this one was.
-    expect(history.location.search).toBe("?in=app");
+    // A folder opens in the tree alone: the story stays.
+    const before = history.location.href;
+    await user.click(within(tree).getByText("api/"));
+    expect(row(tree, "api/").getAttribute("aria-expanded")).toBe("false");
+    expect(history.location.href).toBe(before);
+    expect(requests.some((u) => u.pathname.endsWith("/w1/flows") && u.searchParams.get("prefix"))).toBe(false);
   });
 
   it("picks on a screen only what that screen has picked, and lets a revealed method's class fold", async () => {
@@ -425,27 +424,82 @@ describe("the Files pane on other screens", () => {
   it.each([
     ["Project stats", "/stats", "/w1/stats"],
     ["Changes", "/changes", "/w1/history/uncommitted"],
-  ])("on %s, a folder picked in Files narrows the screen, and All folders widens it again", async (_, at, asked) => {
+  ])("on %s, the Folder choice narrows the screen, and All folders widens it again", async (_, at, asked) => {
     const user = userEvent.setup();
     const { requests, history } = setup(at);
-    const tree = await screen.findByRole("treegrid", { name: "Files" });
+    const folder = await screen.findByRole("combobox", { name: "Folder" });
     const prefix = () =>
       requests
         .filter((u) => u.pathname.endsWith(asked))
         .at(-1)
         ?.searchParams.get("prefix") ?? "";
-    await waitFor(() => expect(requests.some((u) => u.pathname.endsWith(asked))).toBe(true));
+    await waitFor(() => expect(within(folder).getAllByRole("option")).toHaveLength(4));
+    expect(
+      within(folder)
+        .getAllByRole("option")
+        .map((o) => o.textContent),
+    ).toEqual(["All folders", "app", "app/api", "app/core"]);
     expect(prefix()).toBe("");
-    await user.click(await within(tree).findByText("app/"));
-    expect(await screen.findByText("In app")).toBeTruthy();
+    await user.selectOptions(folder, "app");
     expect(new URLSearchParams(history.location.search).get("in")).toBe("app");
-    expect(row(tree, "app/").getAttribute("aria-selected")).toBe("true");
     await waitFor(() => expect(prefix()).toBe("app"));
-    await user.click(screen.getByRole("button", { name: "All folders" }));
-    // The button is gone; the hint in its place has the focus, not the page.
-    const hint = await screen.findByText(/^Pick a folder or file in Files/);
-    await waitFor(() => expect(document.activeElement).toBe(hint));
+    await user.selectOptions(folder, "All folders");
     expect(history.location.search).not.toContain("in=");
+  });
+
+  it.each(["/flows", "/tests", "/impact", "/changes", "/errors", "/notes", "/bookmarks", "/stats"])(
+    "on %s, a folder in Files opens and folds, and a file opens its code",
+    async (at) => {
+      const user = userEvent.setup();
+      const { history } = setup(at, { marks: true });
+      const tree = await screen.findByRole("treegrid", { name: "Files" });
+      await user.click(await within(tree).findByText("app/"));
+      expect(row(tree, "app/").getAttribute("aria-expanded")).toBe("true");
+      await user.click(within(tree).getByText("app/"));
+      expect(row(tree, "app/").getAttribute("aria-expanded")).toBe("false");
+      expect(history.location.href).toBe(at);
+      await user.click(within(tree).getByText("app/"));
+      await user.click(within(tree).getByText("core/"));
+      await user.click(within(tree).getByText("model.py"));
+      await waitFor(() => expect(history.location.href).toBe("/explorer?in=app%2Fcore%2Fmodel.py"));
+      expect(await screen.findByRole("list", { name: "Code of app/core/model.py" })).toBeTruthy();
+    },
+  );
+
+  it("on the Explorer, a file opens its code in place of an open function, named by its file", async () => {
+    const user = userEvent.setup();
+    const { history } = setup(`/explorer?symbol=${encodeURIComponent(AREA)}`);
+    const tree = await screen.findByRole("treegrid", { name: "Files" });
+    // Its method shows in Files, under its class.
+    await waitFor(() => expect(row(tree, "area").getAttribute("aria-selected")).toBe("true"));
+    expect(within(tree).queryByText("model")).toBeNull(); // no row for the module, which is the file
+    // Folders open on the way and leave the function open.
+    await user.click(within(tree).getByText("api/"));
+    expect(row(tree, "api/").getAttribute("aria-expanded")).toBe("true");
+    expect(history.location.search).toContain("symbol=");
+    await user.click(within(tree).getByText("model.py"));
+    expect(await screen.findByRole("list", { name: "Code of app/core/model.py" })).toBeTruthy();
+    expect(history.location.search).toBe("?in=app%2Fcore%2Fmodel.py");
+    // What uses the file stands beside its code, under the file's name.
+    const inspector = await screen.findByRole("complementary", { name: "Inspector" });
+    expect(await within(inspector).findByRole("heading", { name: "model.py" })).toBeTruthy();
+    const places = screen.getByRole("navigation", { name: "Location" });
+    expect(places.textContent).toBe("shapes/app/core/model.py");
+    const visits = screen.getByRole("region", { name: "Recent symbols" });
+    const recent = await within(visits).findByRole("link", { name: "model.py" });
+    expect(recent.getAttribute("href")).toBe("/explorer?in=app%2Fcore%2Fmodel.py");
+    // Each folder in the path leads up to it.
+    await user.click(within(places).getByRole("link", { name: "core" }));
+    expect(await screen.findByRole("region", { name: "Folder app/core" })).toBeTruthy();
+  });
+
+  it("a file opened as a symbol, by an older link, goes by its file's name", async () => {
+    setup(`/explorer?symbol=${encodeURIComponent(MODEL)}`);
+    const tree = await screen.findByRole("treegrid", { name: "Files" });
+    await waitFor(() => expect(row(tree, "model.py").getAttribute("aria-selected")).toBe("true"));
+    const inspector = await screen.findByRole("complementary", { name: "Inspector" });
+    expect(await within(inspector).findByRole("heading", { name: "model.py" })).toBeTruthy();
+    expect(screen.queryByText("<module>")).toBeNull();
   });
 
   it("opens Files to a linked symbol when the workspace list answers after the screen is drawn", async () => {
@@ -455,32 +509,30 @@ describe("the Files pane on other screens", () => {
     expect(row(tree, "app/").getAttribute("aria-expanded")).toBe("true");
   });
 
-  it("on Bookmarks, Files opens to the bookmark's symbol, and a folder picked there lists the bookmarks in it", async () => {
+  it("on Bookmarks, Files opens to the bookmark's symbol, and Folder lists the bookmarks in one", async () => {
     const user = userEvent.setup();
     setup("/bookmarks?mark=b1", { marks: true });
     const tree = await screen.findByRole("treegrid", { name: "Files" });
     await waitFor(() => expect(row(tree, "area").getAttribute("aria-selected")).toBe("true"));
     const list = screen.getByRole("list", { name: "Bookmarks" });
     await within(list).findByText("get");
-    await user.click(within(tree).getByText("api/"));
+    await user.selectOptions(screen.getByRole("combobox", { name: "Folder" }), "app/api");
     await waitFor(() => expect(within(list).queryByText("Shape.area")).toBeNull());
     expect(within(list).getByText("get")).toBeTruthy();
     expect(await screen.findByText("1 bookmark")).toBeTruthy();
-    expect(screen.getByText("In app/api")).toBeTruthy();
   });
 
-  it("on Notes, Files opens to the note's symbol, and a folder picked there lists the notes in it", async () => {
+  it("on Notes, Files opens to the note's symbol, and Folder lists the notes in one", async () => {
     const user = userEvent.setup();
     const { requests } = setup("/notes?note=n1", { marks: true });
     const tree = await screen.findByRole("treegrid", { name: "Files" });
     await waitFor(() => expect(row(tree, "area").getAttribute("aria-selected")).toBe("true"));
     const list = screen.getByRole("list", { name: "Notes" });
     await within(list).findByText("Route needs auth");
-    await user.click(within(tree).getByText("core/"));
+    await user.selectOptions(screen.getByRole("combobox", { name: "Folder" }), "app/core");
     await waitFor(() => expect(within(list).queryByText("Route needs auth")).toBeNull());
     expect(within(list).getByText("Area is wrong for squares")).toBeTruthy();
     expect(await screen.findByText("1 note")).toBeTruthy();
-    expect(screen.getByText("In app/core")).toBeTruthy();
     // The tab counts are of that folder too.
     expect(
       requests.some(
@@ -490,11 +542,8 @@ describe("the Files pane on other screens", () => {
           u.searchParams.get("prefix") === "app/core",
       ),
     ).toBe(true);
-    await user.click(screen.getByRole("button", { name: "All folders" }));
+    await user.selectOptions(screen.getByRole("combobox", { name: "Folder" }), "All folders");
     expect(await within(list).findByText("Route needs auth")).toBeTruthy();
-    expect(screen.queryByText("In app/core")).toBeNull();
-    // Nothing is filtered any more, so no row stays picked.
-    expect(row(tree, "core/").getAttribute("aria-selected")).not.toBe("true");
   });
 
   it("keeps a folder or file row picked on its own screen only", async () => {
@@ -508,27 +557,15 @@ describe("the Files pane on other screens", () => {
       await screen.findByRole("heading", { name: title, level: 1 });
       return files();
     };
-    // Tests narrows its list to a folder of its own: the Overview's is not picked there.
-    let tree = await go("/tests", "Tests");
-    expect(selectedRow(tree)).toBeNull();
-    await user.click(within(tree).getByText("core/"));
-    expect(selectedRow(tree)).toMatch(/core\/$/);
     // The Explorer shows no summary of the Overview's pick; its own comes back with it.
-    tree = await go("/explorer", "Explorer");
+    const tree = await go("/explorer", "Explorer");
+    expect(selectedRow(tree)).toBeNull();
     expect(screen.queryByRole("region", { name: /^Folder / })).toBeNull();
     await user.click(within(tree).getByText("core/"));
     expect(await screen.findByRole("region", { name: "Folder app/core" })).toBeTruthy();
-    // Flows' folder filter goes with the screen, and so does its row; All folders unpicks it.
-    tree = await go("/flows", "Flows");
-    expect(selectedRow(tree)).toBeNull();
-    await user.click(within(tree).getByText("core/"));
-    expect(selectedRow(tree)).toMatch(/core\/$/);
-    await user.click(screen.getByRole("button", { name: "All folders" }));
-    expect(selectedRow(tree)).toBeNull();
-    await user.click(within(tree).getByText("core/"));
+    expect(selectedRow(await go("/tests", "Tests"))).toBeNull();
     await go("/explorer", "Explorer");
     expect(await screen.findByRole("region", { name: "Folder app/core" })).toBeTruthy();
-    expect(selectedRow(await go("/flows", "Flows"))).toBeNull();
   });
 
   it("on Errors, Files opens to the symbol the error was raised in", async () => {

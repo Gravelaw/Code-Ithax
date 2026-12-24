@@ -9,7 +9,7 @@ import type { TestRow } from "../model.ts";
 import { useWorkspace } from "../workspace.ts";
 import { among, useAddress, useTyped } from "./address.ts";
 import { OpenInEditor } from "./explorer/OpenInEditor.tsx";
-import { FolderChip } from "./FolderChip.tsx";
+import { FolderFilter } from "./FolderFilter.tsx";
 import { useFilesSide, useFollow } from "./files/FilesPane.tsx";
 import { JobRetry } from "./JobRetry.tsx";
 import { useJobRun } from "./jobs.ts";
@@ -549,7 +549,7 @@ export function TestsScreen() {
   const count = (f: (t: TestRow) => boolean) => rows.filter(f).length;
   // Files opens to the test picked while Sync is on.
   useFollow(ws, selected ? { symbol: selected } : undefined);
-  const side = useFilesSide(ws, { selected, within: prefix, onPath: (p) => void set({ in: p.path }) });
+  const side = useFilesSide(ws, { selected });
   return (
     <Panes
       picked={selected}
@@ -583,7 +583,9 @@ export function TestsScreen() {
           onChange={(to) => void set({ view: to === "list" ? undefined : to })}
         />
         {/* The other views narrow to the folder even while no tests are found. */}
-        {(rows.length > 0 || !listed) && <FolderChip value={prefix} onClear={() => void set({ in: undefined })} />}
+        {(rows.length > 0 || !listed) && (
+          <FolderFilter ws={ws} value={prefix} onChange={(p) => void set({ in: p || undefined })} />
+        )}
       </div>
       {listed && rows.length > 0 && (
         <div className="cx-tests-filters">

@@ -1,15 +1,14 @@
-import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { memo, type ReactNode, useEffect, useRef, useState } from "react";
+import { memo, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { SelectionIndicator, Tab, TabList, TabPanel, Tabs } from "react-aria-components";
 import { must, useApi } from "../../api.tsx";
+import { FileCode } from "../explorer/FileCode.tsx";
 import { NO_FILTERS } from "../explorer/FocusFilters.tsx";
 import { OpenInEditor } from "../explorer/OpenInEditor.tsx";
-import { SymbolList } from "../explorer/PlaceSummary.tsx";
-import { useDefinition } from "../explorer/SourceNames.tsx";
+import { inFile, SymbolList } from "../explorer/PlaceSummary.tsx";
 import { SymbolInspector } from "../explorer/SymbolInspector.tsx";
 import { useFiles } from "../files/FilesPane.tsx";
-import { MarkedLines } from "../MarkedCode.tsx";
 import { langName, num, plural } from "../words.ts";
 import { mergeEdges } from "./layout.ts";
 import { clusterNames } from "./names.ts";
@@ -21,11 +20,8 @@ type Step = { file: string } | { symbol: string };
 
 /** Rows a list shows before its Show all. */
 const LISTED = 8;
-/** Lines of a file shown at first, and added by each Show more. */
-export const LINES = 400;
 /** The server's cap on the boxes of one graph. */
 const MOST = 2000;
-const NO_MARKS = new Map<number, never>();
 
 const parentOf = (path: string) => (path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : ".");
 
@@ -135,59 +131,6 @@ function Relations({ ws, id, level, confidence, name, root, onBox }: RelationsPr
   );
 }
 
-/** A file's code from its first line, each name a way to its definition. */
-function FileCode({ ws, path, onSymbol }: { ws: string; path: string; onSymbol: (id: string) => void }) {
-  const api = useApi();
-  // In parts of their own, as the server gives at most 5,000 lines at a time.
-  const source = useInfiniteQuery({
-    queryKey: ["source", ws, path, "parts"],
-    initialPageParam: 1,
-    queryFn: async ({ pageParam: start }) => {
-      const query = { path, start, end: start + LINES - 1 };
-      return must((await api.GET("/api/v1/ws/{ws}/source", { params: { path: { ws }, query } })).data);
-    },
-    getNextPageParam: (last) => (last.end_line < last.total_lines ? last.end_line + 1 : undefined),
-  });
-  const { note, goTo } = useDefinition(ws, { id: path, path }, onSymbol);
-  if (source.isError && !source.data)
-    return <p className="cx-empty">Could not load the code. {source.error.message}</p>;
-  const parts = source.data?.pages ?? [];
-  const last = parts.at(-1);
-  if (!last) return <p className="cx-empty cx-wait">Loading the code.</p>;
-  const lines = parts.flatMap((p) => p.lines);
-  const total = last.total_lines;
-  if (total === 0) return <p className="cx-empty">This file is empty.</p>;
-  return (
-    <>
-      {parts.some((p) => p.stale) && (
-        <p className="cx-faint">The file changed since it was indexed: lines may be off.</p>
-      )}
-      <p className="cx-faint">Click a name to go to its definition.</p>
-      {note && <p role="status">{note}</p>}
-      <MarkedLines
-        label={`Code of ${path}`}
-        start={1}
-        lines={lines}
-        marks={NO_MARKS}
-        path={path}
-        onName={goTo}
-        scroll
-      />
-      {source.isError && <p role="status">Could not load more of the code. {source.error.message}</p>}
-      {source.hasNextPage && (
-        <button
-          type="button"
-          className="cx-button"
-          disabled={source.isFetchingNextPage}
-          onClick={() => void source.fetchNextPage()}
-        >
-          Show more ({num(lines.length)} of {num(total)} lines)
-        </button>
-      )}
-    </>
-  );
-}
-
 /** A file: its code first, then the symbols in it and what it uses. */
 function FileDetails(props: { path: string; onSymbol: (id: string) => void; relations: ReactNode; ws: string }) {
   const { ws, path, onSymbol } = props;
@@ -200,19 +143,13 @@ function FileDetails(props: { path: string; onSymbol: (id: string) => void; rela
       must((await api.GET("/api/v1/ws/{ws}/outline", { params: { path: { ws }, query: { path } } })).data),
   });
   const items = outline.data?.items ?? [];
-  const file = items.find((s) => s.kind === "module");
-  // What is in the file, without a row for the file itself.
-  const symbols = items.flatMap((s) => (s === file ? s.children : [s]));
+  const symbols = inFile(items);
   return (
     <>
       <h2 className="cx-symbol-name">{path}</h2>
       {lang && <p className="cx-faint">{langName(lang)}</p>}
       <div className="cx-place-actions">
-        <button
-          type="button"
-          className="cx-button"
-          onClick={() => navigate({ to: "/explorer", search: file ? { symbol: file.id } : { in: path } })}
-        >
+        <button type="button" className="cx-button" onClick={() => navigate({ to: "/explorer", search: { in: path } })}>
           Open in Explorer
         </button>
         <OpenInEditor ws={ws} target={{ path }} />
@@ -323,7 +260,11 @@ export const BoxPanel = memo(function BoxPanel(props: {
     if (depth.current !== steps.length) top.current?.focus();
     depth.current = steps.length;
   }, [steps.length]);
-  const name = (id: string) => props.names.get(id) ?? (id === "." ? props.root : id);
+  // Clusters by the names the lists give them, once those are here: two can share the name on the map.
+  const whole = useWhole(ws, level, "low", level === "cluster");
+  const nodes = level === "cluster" ? whole.data?.nodes : undefined;
+  const all = useMemo(() => clusterNames(nodes ?? [], props.root), [nodes, props.root]);
+  const name = (id: string) => all.get(id) ?? props.names.get(id) ?? (id === "." ? props.root : id);
   const relations = (id: string, of: Level) => (
     <Relations
       key={id}

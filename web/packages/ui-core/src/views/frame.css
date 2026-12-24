@@ -231,12 +231,14 @@ abbr.cx-kind-tag {
   outline: var(--focus-ring-width) solid var(--focus-ring);
   outline-offset: var(--focus-ring-offset);
 }
-/* Beside controls, the hint's text is in line with theirs. */
-.cx-folder-hint {
-  align-self: center;
+.cx-folder-filter {
+  align-self: center; /* in line with the controls beside it */
+  width: auto;
+  max-width: 16rem;
 }
-.cx-note-fields.cx-folder-chip {
-  align-items: center; /* its words beside its button */
+/* Beside a field whose name is over it. */
+.cx-note-filters > .cx-folder-filter {
+  align-self: flex-end;
 }
 .cx-segmented {
   display: inline-flex;

@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { must, useApi } from "../../api.tsx";
 import { MarkedLines, MarksLegend, useLineMarks } from "../MarkedCode.tsx";
+import { nameOf } from "../words.ts";
 import { disputedParam, type Filters } from "./FocusFilters.tsx";
 import { useDefinition } from "./SourceNames.tsx";
 
@@ -41,7 +42,7 @@ export function SymbolCode({
   return (
     <section className="cx-symbol-code" aria-label="Its code">
       <p className="cx-faint">
-        <strong className="cx-mono">{s.qualname}</strong> · {s.path}:{s.start_line}
+        <strong className="cx-mono">{nameOf(s)}</strong> · {s.path}:{s.start_line}
         {marks.size > 0 && " · coverage marks beside each line"}
       </p>
       {source.isError && <p className="cx-empty">Could not load the source. {source.error.message}</p>}

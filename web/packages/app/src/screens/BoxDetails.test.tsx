@@ -1,5 +1,6 @@
 import { createApiClient } from "@codeithax/api-client";
-import { LINES, panelDraws } from "@codeithax/ui-core/views/overview/BoxPanel.tsx";
+import { LINES } from "@codeithax/ui-core/views/explorer/FileCode.tsx";
+import { panelDraws } from "@codeithax/ui-core/views/overview/BoxPanel.tsx";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory } from "@tanstack/react-router";
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
@@ -98,7 +99,9 @@ function setup(at = "/overview", opts: { fail?: string; capped?: boolean; lines?
         return {
           path_prefix: q.get("prefix") ?? "",
           level,
-          nodes: under ? nodes.slice(0, 1) : nodes,
+          nodes: under
+            ? nodes.filter((n) => (q.get("prefix") === "lib" ? n.folder === "lib" : n.name === "core"))
+            : nodes,
           edges: under ? [] : [link("cluster:c2", 5), ...(opts.twins ? [link("cluster:c3", 2)] : [])],
           truncated: false,
         };
@@ -339,6 +342,15 @@ describe("a picked box's details on the Overview (VIEW-01; owner, 2026-12-24)", 
     expect(await rows(panel, "Files")).toEqual(["app/a.py", "lib/l0.py"]);
     // Two clusters with one name, neither on the map.
     expect(await rows(panel, "Uses")).toEqual(["other (lib)5 uses", "other (web)2 uses"]);
+  });
+
+  it("names a cluster in its heading as in the lists when its twin is not on the map", async () => {
+    const user = userEvent.setup();
+    setup("/overview?level=cluster&path=lib", { twins: true });
+    await user.click(await box(/^other 1 file/));
+    const panel = await details("other (lib)");
+    expect(within(panel).getByRole("heading", { name: "other (lib)" })).toBeTruthy();
+    expect(await rows(panel, "Used by")).toEqual(["core5 uses"]);
   });
 
   it("shows a hidden folder again when its files are asked for on the map", async () => {

@@ -3,7 +3,7 @@ import { useMatch, useNavigate } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import { must, useApi } from "../../api.tsx";
 import type { FileItem } from "../../model.ts";
-import { FileTree } from "../explorer/FileTree.tsx";
+import { FileTree, rowOf } from "../explorer/FileTree.tsx";
 import type { Filters } from "../explorer/FocusFilters.tsx";
 import { pathOf } from "../notes/marks.tsx";
 import { isStacked } from "../Panes.tsx";
@@ -67,9 +67,14 @@ export function useFilesState(ws: string) {
 /** Closes every row, as a new page does (for tests). */
 export const resetFilesPane = () =>
   set({ ws: "", expanded: new Set(), places: {}, symbol: undefined, scrollTo: undefined });
-/** Opens the class of the method being revealed and ends the reveal, so the person can fold it again. */
-const openClass = (id: string) => set({ expanded: new Set([...state.expanded, id]), symbol: undefined });
+/** Opens the rows the symbol being revealed is in and ends the reveal, so the person can fold it again. */
+const openRows = (ids: string[]) => set({ expanded: new Set([...state.expanded, ...ids]), symbol: undefined });
 export const setExpanded = (expanded: Set<string>) => set({ expanded });
+const toggleRow = (id: string) => {
+  const expanded = new Set(state.expanded);
+  if (!expanded.delete(id)) expanded.add(id);
+  set({ expanded });
+};
 const setPlace = (screen: string, place: Place | undefined) =>
   set({ places: { ...state.places, [screen]: place }, symbol: undefined });
 /** The route the screen was drawn for. Not the location: that is the next screen's while this one closes. */
@@ -91,7 +96,7 @@ export function reveal(t: Target, screen: string) {
   const pick = (place: Place | undefined) => ({ ...state.places, [screen]: place });
   // A symbol keeps the folder or file row last picked: the Explorer shows its summary again once the
   // symbol is closed.
-  if ("symbol" in t) set({ expanded, symbol: t.symbol, scrollTo: t.symbol });
+  if ("symbol" in t) set({ expanded, symbol: t.symbol, scrollTo: rowOf(t.symbol) });
   else if (t.path === "" || t.path === ".") set({ expanded, places: pick(undefined), symbol: undefined });
   else set({ expanded, places: pick(t), symbol: undefined, scrollTo: `${t.folder ? "#dir:" : "#file:"}${t.path}` });
 }
@@ -170,12 +175,12 @@ function useScrollTo(id: string | undefined, drawn: boolean) {
   }, [id, drawn]);
 }
 
-/** Two arrows chasing each other: the files follow the screen. */
+/** A target, as editors mark "show the open file": two round arrows read as Refresh. */
 function SyncGlyph() {
   return (
     <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true" focusable="false">
-      <path d="M2.5 7A5.5 5.5 0 0 1 12.3 4.2M13.5 9a5.5 5.5 0 0 1-9.8 2.8" stroke="currentColor" />
-      <path d="M12.8 1.5v3.2H9.6M3.2 14.5v-3.2h3.2" stroke="currentColor" />
+      <circle cx="8" cy="8" r="4.5" stroke="currentColor" />
+      <path d="M8 1v4M8 11v4M1 8h4M11 8h4" stroke="currentColor" />
     </svg>
   );
 }
@@ -200,9 +205,10 @@ function SyncToggle() {
 }
 
 /** The Files pane for any screen (Panes `side`): the project's folders, files and symbols, following what
- * the screen picks while Sync is on. A symbol row opens it in the Explorer unless the screen says
- * otherwise; a folder or file row goes to `onPath`, and on a screen with no use for it is not picked. The
- * picked row is this screen's own and goes with it, as its filter does; `keepPlace` (the Explorer, which
+ * the screen picks while Sync is on. A row opens what it names, the same on every screen (owner, 2026-12-24): a
+ * folder's opens or folds it in the tree, a file's shows its code and a symbol's the symbol, both in the Explorer.
+ * The Explorer and the Overview show the folder or file themselves (`onPath`); Impact weighs the symbol. The picked
+ * row is this screen's own and goes with it; `keepPlace` (the Explorer, which
  * shows a summary of it) keeps it for when the person comes back. */
 export function useFilesSide(
   ws: string | undefined,
@@ -211,7 +217,7 @@ export function useFilesSide(
     onSymbol?: (id: string) => void;
     filters?: Filters;
     selected?: string;
-    /** The folder or file the screen's own filter names ("" for none): its row is the picked one. */
+    /** The folder or file the screen shows, by its address ("" for none): its row is the picked one. */
     within?: string;
     keepPlace?: boolean;
   } = {},
@@ -234,7 +240,6 @@ export function useFilesSide(
     now.current = { onPath, onSymbol, within };
   });
   const place = s.places[screen];
-  const picks = Boolean(onPath) || keepPlace;
   const [expanded, shown] = [s.expanded, sync ? s.symbol : undefined];
   const selectedPath = useMemo(() => {
     if (within === undefined) return place;
@@ -253,23 +258,22 @@ export function useFilesSide(
           // The screen's own pick only: a symbol another screen revealed is not picked here.
           selected={selected}
           reveal={shown}
-          onExpand={openClass}
+          onExpand={openRows}
           onSelectSymbol={(id) => {
             if (now.current.onSymbol) now.current.onSymbol(id);
             else void navigate({ to: "/explorer", search: { symbol: id } });
           }}
           selectedPath={selectedPath}
-          onSelectPath={
-            picks
-              ? (path, folder) => {
-                  if (now.current.within === undefined) setPlace(screen, { path, folder });
-                  now.current.onPath?.({ path, folder });
-                }
-              : undefined
-          }
+          onSelectPath={(path, folder) => {
+            if (folder) toggleRow(`#dir:${path}`);
+            if (now.current.onPath) {
+              if (now.current.within === undefined) setPlace(screen, { path, folder });
+              now.current.onPath({ path, folder });
+            } else if (!folder) void navigate({ to: "/explorer", search: { in: path } });
+          }}
         />
       ),
-    [ws, files.data, filters, expanded, selected, shown, selectedPath, picks, screen, navigate],
+    [ws, files.data, filters, expanded, selected, shown, selectedPath, screen, navigate],
   );
   return content ? { label: "Files", tools: <SyncToggle />, content } : undefined;
 }

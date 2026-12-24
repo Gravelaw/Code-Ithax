@@ -7,7 +7,7 @@ import { must, useApi } from "../api.tsx";
 import { useWorkspace } from "../workspace.ts";
 import { useAddress } from "./address.ts";
 import { parentLabel } from "./explorer/focus/layout.ts";
-import { FolderChip } from "./FolderChip.tsx";
+import { FolderFilter } from "./FolderFilter.tsx";
 import { useFilesSide, useFollow } from "./files/FilesPane.tsx";
 import { GraphChanges } from "./GraphChanges.tsx";
 import { Panes } from "./Panes.tsx";
@@ -262,7 +262,7 @@ export function ChangesScreen() {
   const oldId = chosen ? chosenOld : selected ? oldOf[selected] : undefined;
   // Files opens to the changed symbol picked while Sync is on.
   useFollow(ws, selected ? { symbol: selected } : undefined);
-  const side = useFilesSide(ws, { selected, within: prefix, onPath: (p) => void set({ in: p.path }) });
+  const side = useFilesSide(ws, { selected });
   return (
     <Panes
       picked={selected}
@@ -283,7 +283,7 @@ export function ChangesScreen() {
       }
     >
       <div className="cx-note-fields">
-        {!noGit && <FolderChip value={prefix} onClear={() => void set({ in: undefined })} />}
+        {!noGit && <FolderFilter ws={ws} value={prefix} onChange={(p) => void set({ in: p || undefined })} />}
         <Button
           className="cx-button"
           isDisabled={!ws || changes.isFetching}
