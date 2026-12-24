@@ -28,6 +28,7 @@ DIST = "code_ithax"
 
 # Files the installed server needs at run time, beside the Python modules.
 REQUIRED = (
+    "codeithax/__init__.py",
     "codeithax/webui/index.html",
     "codeithax/runner/py_block/codeithax_block.py",
     "codeithax/store/schema_index.sql",
@@ -79,7 +80,7 @@ def problems(dist: Path, version: str, tag: str | None = None, jupyter: bool = F
         out += [f"{wheel.name}: {p}" for p in scripts]
         if not jupyter and not any(n.startswith("codeithax/webui/assets/") and n.endswith(".js") for n in names):
             out.append(f"{wheel.name}: no web app script under codeithax/webui/assets/")
-        if not jupyter and "codeithax/__init__.py" in names:
+        if not jupyter and "codeithax/__init__.py" in names:  # a missing one is named with REQUIRED
             with zipfile.ZipFile(wheel) as z:
                 said = re.search(r'^__version__ = "([^"]*)"', z.read("codeithax/__init__.py").decode(), re.M)
             if not said or said[1] != version:

@@ -188,6 +188,12 @@ def test_the_version_the_package_reports_must_be_the_release(tmp_path: Path) -> 
     assert any("codeithax.__version__ is 0.0.1, the project version is 1.2.3" in p for p in found), found
 
 
+def test_a_wheel_without_the_package_version_file_is_refused(tmp_path: Path) -> None:
+    dist = _dist(tmp_path, [n for n in GOOD if n != "codeithax/__init__.py"])
+    found = check.problems(dist, V)
+    assert any(p.endswith("missing codeithax/__init__.py") for p in found), found
+
+
 def test_the_checkout_reports_the_project_version() -> None:
     root = Path(__file__).resolve().parents[2]
     text = (root / "src" / "codeithax" / "__init__.py").read_text(encoding="utf-8")
