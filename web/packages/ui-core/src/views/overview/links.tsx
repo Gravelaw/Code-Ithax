@@ -22,9 +22,9 @@ export function linkMiddle(a: Corner, b: Corner, back: boolean): Corner {
   return { x: (a.x + b.x + BOX.w) / 2 + beside, y: (a.y + b.y + BOX.h) / 2 + (back ? BOX.h * 1.5 : 0) };
 }
 
-/** The head those lines end in, in user units, so a wide line keeps a small one. An id is per drawing: two can
- * be on one page. */
-export function LinkHead({ id }: { id: string }) {
+/** The head those lines end in, in user units, so a wide line keeps a small one, and in its line's colour:
+ * `hot` for the lines of the picked box, `cycle` for a marked cycle. An id is per drawing: two can be on one page. */
+export function LinkHead({ id, look = "" }: { id: string; look?: "" | "hot" | "cycle" }) {
   return (
     <marker
       id={id}
@@ -36,7 +36,7 @@ export function LinkHead({ id }: { id: string }) {
       markerHeight="8"
       orient="auto"
     >
-      <path d="M0 0 L8 4 L0 8 z" className="cx-mk" />
+      <path d="M0 0 L8 4 L0 8 z" className={look ? `cx-mk cx-mk-${look}` : "cx-mk"} />
     </marker>
   );
 }

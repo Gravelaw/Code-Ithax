@@ -151,11 +151,20 @@ describe("Overlays on the Overview (VIEW-07)", () => {
     ).toBeTruthy();
     expect(line(/^app uses lib/)?.classList.contains("cx-mod-edge-faint")).toBe(false);
     expect(line(/^app uses lib/)?.classList.contains("cx-mod-edge-sel")).toBe(false);
+    // Each head is in its line's colour, from a marker that is there.
+    const head = (title: RegExp) => {
+      const id = /^url\(#(.*)\)$/.exec(line(title)?.getAttribute("marker-end") ?? "")?.[1];
+      return id && document.getElementById(id)?.querySelector("path")?.getAttribute("class");
+    };
+    expect(head(/^app uses lib/)).toBe("cx-mk cx-mk-cycle");
+    expect(head(/^project root uses app/)).toBe("cx-mk cx-mk-hot");
     await user.click(await box(/^lib 1 of 6/));
     // The picked box's own cycle lines take both classes, so they get the accent colour and stay dashed.
     expect(line(/^app uses lib/)?.classList.contains("cx-mod-edge-cycle")).toBe(true);
     expect(line(/^app uses lib/)?.classList.contains("cx-mod-edge-sel")).toBe(true);
     expect(line(/^project root uses app/)?.classList.contains("cx-mod-edge-faint")).toBe(true);
+    expect(head(/^app uses lib/)).toBe("cx-mk cx-mk-hot");
+    expect(head(/^project root uses app/)).toBe("cx-mk");
     // The server's answer for app still holds the cycle inside lib, which no box here is part of.
     await user.dblClick(await box(/^app 2 of 3/));
     await box(/^a\.py in an import cycle/);

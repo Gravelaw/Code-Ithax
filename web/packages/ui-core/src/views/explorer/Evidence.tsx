@@ -3,7 +3,8 @@ import type { Edge } from "../../model.ts";
 
 type Confidence = Edge["confidence"];
 
-/** Confidence marker from the edge table: none for high, ~ for medium, ? for low. */
+/** Confidence marker beside a name in a list: none for high, ~ for medium, ? for low. A graph shows it by
+ * the colour, weight and head of its arrows (focus/edges.tsx). */
 export const CONFIDENCE_MARK: Record<Confidence, string> = { high: "", medium: "~", low: "?" };
 
 /** Resolver names as people read them (architecture.md, "Edges"). Unknown names show as sent. */
@@ -86,14 +87,19 @@ export function Evidence({
 
 /** One line under a list that holds guesses: what the marks mean and how to firm them up. */
 export function ConfidenceLegend({ items }: { items: { confidence: Confidence; disputed?: boolean }[] }) {
-  const hello = useHello();
   if (!items.some((e) => e.confidence !== "high")) return null;
   return (
     <p className="cx-faint cx-legend">
       ~ medium: the name leads here through this file and its imports. ? low: only the name matches.
       {items.some((e) => e.disputed) && " Dashed or marked disputed: a closer check of the call could not confirm it."}
-      {hello.data?.capabilities?.includes("index.precise") &&
-        " To confirm Python calls, run the Jedi check on Index status."}
+      <ConfirmHint />
     </p>
   );
+}
+
+/** How to firm up guessed calls, where the server can check them. */
+export function ConfirmHint() {
+  const hello = useHello();
+  if (!hello.data?.capabilities?.includes("index.precise")) return null;
+  return <> To confirm Python calls, run the Jedi check on Index status.</>;
 }

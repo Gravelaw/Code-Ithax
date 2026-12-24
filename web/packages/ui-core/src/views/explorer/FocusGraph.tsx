@@ -13,8 +13,9 @@ import { Segmented } from "../Segmented.tsx";
 import { accent, StyleLabel, useNodeStyles } from "../styles/NodeStyles.tsx";
 import { num, plural } from "../words.ts";
 import { DisputedNote, useHiddenCalls } from "./disputed.tsx";
-import { CONFIDENCE_MARK, ConfidenceLegend, Evidence, RESOLVER_WORDS } from "./Evidence.tsx";
+import { ConfidenceLegend, ConfirmHint, Evidence, RESOLVER_WORDS } from "./Evidence.tsx";
 import { disputedParam, type Filters, kindsParam, listNarrowed, showsSymbol } from "./FocusFilters.tsx";
+import { EdgeHeads, EdgeKey, edgeClass, HEAD, SURENESS, spread } from "./focus/edges.tsx";
 import { type Anchor, boxKey, classKey, collapse, layout, SIZE } from "./focus/layout.ts";
 
 type Focus = components["schemas"]["FocusGraphOut"];
@@ -46,7 +47,7 @@ type DrawnEdge = Focus["edges"][number];
 
 /** The lines to draw once file boxes fold: each edge goes between its ends' anchors; edges inside one
  * folded box are not drawn, and edges that now share both ends and a kind become one line, counted.
- * The line keeps the weakest confidence among those it stands for, so a mark is never lost. */
+ * The line keeps the weakest confidence among those it stands for, so a guess is never lost. */
 export function foldLines(edges: DrawnEdge[], anchors: Map<string, Anchor>) {
   const rank: Record<string, number> = { low: 0, medium: 1, high: 2 };
   const lines = new Map<string, { edge: DrawnEdge; a: Anchor; b: Anchor; count: number; disputed: number }>();
@@ -66,46 +67,27 @@ export function foldLines(edges: DrawnEdge[], anchors: Map<string, Anchor>) {
   return [...lines.values()];
 }
 
+/** Whether the Jedi check, which reads Python alone, could firm up any of these edges. */
+export const jediCanHelp = (edges: { src: string; confidence: string }[]) =>
+  edges.some((e) => e.confidence !== "high" && e.src.startsWith("py:"));
+
 /** The path of a line from one anchor to another: from the right edge of its start to the left edge of
  * its end, or the other way for a line going left; between two symbols in one column it loops out to
- * the right, whatever their indent (rows of a class box sit further in). */
-export function edgePath(a: Anchor, b: Anchor): { d: string; mid: { x: number; y: number } } {
+ * the right, whatever their indent (rows of a class box sit further in). It stops short of its end by the
+ * length of its head, which reaches the box; `off` moves its ends up or down (`spread`). */
+export function edgePath(a: Anchor, b: Anchor, off = { start: 0, end: 0 }): string {
   const same = a.column === b.column;
   const forward = same || a.x <= b.x;
   const x1 = forward ? a.x + a.w : a.x;
-  const x2 = same ? b.x + b.w : forward ? b.x : b.x + b.w;
-  const y1 = a.y + SIZE.row / 2 - 2;
-  const y2 = b.y + SIZE.row / 2 - 2;
+  const x2 = !same && forward ? b.x - HEAD : b.x + b.w + HEAD;
+  const y1 = a.y + SIZE.row / 2 - 2 + off.start;
+  const y2 = b.y + SIZE.row / 2 - 2 + off.end;
   if (same) {
-    const out = Math.max(x1, x2) + 40;
-    const d = `M${x1} ${y1} C${out} ${y1}, ${out} ${y2}, ${x2} ${y2}`;
-    return { d, mid: { x: (Math.max(x1, x2) + out) / 2 + 8, y: (y1 + y2) / 2 } };
+    const out = Math.max(x1, b.x + b.w) + 40;
+    return `M${x1} ${y1} C${out} ${y1}, ${out} ${y2}, ${x2} ${y2}`;
   }
-  const d = `M${x1} ${y1} C${x1 + (forward ? 50 : -50)} ${y1}, ${x2 + (forward ? -50 : 50)} ${y2}, ${x2} ${y2}`;
-  return { d, mid: { x: (x1 + x2) / 2, y: (y1 + y2) / 2 } };
+  return `M${x1} ${y1} C${x1 + (forward ? 50 : -50)} ${y1}, ${x2 + (forward ? -50 : 50)} ${y2}, ${x2} ${y2}`;
 }
-
-// Drawn per kind: line style and end marker (design/system/components/GraphEdge/README.md). Kinds the
-// table draws alike share a style.
-const STYLE: Record<string, string> = {
-  calls: "calls",
-  reads: "reads",
-  writes: "writes",
-  references: "references",
-  tests: "tests",
-  covers: "tests",
-  inherits: "inherits",
-  overrides: "inherits",
-  imports: "imports",
-};
-const MARKER: Record<string, string | undefined> = {
-  calls: "cx-mk-arrow",
-  reads: "cx-mk-open-dot",
-  writes: "cx-mk-dot",
-  tests: "cx-mk-bar",
-  inherits: "cx-mk-triangle",
-  imports: "cx-mk-open-arrow",
-};
 
 /** The neighbourhood of one symbol (VIEW-02): what reaches it on the left, what it reaches on the
  * right, each symbol inside its file's box, with a table of the same edges. Clicking a symbol
@@ -208,7 +190,19 @@ export function FocusGraph({
     if (left === box.scrollLeft && top === box.scrollTop) return;
     box.scrollTo?.({ left, top, behavior: first || motionMs("duration-graph") <= 0 ? "auto" : "smooth" });
   }, [f?.root, asTable, mx === undefined]);
-  const lines = view ? foldLines(drawnEdges, view.anchors) : [];
+  const touches = (e: DrawnEdge) => Number(e.src === f?.root || e.dst === f?.root);
+  // The lines of the symbol in focus last, so that no other line runs over them.
+  const lines = (view ? foldLines(drawnEdges, view.anchors) : [])
+    .map((l) => ({
+      ...l,
+      sureness: SURENESS[l.edge.confidence],
+      from: l.a.box ?? l.edge.src,
+      to: l.b.box ?? l.edge.dst,
+    }))
+    .sort((l, m) => touches(l.edge) - touches(m.edge));
+  const offs = spread(
+    lines.map((l) => ({ ...l, side: l.a.column !== l.b.column && l.a.x <= l.b.x ? "left" : "right" })),
+  );
   return (
     <section ref={section} className="cx-focus" aria-labelledby="cx-focus-title" aria-busy={root !== id}>
       <h2 id="cx-focus-title" className="cx-focus-title">
@@ -270,59 +264,7 @@ export function FocusGraph({
         <ScrollCanvas label="Focus graph: callers on the left, callees on the right" margin={PAD}>
           <svg width={drawn.width + PAD * 2} height={(view?.height ?? drawn.height) + PAD * 2}>
             <title>{`${plural(drawn.placed.length, "symbol")} and ${plural(drawnEdges.length, "link")}; the table view lists them`}</title>
-            <defs>
-              {/* End markers from the edge table; ids are per kind, drawn in the edge colour. */}
-              <marker
-                id="cx-mk-arrow"
-                viewBox="0 0 8 8"
-                refX="7"
-                refY="4"
-                markerWidth="7"
-                markerHeight="7"
-                orient="auto"
-              >
-                <path d="M0 0 L8 4 L0 8 z" className="cx-mk" />
-              </marker>
-              <marker
-                id="cx-mk-open-arrow"
-                viewBox="0 0 8 8"
-                refX="7"
-                refY="4"
-                markerWidth="7"
-                markerHeight="7"
-                orient="auto"
-              >
-                <path d="M0 0 L8 4 L0 8" className="cx-mk-open" />
-              </marker>
-              <marker
-                id="cx-mk-triangle"
-                viewBox="0 0 10 10"
-                refX="9"
-                refY="5"
-                markerWidth="9"
-                markerHeight="9"
-                orient="auto"
-              >
-                <path d="M1 1 L9 5 L1 9 z" className="cx-mk-open" />
-              </marker>
-              <marker id="cx-mk-dot" viewBox="0 0 8 8" refX="4" refY="4" markerWidth="6" markerHeight="6">
-                <circle cx="4" cy="4" r="3" className="cx-mk" />
-              </marker>
-              <marker id="cx-mk-open-dot" viewBox="0 0 8 8" refX="4" refY="4" markerWidth="6" markerHeight="6">
-                <circle cx="4" cy="4" r="3" className="cx-mk-open" />
-              </marker>
-              <marker
-                id="cx-mk-bar"
-                viewBox="0 0 4 10"
-                refX="2"
-                refY="5"
-                markerWidth="3"
-                markerHeight="9"
-                orient="auto"
-              >
-                <path d="M2 0 L2 10" className="cx-mk-open" />
-              </marker>
-            </defs>
+            <EdgeHeads id="cx-focus-head" />
             <g transform={`translate(${PAD} ${PAD})`}>
               {(view?.boxes ?? []).map((b) => (
                 <g key={boxKey(b)} style={come(`box ${boxKey(b)}`)}>
@@ -380,21 +322,14 @@ export function FocusGraph({
                     </g>
                   );
                 })}
-              {lines.map(({ edge: e, a, b, count, disputed }) => {
-                const { d, mid } = edgePath(a, b);
-                const kind = STYLE[e.kind] ?? "references";
-                const hot = e.src === f?.root || e.dst === f?.root;
-                const mark = CONFIDENCE_MARK[e.confidence];
+              {lines.map(({ edge: e, a, b, count, disputed, sureness, from, to }, i) => {
                 return (
-                  <g
-                    key={`${a.box ?? e.src}>${b.box ?? e.dst}:${e.kind}`}
-                    style={come(`symbol ${e.src}`, `symbol ${e.dst}`)}
-                  >
+                  <g key={`${from}>${to}:${e.kind}`} style={come(`symbol ${e.src}`, `symbol ${e.dst}`)}>
                     <path
-                      d={d}
-                      className={`cx-fedge cx-fedge-${kind}${hot ? " cx-fedge-sel" : ""}${e.confidence === "low" ? " cx-fedge-low" : ""}${disputed === count ? " cx-fedge-disputed" : ""}`}
-                      markerEnd={MARKER[kind] ? `url(#${MARKER[kind]})` : undefined}
-                      data-kind={kind}
+                      d={edgePath(a, b, offs[i])}
+                      className={`${edgeClass(e.kind, sureness)}${disputed === count ? " cx-fedge-disputed" : ""}`}
+                      markerEnd={`url(#cx-focus-head-${sureness})`}
+                      data-kind={e.kind}
                     >
                       <title>
                         {count > 1
@@ -402,13 +337,6 @@ export function FocusGraph({
                           : `${names.get(e.src)} ${e.kind} ${names.get(e.dst)}${e.line ? ` at line ${e.line}` : ""} · ${RESOLVER_WORDS[e.resolver] ?? e.resolver} · ${e.confidence}${e.disputed ? " · disputed" : ""}`}
                       </title>
                     </path>
-                    {mark && (
-                      <g>
-                        <text x={mid.x} y={mid.y - 4} className="cx-fedge-mark">
-                          {mark}
-                        </text>
-                      </g>
-                    )}
                   </g>
                 );
               })}
@@ -476,7 +404,14 @@ export function FocusGraph({
           </tbody>
         </table>
       )}
-      {drawn && <ConfidenceLegend items={asTable ? drawnEdges : lines.map((l) => l.edge)} />}
+      {drawn && asTable && <ConfidenceLegend items={drawnEdges} />}
+      {drawn && !asTable && (
+        <EdgeKey
+          lines={lines.map((l) => ({ kind: l.edge.kind, sureness: l.sureness, disputed: l.disputed === l.count }))}
+        >
+          {jediCanHelp(lines.map((l) => l.edge)) && <ConfirmHint />}
+        </EdgeKey>
+      )}
     </section>
   );
 }

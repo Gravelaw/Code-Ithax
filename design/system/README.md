@@ -103,7 +103,7 @@ The graph is the heart of the Explorer, so it follows its own rules on top of ev
 
 - **Semantic zoom.** Zooming changes what a node is: **Project** (files in folder boxes, one edge per pair of files with a call count), **File** (the selected file opens in place with its functions, classes, constants and variables; other files stay as boxes showing only the symbols this file uses), **Function** (callers, callees, values read and tests for one function). Click a node or press + to go in; −, Esc or the location bar to come back. Neighbours stay in view at every level.
 - **Where code lives is always visible.** At the File level every symbol sits inside its file's `FileBox`; an edge that leaves a box is a link into another file. At the Function level every card names its file.
-- **Line style carries meaning, not colour.** Edge kind is the line style and end marker; confidence is a marker at the midpoint (`~` medium, `?` low). The one table is in `components/GraphEdge/README.md` and the `graph` group of `tokens.json`; the spec's "Zoom levels and edges" section points to it. Every edge is drawn in `edge` (3:1); low confidence is never drawn fainter. Only the selected node's edges use `accent`.
+- **An arrow says how sure, its line says what.** Confirmed is green and thick, likely blue, a guess orange with a hollow head, so colour is never the only cue; solid is a call, base or import, dotted a use of a value or name, dashed a test. Every head is the same triangle and stands outside its box, nothing is written on a line, and a key under the graph names what is in it. The one table is in `components/GraphEdge/README.md` and the `graph` group of `tokens.json`. Edges without a confidence use `edge`; low confidence is never drawn fainter.
 - **Show what flows.** Callee cards carry the call line and arguments ("line 121 · (invoice, subtotal)"). Hovering any edge names it in words.
 - **Layout.** Left to right: callers, the subject, callees. Reads and tests sit below. Columns `space-6` apart or more so edges never cross nodes. Kind tags (fn, class, const, var, attr, test) sit before each name in `text-faint`.
 - **Accessible.** Every graph has a list alternative in the inspector (Called by, Calls, Reads, Tests), and the legend explains every line style.
@@ -120,7 +120,7 @@ WCAG 2.1 AA in both themes: text 4.5:1; control borders, graph edges, chart mark
 
 - Selection: `accent-soft` fill plus the `selection-bar` and `aria-selected`.
 - Coverage marks in the code gutter (4px): covered and passing is a solid bar, covered by a failing test is a broken bar, not covered is a hollow bar in `line-control`. The gutter has a legend and each line's mark is in its accessible name.
-- Edges: line style for kind, `~` and `?` for confidence, words on hover and in the inspector's Relations list.
+- Edges: line style for the sort of link; line weight and a filled or hollow head, beside colour, for confidence; words on hover and in the inspector's Relations list.
 - Status: a dot plus a word (`StatusDot`).
 
 ## Performance budgets

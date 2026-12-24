@@ -430,7 +430,8 @@ level 3) puts callers on the left, callees on the right and each symbol inside i
   the nearest placed symbol it is linked to, left of it if it calls that symbol, right if it is called.
   Every symbol the server returns is drawn. Breadth-first walks: linear in nodes and edges.
 - Edges follow the one edge table (`design/system/components/GraphEdge/README.md`): line style for the
-  kind, `~` and `?` at the midpoint for confidence, words on hover. A table view lists the same edges.
+  kind, `~` and `?` at the midpoint for confidence, words on hover (edge styles: replaced by ADR-100). A
+  table view lists the same edges.
 - Clicking a symbol focuses it (the Explorer's `?symbol=` selection), so the graph never needs
   expand and collapse in place.
 - No graph library, worker or layout engine is added. Compound layouts with free placement (Test map,
@@ -637,7 +638,8 @@ a column, and a person who only cares about one file's links has no way to set t
   with a count in its hover text, which also names the weakest confidence in words. The line keeps
   that weakest confidence, so a `~` or `?` mark is never lost. It keeps the stroke of its kind, with no
   `CountPill` or wider stroke: the GraphEdge count rule is for aggregated Overview edges, and a merged
-  line here stands for a few edges a person can unfold at once. The legend explains only the lines on
+  line here stands for a few edges a person can unfold at once (edge styles: replaced by ADR-100; the line keeps
+  the colour of its weakest confidence). The legend explains only the lines on
   screen. Edges inside one folded box are not drawn. The table view still lists every edge.
 - Folds belong to the symbol in focus: focusing another symbol, or coming back to an earlier one,
   starts with every box open.
@@ -3827,3 +3829,25 @@ helper in `benchmarks/` with any other name. Ruled out: reading `asv.conf.json` 
   The Jupyter extension does not forward it, because the copy is outside Jupyter's root (ADR-65).
 - Rules out: a tour that dims the page and points at controls, which is read past and shows the app without using it;
   steps on the person's own project, whose content cannot be known; a project fetched over the network.
+
+## ADR-100 An arrow's colour says how sure a link is, and every arrow has the same head
+
+- Status: accepted (2026-12-24, the owner asked for guesses and confirmed links to be told apart by the arrows'
+  colour, for heads that look alike, and for something simple). Replaces the edge styles of ADR-28 and the design
+  system's rule that confidence is never told by colour.
+- Problem: how sure a link is was a grey `~` or `?` at the middle of its line. Where several lines run together the
+  marks fell on other lines, and nobody could say which was whose. The kind was one of six heads; next to each other
+  they read as a drawing fault, and boxes covered half of the round ones.
+- Decision:
+  1. In the Focus graph and the error path, colour is for certainty alone: confirmed green, likely blue, guess orange.
+     A confirmed line is also thicker and a guess's head hollow, so the levels are told apart without colour.
+  2. One head for every link, of one size, in its line's colour. The line ends where the head begins and the tip
+     touches the box.
+  3. Line style keeps three sorts: solid (calls, inherits, imports), dotted (reads, writes, names), dashed (tests).
+     The exact kind is in the line's title and in the table view.
+  4. Nothing is written on a line. A key under the drawing names the arrows that are in it, in plain words.
+  5. Heads of unlike certainty at one box stand apart, and so do lines between the same two boxes.
+- Consequences: a read and a write, or a call and an import, look alike until pointed at. The lines of the symbol in
+  focus are no longer in the accent colour; they are drawn over the others. A call on an error path is drawn
+  confirmed, because the trace shows it. Lists keep `~` and `?` beside the confidence word.
+- Rules out: marks or words on lines; a head per kind; colour for anything but certainty in these two drawings.

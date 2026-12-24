@@ -59,6 +59,7 @@ type Options = {
   history?: ReturnType<typeof createMemoryHistory>;
   git?: { walked: number; status?: 500; changes?: "none" | "many" | "exact"; walkFails?: boolean; reads?: number }; // the symbol history the server holds
   classCase?: boolean; // class Cli in main.py, whose start and stop call the focus
+  precise?: boolean; // the server can run the Jedi check
   foldCase?: boolean; // main.py holds run and cli; every link is high but cli -> run, inside main.py
   // open notes on total_area (two, one needing review) and run; a resolved one on area. "members" also
   // puts the method area at line 4 of Shape as Shape.area, with an open note on it and one on Shape.
@@ -140,7 +141,7 @@ function setup(path = "/explorer", opts: Options = {}) {
       // A second workspace (opts.workspaces) holds the same files as the first.
       switch (url.pathname.replace("/api/v1/ws/w2/", "/api/v1/ws/w1/")) {
         case "/api/v1/hello":
-          return { version: "0.1.0" };
+          return { version: "0.1.0", ...(opts.precise ? { capabilities: ["index.precise"] } : {}) };
         case "/api/v1/ws":
           return opts.workspaces ?? [{ id: "w1", name: "shapes", root: "/src/shapes" }];
         case "/api/v1/ws/w1/files": {
@@ -1959,9 +1960,13 @@ describe("focus graph", () => {
 
   it("merges the lines of a folded box with the weakest confidence in words, and the legend follows the lines", async () => {
     const user = userEvent.setup();
-    setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area&zoom=file", { foldCase: true });
+    setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area&zoom=file", { foldCase: true, precise: true });
     const graph = await screen.findByRole("figure", { name: /Focus graph/ });
-    const legend = /\? low: only the name matches/;
+    // The server sends cli -> run third; the lines of the symbol in focus are drawn after it, over it.
+    const titles = [...graph.querySelectorAll("path[data-kind] title")].map((t) => t.textContent ?? "");
+    expect(titles.map((t) => t.includes("total_area"))).toEqual([false, true, true, true]);
+    expect(await screen.findByText(/To confirm Python calls, run the Jedi check/)).toBeTruthy();
+    const legend = /^: only the name matches|\? low: only the name matches/;
     // cli -> run is the only low link, so it brings the legend while main.py is open.
     expect(screen.getByText(legend)).toBeTruthy();
     await user.click(within(graph).getByRole("button", { name: "Collapse main.py (2 symbols)" }));
@@ -2134,10 +2139,8 @@ describe("focus graph", () => {
     expect(asked("/graph/focus").at(-1)?.searchParams.get("include_disputed")).toBe("true");
     expect(asked("/symbol").at(-1)?.searchParams.get("include_disputed")).toBe("true");
     // The legend under the graph says what a dashed call means, without hovering.
-    expect(screen.getAllByText(/Dashed or marked disputed: a closer check of the call/).length).toBeGreaterThan(0);
-    expect(
-      screen.getAllByText(/~ medium: the name leads here through this file and its imports\./).length,
-    ).toBeGreaterThan(0);
+    const key = screen.getByRole("list", { name: "What the arrows mean" });
+    expect(within(key).getByText("Disputed").closest("li")?.textContent).toContain("could not confirm it");
     // Relations names it disputed in words.
     const inspector = screen.getByRole("complementary", { name: "Inspector" });
     await user.click(within(inspector).getByRole("tab", { name: "Relations" }));
@@ -2357,9 +2360,19 @@ describe("focus graph", () => {
     expect(within(graph).getByText("run calls total_area at line 4 · name match · low")).toBeTruthy();
     // At 1 step there are no fewer steps to choose, so the cap note says so plainly.
     expect(screen.getByText(/only the first 3 linked symbols are drawn/)).toBeTruthy();
-    // Each kind gets the end marker of the edge table: a test edge ends in a bar.
+    // Every line ends in the one arrow, in the colour of how sure it is; its style says what sort of link it is.
+    const guess = within(graph).getByText("run calls total_area at line 4 · name match · low").closest("path");
+    expect(guess?.getAttribute("class")).toBe("cx-fedge cx-fedge-runs cx-fedge-guess");
+    expect(guess?.getAttribute("marker-end")).toBe("url(#cx-focus-head-guess)");
     const testEdge = graph.querySelector('path[data-kind="tests"]');
-    expect(testEdge?.getAttribute("marker-end")).toBe("url(#cx-mk-bar)");
+    expect(testEdge?.getAttribute("class")).toContain("cx-fedge-tests");
+    expect(testEdge?.getAttribute("marker-end")).toMatch(/^url\(#cx-focus-head-(sure|likely|guess)\)$/);
+    expect(graph.querySelector("#cx-focus-head-guess .cx-head-guess")).toBeTruthy();
+    const key = screen.getByRole("list", { name: "What the arrows mean" });
+    expect(within(key).getByText("Guess").closest("li")?.textContent).toContain("only the name matches");
+    // Both enter the left side of the symbol in focus; one is a guess and one likely, so their heads stand apart.
+    const endY = (el?: Element | null) => Number(el?.getAttribute("d")?.split(" ").at(-1));
+    expect(endY(guess) - endY(testEdge)).toBe(9);
 
     // Filters narrow the walk on the server, and say so in words.
     const lastFocus = () => requests.filter((u) => u.pathname.endsWith("/graph/focus")).at(-1);

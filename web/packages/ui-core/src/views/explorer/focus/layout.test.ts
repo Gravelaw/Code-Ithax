@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { edgePath, fitPath, foldLines } from "../FocusGraph.tsx";
+import { HEAD } from "./edges.tsx";
 import {
   collapse,
   columns,
@@ -185,15 +186,14 @@ describe("class boxes", () => {
     if (!t || !k1 || !f) throw new Error("missing anchors");
     expect(k1.x).toBeGreaterThan(t.x); // the member row is indented
     expect(k1.x + k1.w).toBe(t.x + t.w - SIZE.pad); // and narrower on the right too
-    // f -> k1 crosses columns: it ends at k1's left edge.
-    expect(edgePath(f, k1).d.endsWith(`${k1.x} ${k1.y + SIZE.row / 2 - 2}`)).toBe(true);
-    // t -> k1 stays in one column: it leaves t's right edge, loops right of both, and meets k1's right edge.
+    // f -> k1 crosses columns: it ends a head's length short of k1's left edge, so the head stands outside.
+    expect(edgePath(f, k1).endsWith(`${k1.x - HEAD} ${k1.y + SIZE.row / 2 - 2}`)).toBe(true);
+    // t -> k1 stays in one column: it leaves t's right edge, loops right of both, and ends at k1's right edge.
     const loop = edgePath(t, k1);
     const right = t.x + t.w;
-    expect(loop.d.startsWith(`M${right} `)).toBe(true);
-    expect(loop.d).toContain(`C${right + 40} `);
-    expect(loop.d.endsWith(`${k1.x + k1.w} ${k1.y + SIZE.row / 2 - 2}`)).toBe(true);
-    expect(loop.mid.x).toBeGreaterThan(right);
+    expect(loop.startsWith(`M${right} `)).toBe(true);
+    expect(loop).toContain(`C${right + 40} `);
+    expect(loop.endsWith(`${k1.x + k1.w + HEAD} ${k1.y + SIZE.row / 2 - 2}`)).toBe(true);
     // A folded class's header anchors at its own indent and width.
     const shut = collapse("f", drawn, new Set(["1:x.py#py:x.py:K"])).anchors.get("k2");
     expect([shut?.x, shut?.w, shut?.column]).toEqual([k1.x, k1.w, 1]);

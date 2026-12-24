@@ -3,6 +3,7 @@ import { ToggleButton } from "react-aria-components";
 import { KIND_TAG } from "../../model.ts";
 import { ScreenHelp } from "../help/Help.tsx";
 import { Segmented } from "../Segmented.tsx";
+import { EdgeSample, FAMILY_WORDS, SURE_WORDS } from "./focus/edges.tsx";
 
 export type ViewMode = "graph" | "code" | "split";
 export const VIEW_MODES: ViewMode[] = ["graph", "code", "split"];
@@ -14,38 +15,32 @@ export function zoomed(z: Zoom, step: 1 | -1): Zoom {
   return ZOOMS[Math.min(ZOOMS.length - 1, Math.max(0, ZOOMS.indexOf(z) + step))] as Zoom;
 }
 
-// The edge table of the spec ("Zoom levels and edges"), in the words of the design system's EdgeLegend.
-const EDGES: [string, string][] = [
-  ["calls", "calls · arrow points to the function being called"],
-  ["reads", "reads a value (constant, variable, argument) · open dot"],
-  ["writes", "writes a value · filled dot"],
-  ["tests", "tests or covers · short bar at the symbol under test"],
-  ["inherits", "inherits or overrides · hollow triangle at the parent"],
-  ["imports", "imports or uses a library · open arrow"],
-  ["references", "any other use · no marker"],
-];
-
-/** The edge styles and confidence marks every Explorer graph draws (spec: Zoom levels and edges). */
+/** The arrows every Explorer graph draws, and the marks its lists use (spec: Zoom levels and edges). */
 export function EdgeLegend() {
   return (
     <aside className="cx-edge-legend" aria-label="Legend">
       <dl>
-        {EDGES.map(([kind, words]) => (
-          <div key={kind} className="cx-edge-legend-row">
+        {SURE_WORDS.map(([sureness, name, confidence, words]) => (
+          <div key={sureness} className="cx-edge-legend-row">
             <dt>
-              <svg width="36" height="10" aria-hidden="true">
-                <path d="M2 5 L34 5" className={`cx-fedge cx-fedge-${kind}`} />
-              </svg>
+              <EdgeSample sureness={sureness} />
             </dt>
-            <dd>{words}</dd>
+            <dd>
+              {name} ({confidence}): {words}
+            </dd>
+          </div>
+        ))}
+        {FAMILY_WORDS.map(([family, kind, words]) => (
+          <div key={family} className="cx-edge-legend-row">
+            <dt>
+              <EdgeSample kind={kind} />
+            </dt>
+            <dd>{family === "tests" ? words : `${words}; point at a line to read which`}</dd>
           </div>
         ))}
         <div className="cx-edge-legend-row">
           <dt className="cx-mono">~ ?</dt>
-          <dd>
-            how sure this is: ~ medium, the name leads here through the file and its imports; ? low, only the name
-            matches (drawn thinner); no mark, high
-          </dd>
+          <dd>the same in lists: ~ likely (medium), ? a guess (low), no mark confirmed (high)</dd>
         </div>
         <div className="cx-edge-legend-row">
           <dt className="cx-kind-tag">fn</dt>

@@ -1,5 +1,6 @@
 import { Button, Dialog, DialogTrigger, Popover, Toolbar } from "react-aria-components";
 import { langName, plural } from "../words.ts";
+import { EdgeSample } from "./focus/edges.tsx";
 
 export type Confidence = "low" | "medium" | "high";
 /** `disputed`: also show low-confidence calls a precise indexer checked and could not confirm, which the server
@@ -180,32 +181,6 @@ export function passes(f: Filters, kind: string, confidence: string): boolean {
   return !owner || f.kinds.includes(owner[0]);
 }
 
-/** A short line sample of each kind, drawn as in the graph (GraphEdge/README.md). */
-const SAMPLE: Record<string, { dash?: string; end: string }> = {
-  calls: { end: "arrow" },
-  reads: { dash: "1.5 3", end: "open-dot" },
-  writes: { dash: "1.5 3", end: "dot" },
-  references: { dash: "1.5 3", end: "" },
-  tests: { dash: "6 4", end: "bar" },
-  inherits: { end: "triangle" },
-  imports: { end: "open-arrow" },
-};
-
-function LineSample({ kind }: { kind: string }) {
-  const s = SAMPLE[kind] ?? { end: "" };
-  return (
-    <svg className="cx-line-sample" width="40" height="10" viewBox="0 0 40 10" aria-hidden="true">
-      <path d="M2 5 L32 5" strokeDasharray={s.dash} />
-      {s.end === "arrow" && <path className="cx-fill" d="M32 1 L39 5 L32 9 z" />}
-      {s.end === "open-arrow" && <path d="M32 1 L39 5 L32 9" />}
-      {s.end === "triangle" && <path className="cx-hollow" d="M31 1 L39 5 L31 9 z" />}
-      {s.end === "dot" && <circle className="cx-fill" cx="35" cy="5" r="3" />}
-      {s.end === "open-dot" && <circle className="cx-hollow" cx="35" cy="5" r="2.6" />}
-      {s.end === "bar" && <path d="M36 0 L36 10" />}
-    </svg>
-  );
-}
-
 const CONFIDENCE: [Confidence, string][] = [
   ["low", "Any confidence"],
   ["medium", "Medium or high"],
@@ -282,7 +257,7 @@ export function FocusFilters({
               <label key={k} className="cx-check">
                 <input type="checkbox" checked={value.kinds.includes(k)} onChange={() => toggle(k)} />
                 <span className="cx-check-label">{label}</span>
-                <LineSample kind={k} />
+                <EdgeSample kind={k} />
               </label>
             ))}
           </Dialog>

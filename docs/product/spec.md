@@ -111,7 +111,7 @@ Requirements are grouped by feature area. Priority: **Must** = needed for 1.0, *
 | VIEW-03 | Tree view: project, folder, file, class, function, inner block. Virtualised for large trees. | Must |
 | VIEW-04 | Expand and collapse nodes by file, class and module. | Must |
 | VIEW-05 | Filter by edge kind, symbol kind, language, confidence and test status. | Must |
-| VIEW-06 | Tell edges apart without colour: edge kind by line style and end marker, confidence by a marker (none for high, ~ for medium, ? for low), as in the edge table under "Zoom levels and edges". | Must |
+| VIEW-06 | Tell edges apart without colour: the sort of link by line style (the exact kind in words on hover and in the table), confidence by colour together with line weight and a filled or hollow head, as in the edge table under "Zoom levels and edges". | Must |
 | VIEW-07 | Show cycles, orphan code and untested functions as overlays. | Must |
 | VIEW-08 | Call tree view: a layered tree of calls from or to one symbol. | Must |
 | VIEW-09 | Save and share named views (filters, layout, selection) as files in the repo. | Must |
@@ -315,25 +315,22 @@ Zooming the graph changes what a node is (semantic zoom). The user goes in by cl
 Edges are told apart by line style, never by colour alone. This is the one edge-style table; the design
 system's `GraphEdge` component and the `graph` tokens implement it.
 
-| Edge kind | Line | End marker |
-| --- | --- | --- |
-| calls | solid | filled arrow at the function being called |
-| reads | dotted | open dot at the value (constant, variable, argument, attribute) |
-| writes | dotted | filled dot at the value |
-| references | dotted | none |
-| tests, covers | dashed | short bar at the symbol under test |
-| inherits, overrides | solid | hollow triangle at the parent |
-| imports, library use | thin solid | open arrow into the file or library box |
-| contains | not drawn: nesting in file and class boxes shows it | |
-
-| Confidence | Marker at the midpoint |
+| Line | Edge kinds |
 | --- | --- |
-| High (precise, coverage, runtime) | none |
-| Medium (heuristic, resolved through imports) | ~ |
-| Low (heuristic guess, LLM suggestion) | ? and a thinner line; hovering explains the evidence |
+| solid | calls, inherits, overrides, imports, library use |
+| dotted | reads, writes, references |
+| dashed | tests, covers |
+| not drawn: nesting in file and class boxes shows it | contains |
 
-- All edges use the `edge` colour, which meets 3:1 on every ground. Low confidence is never drawn fainter.
-- The selected node's edges are drawn in the accent colour; hovering any edge names it in words, with its resolver and confidence ("compute\_total calls apply\_discount at line 121 · jedi · high").
+| How sure | Colour | Line and head |
+| --- | --- | --- |
+| Confirmed (high: read from the code, precise, coverage, runtime) | green | thick, filled head |
+| Likely (medium: heuristic, resolved through imports) | blue | thin, filled head |
+| Guess (low: only the name matches, LLM suggestion) | orange | thin, hollow head; hovering explains the evidence |
+
+- Every edge ends in the same arrowhead, outside the box it points to. Nothing is written on a line; a key under the graph names what is in it.
+- Each colour meets 4.5:1 on every ground, so a guess is never drawn fainter. Edges with no confidence (Project level, Overview) use the `edge` colour.
+- Hovering any edge names it in words, with its resolver and confidence ("compute\_total calls apply\_discount at line 121 · jedi · high").
 
 ### Inspector tabs (for the selected symbol)
 
