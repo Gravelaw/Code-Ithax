@@ -6,7 +6,7 @@ function. It shows who calls what, which tests reach which code, what changed an
 from, and it answers the same questions for coding agents over MCP. It is for projects written by agents,
 or by insane Valve programmers.
 
-![The Explorer: a function with its callers on the left, what it calls on the right, and its code in the inspector](docs/media/explorer.png)
+![The Explorer's graph: a function with its callers on the left, what it calls on the right, and its code in the inspector](docs/media/explorer.png)
 
 > **Status: early pre-release (0.1).** It is on PyPI as `code-ithax`, and the
 > [build plan](docs/product/build-plan.md) tracks what is left before 1.0.
@@ -18,8 +18,8 @@ or by insane Valve programmers.
 - **A map of the project.** Overview shows folders, files or module clusters and which ones use which.
   Click a folder to zoom in.
 - **One symbol at a time.** Explorer finds any function, class, method or variable by name or docstring
-  words, and draws its focus graph: callers, callees, references and tests, one to three steps away. The
-  inspector beside it has the code, relations, tests, notes and history.
+  words, and shows its code with what calls it and what it calls beside it. Graph draws the same: callers,
+  callees, references and tests, one to three steps away. Tests, notes and history are in the tabs beside it.
 - **Edges you can trust.** Every edge says how sure it is: *high* when the code says so directly,
   *medium* when a name was resolved through imports, *low* when only the name matched. For Python, Jedi
   re-checks calls after each index; edges it does not confirm are hidden unless you ask for them.

@@ -113,8 +113,8 @@ screen, or open **Help** in the top bar for all of them.
 - **Overview** shows folders, files or module clusters and how they depend on each other. Click a
   folder to zoom in.
 - **Explorer** has the file tree and a search that finds functions, classes, methods and variables by
-  name or docstring words. Pick a symbol to see its **Focus graph**: its callers, callees, references and
-  tests, one to three steps away.
+  name or docstring words. Pick a symbol to read its code; click a name in it to go to that one. **Graph**
+  draws its callers, callees, references and tests, one to three steps away.
 - The **inspector** beside it lists the symbol's references, call tree, relations, tests, notes and
   history, and its Run tab calls the function with inputs you choose.
 - **Tests**, **Changes**, **Errors**, **Flows**, **Impact** and **Project stats** each have a screen of

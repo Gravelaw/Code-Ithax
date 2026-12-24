@@ -68,6 +68,11 @@ function app(
         start_line: 10,
         end_line,
         docstring: `What ${name} is for.\n\nMore.`,
+        // list_shapes calls area again on line 13: the flow has the first line of a call only.
+        callees:
+          name === "list_shapes"
+            ? [{ kind: "calls", other_id: "py:app/shapes.py:area", other_name: "area", line: 13 }]
+            : [],
       });
     }
     if (p === "/api/v1/ws/w1/source") {
@@ -195,6 +200,7 @@ describe("flows", () => {
     await user.selectOptions(within(inspector).getByRole("combobox", { name: "Calls deep" }), "1");
     expect(await within(inspector).findByText("Every step was run by a test (2 of 2).")).toBeTruthy();
     expect(history.location.search).toContain("depth=1");
+    expect(scrolled).toEqual(["Story"]); // the story loads again, but the page stays where it is
     // A click reads a step; a double click opens it on the graph.
     const step = within(inspector).getByRole("button", { name: /area app\/shapes\.py/ });
     await user.click(step);
@@ -227,6 +233,7 @@ describe("flows", () => {
     // Each line that calls names the step it leads to.
     expect(lineOf(11)?.textContent).toContain("→ 2 area");
     expect(lineOf(12)?.textContent).toContain("→ 3 scale");
+    expect(lineOf(13)?.textContent).toContain("→ 2 area");
     expect(lineOf(10)?.textContent).not.toContain("→");
     // At the start Back does nothing, and keeps the focus.
     expect(button("Back").getAttribute("aria-disabled")).toBe("true");
@@ -286,6 +293,19 @@ describe("flows", () => {
     expect(history.location.search).toBe("");
     expect(document.activeElement).toBe(screen.getByRole("main"));
     expect(await screen.findByRole("list", { name: "Entry points" })).toBeTruthy();
+  });
+
+  it("follows calls that are not confirmed when the address asks, until they are left out", async () => {
+    const user = userEvent.setup();
+    const { seen, history } = app([entry(LIST)], `/flows?entry=${encodeURIComponent(LIST)}&disputed=true`, {
+      edges: calls,
+    });
+    const traced = () => seen.filter((x) => x.url.pathname.endsWith("/flows/trace")).at(-1)?.url.searchParams;
+    await screen.findByRole("region", { name: "Story" });
+    expect([traced()?.get("include_disputed"), traced()?.get("min_confidence")]).toEqual(["true", "low"]);
+    await user.click(screen.getByRole("button", { name: "Leave them out" }));
+    await waitFor(() => expect(traced()?.get("include_disputed")).toBeNull());
+    expect(history.location.search).not.toContain("disputed");
   });
 
   it("says where each registration of a handler registered many times is", async () => {

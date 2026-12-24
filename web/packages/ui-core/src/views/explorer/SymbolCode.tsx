@@ -2,10 +2,22 @@ import { useQuery } from "@tanstack/react-query";
 import { must, useApi } from "../../api.tsx";
 import { MarkedLines, MarksLegend, useLineMarks } from "../MarkedCode.tsx";
 import { disputedParam, type Filters } from "./FocusFilters.tsx";
+import { useDefinition } from "./SourceNames.tsx";
 
 /** The Explorer's Code view of the open symbol: its lines with a coverage mark beside each, as Reading
- * mode shows them; the symbol detail is the inspector's, under the same key. */
-export function SymbolCode({ ws, id, filters }: { ws: string; id: string; filters: Filters }) {
+ * mode shows them, and each name a way to its definition; the symbol detail is the inspector's, under the
+ * same key. */
+export function SymbolCode({
+  ws,
+  id,
+  filters,
+  onSelect,
+}: {
+  ws: string;
+  id: string;
+  filters: Filters;
+  onSelect: (id: string) => void;
+}) {
   const api = useApi();
   const disputed = disputedParam(filters);
   const detail = useQuery({
@@ -22,6 +34,7 @@ export function SymbolCode({ ws, id, filters }: { ws: string; id: string; filter
       return must((await api.GET("/api/v1/ws/{ws}/source", { params: { path: { ws }, query } })).data);
     },
   });
+  const { note, goTo } = useDefinition(ws, { id, path: s?.path ?? "" }, onSelect);
   const { tests, measured, marks } = useLineMarks(ws, id, s);
   if (detail.isError) return <p className="cx-empty">Could not load this symbol. {detail.error.message}</p>;
   if (!s) return <p className="cx-faint cx-wait">Loading.</p>;
@@ -39,9 +52,12 @@ export function SymbolCode({ ws, id, filters }: { ws: string; id: string; filter
           lines={source.data.lines}
           marks={marks}
           path={s.path}
+          onName={goTo}
           scroll
         />
       )}
+      <p className="cx-faint">Click a name to go to its definition.</p>
+      {note && <p role="status">{note}</p>}
       {source.data?.stale && <p className="cx-faint">The file changed since it was indexed: lines may be off.</p>}
       <MarksLegend tests={tests.data} measured={measured} marked={marks.size} />
     </section>

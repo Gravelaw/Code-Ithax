@@ -27,22 +27,12 @@ describe("storyOf (ADPT-02)", () => {
     expect(order(f)).toEqual(["a", "  b", "    d", "  c"]);
   });
 
-  it("tells a function once, where it is first reached, and names that scene at every line that leads to it", () => {
-    const f = flow("abc", [
-      edge("a", "b", 3),
-      edge("a", "c", 5),
-      edge("b", "c", 8),
-      edge("c", "a", 30),
-      edge("a", "b", 7),
-    ]);
+  it("tells a function once, where it is first reached, and names that scene in every other caller", () => {
+    const f = flow("abc", [edge("a", "b", 3), edge("a", "c", 5), edge("b", "c", 8), edge("c", "a", 30)]);
     const story = storyOf(f);
     expect(order(f)).toEqual(["a", "  b", "    c"]);
     expect(story.scenes[2]?.from).toEqual({ scene: 1, line: 8, passed: false });
-    expect(story.leadsTo.map((l) => l.map((x) => `${x.line}:${x.scene}`))).toEqual([
-      ["3:1", "5:2", "7:1"],
-      ["8:2"],
-      ["30:0"],
-    ]);
+    expect(story.leadsTo.map((l) => l.map((x) => `${x.line}:${x.scene}`))).toEqual([["3:1", "5:2"], ["8:2"], ["30:0"]]);
   });
 
   it("puts a call with no known line last, says what is handed on by name, and keeps a step nothing leads to", () => {

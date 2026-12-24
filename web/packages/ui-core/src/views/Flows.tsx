@@ -51,16 +51,21 @@ const DEPTHS = [1, 2, 3, 4, 5];
 const USUAL_DEPTH = 3;
 
 /** The flow from one entry point, a few calls deep. */
-function useFlow(ws: string, entry: string | undefined, depth: number) {
+function useFlow(ws: string, entry: string | undefined, depth: number, disputed: boolean) {
   const api = useApi();
+  const query = {
+    entry: entry ?? "",
+    depth,
+    ...(disputed ? { include_disputed: true, min_confidence: "low" as const } : {}),
+  };
   return useQuery({
-    queryKey: ["flow-trace", ws, entry, depth],
+    queryKey: ["flow-trace", ws, entry, depth, ...(disputed ? ["disputed"] : [])],
     enabled: Boolean(ws && entry),
     queryFn: async () =>
       must(
         (
           await api.GET("/api/v1/ws/{ws}/flows/trace", {
-            params: { path: { ws }, query: { entry: entry ?? "", depth } },
+            params: { path: { ws }, query },
           })
         ).data,
       ),
@@ -75,6 +80,7 @@ function FlowSteps({
   onScene,
   depth,
   onDepth,
+  onSure,
 }: {
   trace: ReturnType<typeof useFlow>;
   story: Story | undefined;
@@ -83,6 +89,8 @@ function FlowSteps({
   onScene: (scene: number) => void;
   depth: number;
   onDepth: (depth: number) => void;
+  /** Leaves out the calls that are not confirmed, when they are in. */
+  onSure?: () => void;
 }) {
   const navigate = useNavigate();
   const flow = trace.data?.flows[0];
@@ -99,6 +107,14 @@ function FlowSteps({
           ))}
         </select>
       </label>
+      {onSure && (
+        <p className="cx-faint">
+          Calls that are not confirmed are followed too.{" "}
+          <button type="button" className="cx-link" onClick={onSure}>
+            Leave them out
+          </button>
+        </p>
+      )}
       {flow && story && (
         <>
           <p>
@@ -191,7 +207,7 @@ export function FlowsScreen() {
   // picked there lists the entry points in it.
   const picked = useRef(false);
   const depth = among(DEPTHS, given.depth, USUAL_DEPTH);
-  const trace = useFlow(ws, selected, depth);
+  const trace = useFlow(ws, selected, depth, given.disputed === true);
   const flow = trace.data?.flows[0];
   const story = useMemo(() => flow && storyOf(flow), [flow]);
   // A step that this depth does not reach reads as the first.
@@ -218,6 +234,7 @@ export function FlowsScreen() {
             onScene={onScene}
             depth={depth}
             onDepth={(d) => void set({ depth: d === USUAL_DEPTH ? undefined : d })}
+            onSure={given.disputed ? () => void set({ disputed: undefined }) : undefined}
           />
         }
       >
@@ -226,8 +243,7 @@ export function FlowsScreen() {
             type="button"
             className="cx-link"
             onClick={() => {
-              picked.current = false;
-              void set({ entry: undefined, step: undefined, depth: undefined }, true);
+              void set({ entry: undefined, step: undefined, depth: undefined, disputed: undefined }, true);
               document.getElementById("cx-main")?.focus(); // this button goes away
             }}
           >
@@ -243,7 +259,7 @@ export function FlowsScreen() {
         {trace.isLoading && <p className="cx-faint cx-wait">Following the calls.</p>}
         {trace.data && !flow && <p className="cx-empty">No flow starts at this entry point.</p>}
         {flow && story && (
-          <FlowStory key={selected} ws={ws} flow={flow} story={story} n={n} onScene={onScene} picked={picked.current} />
+          <FlowStory key={selected} ws={ws} flow={flow} story={story} n={n} onScene={onScene} picked={picked} />
         )}
       </Panes>
     );
