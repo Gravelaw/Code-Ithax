@@ -319,6 +319,19 @@ describe("a picked box's details on the Overview (VIEW-01; owner, 2026-12-24)", 
     expect(await rows(await details("other"), "Used by")).toEqual(["core5 uses"]);
   });
 
+  it("shows a hidden folder again when its files are asked for on the map", async () => {
+    const user = userEvent.setup();
+    localStorage.setItem("codeithax.overview.hidden.w1", JSON.stringify(["lib", "app/sub"]));
+    setup();
+    await user.click(await box(/^app 2 files/));
+    await user.click(await within(await details("app")).findByRole("button", { name: /^lib/ }));
+    await user.click(within(await details("lib")).getByRole("button", { name: "Show its files on the map" }));
+    expect(await box(/^l0\.py 1 file/)).toBeTruthy();
+    // Only that one comes back.
+    expect(screen.queryByRole("button", { name: "Show lib again" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Show app/sub again" })).toBeTruthy();
+  });
+
   it("loads a file longer than the server gives at once part by part", async () => {
     const user = userEvent.setup();
     const { asked } = setup("/overview?path=app", { lines: 6000 });

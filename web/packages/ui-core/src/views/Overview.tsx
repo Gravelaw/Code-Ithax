@@ -378,7 +378,7 @@ export function OverviewScreen() {
   const at = useMemo(() => new Map(boxes.map((p) => [p.id, p])), [boxes]);
   const focus = hovered !== undefined && at.has(hovered) ? hovered : selected;
   const touches = (l: { src: string; dst: string }) => focus !== undefined && (l.src === focus || l.dst === focus);
-  const open = (n: Placed) => {
+  const open = (n: { id: string }) => {
     if (level !== "file") setTrail([...trail, here]);
     if (level === "cluster") {
       const opened = { id: n.id.replace(/^cluster:/, ""), name: names.get(n.id) ?? n.id, from: prefix };
@@ -604,11 +604,13 @@ export function OverviewScreen() {
   toBoxRef.current = toBox;
   const onBox = useCallback((id: string, of: Level) => toBoxRef.current(id, of), []);
   const openPicked = useCallback(() => {
-    const n = selected === undefined ? undefined : at.get(selected);
-    if (!n) return;
+    if (selected === undefined) return;
+    // To see the files of a box hidden here is to want it back.
+    const kept = hidden.filter((h) => !isHidden(selected, [h], level));
+    if (kept.length < hidden.length) setAll(kept);
     intoMap.current = viewKey; // the pressed button goes
-    openRef.current(n);
-  }, [selected, at, viewKey]);
+    openRef.current({ id: selected });
+  }, [selected, hidden, setAll, level, viewKey]);
   const closeBox = useCallback(() => {
     focusNext.current = "drawing"; // its Close button goes
     setPick({ view: "" });
