@@ -64,6 +64,7 @@ export function ProjectLevel({ ws, path, onOpen }: { ws: string; path: string; o
             <title>{`${plural(drawn.placed.length, "file")} and ${plural(drawn.links.length, "dependency", "dependencies")}`}</title>
             <defs>
               <LinkHead id="cx-level-arrow" />
+              <LinkHead id="cx-level-arrow-hot" look="hot" />
             </defs>
             <g transform={`translate(${PAD} ${PAD})`}>
               {drawn.asideAt !== undefined && (
@@ -82,7 +83,7 @@ export function ProjectLevel({ ws, path, onOpen }: { ws: string; path: string; o
                     d={linkPath(a, b, l.back)}
                     className={`cx-mod-edge${hot ? " cx-mod-edge-sel" : ""}`}
                     strokeWidth={edgeWidth(l.count)}
-                    markerEnd="url(#cx-level-arrow)"
+                    markerEnd={hot ? "url(#cx-level-arrow-hot)" : "url(#cx-level-arrow)"}
                   >
                     <title>{`${name(l.src)} uses ${name(l.dst)}: ${num(l.count)} (${l.kinds.join(", ")})`}</title>
                   </path>

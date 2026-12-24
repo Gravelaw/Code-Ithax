@@ -466,8 +466,12 @@ describe("Explorer zoom levels", () => {
     expect(screen.queryByRole("complementary", { name: "Legend" })).toBeNull();
     await user.click(screen.getByRole("button", { name: /Legend/ }));
     const legend = screen.getByRole("complementary", { name: "Legend" });
-    expect(within(legend).getByText("calls · arrow points to the function being called")).toBeTruthy();
-    expect(within(legend).getByText(/~ medium, the name leads here .* \? low, only the name matches/)).toBeTruthy();
+    expect(
+      within(legend).getByText("Likely (medium): the name leads here through this file and its imports"),
+    ).toBeTruthy();
+    expect(within(legend).getByText("Guess (low): only the name matches")).toBeTruthy();
+    expect(within(legend).getByText(/^calls, inherits or imports; point at a line/)).toBeTruthy();
+    expect(within(legend).getByText(/the same in lists: ~ likely \(medium\), \? a guess/)).toBeTruthy();
     expect(within(legend).getByText(/fn function, .* iface interface, .* ns namespace, mod a whole file/)).toBeTruthy();
     expect(within(legend).getByText(/Jedi works out what each Python name refers to/)).toBeTruthy();
   });

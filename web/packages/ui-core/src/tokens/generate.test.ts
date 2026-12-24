@@ -30,6 +30,6 @@ describe("tokens", () => {
   });
 
   it("keeps the edge table typed", () => {
-    expect(toTs(tokens)).toContain('"edge-calls"');
+    expect(toTs(tokens)).toContain('"edge-runs"');
   });
 });

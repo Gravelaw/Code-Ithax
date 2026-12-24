@@ -21,7 +21,7 @@ RULES: list[tuple[tuple[str, ...], tuple[str, ...], float]] = [
         4.5,
     ),
     (("accent", "pass", "fail", "warn"), ("ground", "sidebar", "surface"), 4.5),
-    (("line-control", "edge"), ("ground", "sidebar", "surface"), 3.0),
+    (("line-control", "edge", "edge-sure", "edge-likely", "edge-guess"), ("ground", "sidebar", "surface"), 3.0),
     (("chart-1", "chart-2", "chart-3", "chart-4"), ("ground", "sidebar", "surface"), 3.0),
     (("focus-ring",), ("ground", "sidebar", "surface", "code-bg", "hover", "accent-soft"), 3.0),
 ]
