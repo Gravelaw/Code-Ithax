@@ -8,7 +8,14 @@ import { useAddress } from "./address.ts";
 import { CallCards } from "./explorer/CallCards.tsx";
 import { CodeSnippets } from "./explorer/CodeSnippets.tsx";
 import { ShowDisputed } from "./explorer/disputed.tsx";
-import { EdgeLegend, ExplorerToolbar, type ViewMode, type Zoom, zoomed } from "./explorer/ExplorerToolbar.tsx";
+import {
+  EdgeLegend,
+  ExplorerToolbar,
+  VIEW_MODES,
+  type ViewMode,
+  type Zoom,
+  zoomed,
+} from "./explorer/ExplorerToolbar.tsx";
 import {
   ALL_KINDS,
   ALL_SYMBOLS,
@@ -85,6 +92,12 @@ const filtersOf = (s: ExplorerState): Filters => ({
   tests: offered(ALL_TESTS, s.tests),
 });
 
+const MODE_KEY = "codeithax.explorerView";
+function keptMode(): ViewMode {
+  const kept = localStorage.getItem(MODE_KEY);
+  return VIEW_MODES.find((m) => m === kept) ?? "code";
+}
+
 export function ExplorerScreen() {
   const navigate = useNavigate();
   const { workspace, isSuccess: loaded, isError: failed } = useWorkspace();
@@ -105,13 +118,15 @@ export function ExplorerScreen() {
   const last = useFilesState(workspace?.id ?? "").places["/explorer"];
   // One set of filters for the focus graph, the file tree and the inspector lists (Screens.md "Filter bar").
   const [filters, setFilters] = useState<Filters>(NO_FILTERS);
-  // Graph, Code (the code of each use, ADPT-06) or both side by side; kept while other symbols are opened.
-  // The asked one (`?view=`, split in the editor panel) applies until the person picks another, as ?zoom= does.
-  const [modeAt, setModeAt] = useState<{ asked?: ViewMode; mode: ViewMode }>({
-    asked: askedView,
-    mode: askedView ?? "graph",
-  });
-  if (modeAt.asked !== askedView) setModeAt({ asked: askedView, mode: askedView ?? modeAt.mode });
+  // The symbol's code, the graph or both side by side: its code first (ADPT-06), or the one the person picked
+  // last, kept in this browser. The asked one (`?view=`, split in the editor panel; the graph for a link with a
+  // zoom level, which only the graph has) applies until the person picks another.
+  const asks = askedView ?? (askedZoom ? "graph" : undefined);
+  const [modeAt, setModeAt] = useState<{ asked?: ViewMode; mode: ViewMode }>(() => ({
+    asked: asks,
+    mode: asks ?? keptMode(),
+  }));
+  if (modeAt.asked !== asks) setModeAt({ asked: asks, mode: asks ?? modeAt.mode });
   const mode = modeAt.mode;
   const setMode = (m: ViewMode) => setModeAt((at) => ({ ...at, mode: m }));
   // The zoom level (spec: Zoom levels and edges): the asked one (`?zoom=`) until the person picks another,
@@ -258,7 +273,16 @@ export function ExplorerScreen() {
         // No inspector until a symbol is open (Screens.md "Explorer"): the search and summaries get the width.
         inspector={
           ws && symbol ? (
-            <SymbolInspector ws={ws} id={symbol} tab={tab} filters={applied} langs={langs} onSelect={select} />
+            <SymbolInspector
+              ws={ws}
+              id={symbol}
+              tab={tab}
+              // Beside its code, what it is linked to: the same code twice would say nothing new.
+              usualTab={mode === "graph" ? "code" : "relations"}
+              filters={applied}
+              langs={langs}
+              onSelect={select}
+            />
           ) : undefined
         }
         // The files beside the search and the graph, not under the screens' list (owner, 2026-12-14).
@@ -293,7 +317,10 @@ export function ExplorerScreen() {
               <>
                 <ExplorerToolbar
                   mode={mode}
-                  onMode={setMode}
+                  onMode={(m) => {
+                    localStorage.setItem(MODE_KEY, m);
+                    setMode(m);
+                  }}
                   zoom={zoom}
                   onZoom={setZoom}
                   legend={legend}
@@ -318,7 +345,7 @@ export function ExplorerScreen() {
                     ))}
                   {mode !== "graph" && (
                     <div className="cx-code-pane">
-                      <SymbolCode ws={ws} id={symbol} filters={applied} />
+                      <SymbolCode ws={ws} id={symbol} filters={applied} onSelect={select} />
                       <CodeSnippets ws={ws} id={symbol} filters={applied} langs={langs} onSelect={select} />
                     </div>
                   )}

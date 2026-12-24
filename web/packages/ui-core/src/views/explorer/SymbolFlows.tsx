@@ -52,7 +52,12 @@ export function SymbolFlows({ ws, id, filters }: { ws: string; id: string; filte
                 type="button"
                 className="cx-edge-row"
                 title={f.steps.map((s) => s.name).join(" → ")}
-                onClick={() => navigate({ to: "/flows", search: { entry: f.entry.id, step: id, depth } })}
+                onClick={() =>
+                  navigate({
+                    to: "/flows",
+                    search: { entry: f.entry.id, step: id, depth, ...(disputed ? { disputed } : {}) },
+                  })
+                }
               >
                 <span className="cx-tag">{ENTRY_WORD[f.entry.kind] ?? f.entry.kind}</span>{" "}
                 <span className="cx-mono">{f.entry.name}</span>{" "}

@@ -964,11 +964,12 @@ describe("explorer", () => {
     await user.click(within(screen.getByRole("listbox", { name: "Search results" })).getByRole("option"));
     const inspector = screen.getByRole("complementary", { name: "Inspector" });
     expect(await within(inspector).findByRole("heading", { name: "total_area" })).toBeTruthy();
-    expect((await within(inspector).findByLabelText(/app\/area\.py, lines 3/)).textContent).toContain("total_area");
+    const own = await screen.findByRole("region", { name: "Its code" });
+    expect((await within(own).findByLabelText(/app\/area\.py, lines 3/)).textContent).toContain("total_area");
   });
 
   it("shows the symbol's source lines, numbered, and warns when the file is stale", async () => {
-    const requests = setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area", { stale: true });
+    const requests = setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area&tab=code", { stale: true });
     const inspector = await screen.findByRole("complementary", { name: "Inspector" });
     const pre = await within(inspector).findByLabelText("app/area.py, lines 3 to 4");
     expect(pre.textContent).toBe("3def total_area(w, h):\n4    return w * h\n");
@@ -1069,6 +1070,22 @@ describe("explorer", () => {
     // The flow opens at the symbol it was found through, as deep as it was looked for.
     expect(new URLSearchParams(history.location.search).get("step")).toBe("py:app/area.py:total_area");
     expect(new URLSearchParams(history.location.search).get("depth")).toBe("1");
+  });
+
+  it("opens a flow along disputed calls with them, or its symbol would not be in it", async () => {
+    const user = userEvent.setup();
+    const history = createMemoryHistory({
+      initialEntries: ["/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area&zoom=file"],
+    });
+    setup("", { history });
+    await user.click(await filter(user, /^Confidence/));
+    await user.click(screen.getByRole("checkbox", { name: /Show disputed calls/ }));
+    await user.keyboard("{Escape}");
+    const inspector = screen.getByRole("complementary", { name: "Inspector" });
+    await openTab(user, inspector, "Flows");
+    await user.click(await within(inspector).findByRole("button", { name: /test_total/ }));
+    await waitFor(() => expect(history.location.pathname).toBe("/flows"));
+    expect(new URLSearchParams(history.location.search).get("disputed")).toBe("true");
   });
 
   it("says when the flows through a symbol were cut, or cannot be read", async () => {
@@ -1333,7 +1350,7 @@ describe("explorer", () => {
   });
 
   it("marks the code line of a member with notes inside the symbol shown, and its own line", async () => {
-    setup("/explorer?symbol=py%3Aapp%2Farea.py%3AShape", { notes: "members" });
+    setup("/explorer?symbol=py%3Aapp%2Farea.py%3AShape&tab=code", { notes: "members" });
     const inspector = await screen.findByRole("complementary", { name: "Inspector" });
     const code = await within(inspector).findByRole("figure", { name: /app\/area\.py, lines 3 to 4/ });
     await waitFor(() => expect(within(code).getAllByRole("img")).toHaveLength(2));
@@ -1354,7 +1371,7 @@ describe("explorer", () => {
   });
 
   it("marks a note on an inner block at the block's first line in the code (ADR-49)", async () => {
-    setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area", { notes: "block" });
+    setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area&tab=code", { notes: "block" });
     const inspector = await screen.findByRole("complementary", { name: "Inspector" });
     const code = await within(inspector).findByRole("figure", { name: /app\/area\.py, lines 3 to 4/ });
     await waitFor(() =>
@@ -1584,8 +1601,8 @@ describe("code navigation", () => {
   it("goes to the definition of a clicked name", async () => {
     const user = userEvent.setup();
     const requests = setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area");
-    const inspector = await screen.findByRole("complementary", { name: "Inspector" });
-    const code = await within(inspector).findByLabelText(/app\/area\.py, lines 3/);
+    const own = await screen.findByRole("region", { name: "Its code" }); // the code in the middle, open first
+    const code = await within(own).findByLabelText(/app\/area\.py, lines 3/);
     await user.click(within(code).getAllByText("w")[1] as HTMLElement); // "return w * h", line 4
     await waitFor(() => {
       const d = requests.find((u) => u.pathname.endsWith("/definition"));
@@ -1603,7 +1620,7 @@ describe("code navigation", () => {
 
   it("explains a name from a library instead of navigating", async () => {
     const user = userEvent.setup();
-    setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area", {
+    setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area&tab=code", {
       definition: { name: "math", symbol: null, how: "external" },
     });
     const inspector = await screen.findByRole("complementary", { name: "Inspector" });
@@ -1617,7 +1634,7 @@ describe("code navigation", () => {
 
   it("says a name is defined here when it is the symbol itself", async () => {
     const user = userEvent.setup();
-    setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area", {
+    setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area&tab=code", {
       definition: { name: "total_area", match: "definition", symbol: { ...sym("total_area") } },
     });
     const inspector = await screen.findByRole("complementary", { name: "Inspector" });
@@ -1628,7 +1645,7 @@ describe("code navigation", () => {
 
   it("says a recursive call refers to this symbol, not that it is unresolved", async () => {
     const user = userEvent.setup();
-    setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area", {
+    setup("/explorer?symbol=py%3Aapp%2Farea.py%3Atotal_area&tab=code", {
       definition: { name: "total_area", match: "reference", symbol: { ...sym("total_area") } },
     });
     const inspector = await screen.findByRole("complementary", { name: "Inspector" });

@@ -65,7 +65,8 @@ export function makeRouteTree(Root: () => ReactNode) {
     component: onDemand(() => import("./views/Explorer.tsx"), "ExplorerScreen"),
     // ?symbol=<id> is the selected symbol, so a selection is a deep link; ?tab= opens one of its inspector
     // tabs (history, say), for links from an editor; ?zoom= opens the graph at project, file or function level;
-    // ?view= opens it as the graph, the code of each use, or both side by side (split, the editor panel's);
+    // ?view= opens it as its code (first unless the person picked another), the graph, or both side by side
+    // (split, the editor panel's);
     // ?in= is the folder or file summed up while no symbol is open.
     validateSearch: (s: Given): { symbol?: string; in?: string; tab?: string; zoom?: Zoom; view?: ViewMode } => ({
       ...(typeof s.symbol === "string" ? { symbol: s.symbol } : {}),
@@ -136,10 +137,11 @@ export function makeRouteTree(Root: () => ReactNode) {
     getParentRoute: () => root,
     path: "/flows",
     component: onDemand(() => import("./views/Flows.tsx"), "FlowsScreen"),
-    // ?entry=<id> is the selected entry point, read at ?step=<id>, ?depth= calls deep; ?kind= and ?in=<folder>
+    // ?entry=<id> is the selected entry point, read at ?step=<id>, ?depth= calls deep, ?disputed= along calls that are not confirmed too; ?kind= and ?in=<folder>
     // filter the list.
     validateSearch: (s: Given) => ({
       ...text(s, "entry", "step", "kind", "in"),
+      ...on(s, "disputed"),
       ...(typeof s.depth === "number" ? { depth: s.depth } : {}),
     }),
   });

@@ -915,7 +915,7 @@ describe("block runs", () => {
     expect(within(panel).queryByRole("button", { name: "Retry the block run" })).toBeNull();
   });
 
-  it("opens the tab a link asks for (?tab=history), and Code for one the symbol has not", async () => {
+  it("opens the tab a link asks for (?tab=history), and Relations, beside the code, for one the symbol has not", async () => {
     app("py:app/area.py:area", "function", [], "py", "&tab=history");
     const inspector = await screen.findByRole("complementary", { name: "Inspector" });
     const history = await within(inspector).findByRole("tab", { name: "History" });
@@ -924,7 +924,7 @@ describe("block runs", () => {
     // A new link to the symbol already shown opens its tab too; picking a tab by hand still works.
     const { history: nav } = app("py:app/area.py:area", "function");
     const shown = await screen.findByRole("complementary", { name: "Inspector" });
-    expect((await within(shown).findByRole("tab", { name: "Code" })).getAttribute("aria-selected")).toBe("true");
+    expect((await within(shown).findByRole("tab", { name: /^Relations/ })).getAttribute("aria-selected")).toBe("true");
     act(() => nav.push(`/explorer?symbol=${encodeURIComponent("py:app/area.py:area")}&tab=run`));
     await waitFor(() =>
       expect(within(shown).getByRole("tab", { name: "Run" }).getAttribute("aria-selected")).toBe("true"),
@@ -932,6 +932,6 @@ describe("block runs", () => {
     cleanup();
     app("py:app/area.py:Shape", "class", [], "py", "&tab=run");
     const again = await screen.findByRole("complementary", { name: "Inspector" });
-    expect((await within(again).findByRole("tab", { name: "Code" })).getAttribute("aria-selected")).toBe("true");
+    expect((await within(again).findByRole("tab", { name: /^Relations/ })).getAttribute("aria-selected")).toBe("true");
   });
 });

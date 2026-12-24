@@ -288,7 +288,7 @@ afterEach(cleanup);
 describe("Explorer zoom levels", () => {
   it("opens a symbol at the Function level: callers left, callees right, reads and tests below it", async () => {
     const user = userEvent.setup();
-    const { history } = setup(`/explorer?symbol=${encodeURIComponent(ID)}`);
+    const { history } = setup(`/explorer?symbol=${encodeURIComponent(ID)}&view=graph`);
     const level = await screen.findByRole("region", { name: "Function level" });
     expect(screen.getByRole("radio", { name: "Function" }).getAttribute("aria-checked")).toBe("true");
     // Every card names its file; a call card shows the line of the call and the arguments it passes.
@@ -326,13 +326,13 @@ describe("Explorer zoom levels", () => {
 
   it("names who hands a function on by name, which something else calls later (ADR-87)", async () => {
     const callers = [7, 9].map((line) => edge("tests", "api/app.py", "reads", line, null)) as Edge[];
-    setup(`/explorer?symbol=${encodeURIComponent(ID)}`, { callers });
+    setup(`/explorer?symbol=${encodeURIComponent(ID)}&view=graph`, { callers });
     const level = await screen.findByRole("region", { name: "Function level" });
     const handed = within(level).getByRole("region", { name: "Handed on by · 1" });
     expect(within(handed).getByText("line 7")).toBeTruthy();
     expect(within(level).getByRole("region", { name: "Called by · 0" })).toBeTruthy();
     cleanup();
-    setup(`/explorer?symbol=${encodeURIComponent(ID)}`, { callers, getter: true }); // a property runs there
+    setup(`/explorer?symbol=${encodeURIComponent(ID)}&view=graph`, { callers, getter: true }); // a property runs there
     const read = await screen.findByRole("region", { name: "Read by · 1" });
     expect(read.textContent).toContain(
       "only reads through self in its own class, and as an argument of a call, are found",
@@ -342,7 +342,7 @@ describe("Explorer zoom levels", () => {
 
   it("says a test is a test, and that no test was found yet, rather than that none is linked", async () => {
     const user = userEvent.setup();
-    setup(`/explorer?symbol=${encodeURIComponent(ID)}`, { isTest: true, testsFound: 3 });
+    setup(`/explorer?symbol=${encodeURIComponent(ID)}&view=graph`, { isTest: true, testsFound: 3 });
     let level = await screen.findByRole("region", { name: "Function level" });
     expect(
       within(within(level).getByRole("region", { name: "Covered by · 0" })).getByText("It is a test itself."),
@@ -352,7 +352,7 @@ describe("Explorer zoom levels", () => {
     await openTab(user, inspector, "Tests");
     expect(await within(inspector).findByText("It is a test itself.")).toBeTruthy();
     cleanup();
-    setup(`/explorer?symbol=${encodeURIComponent(ID)}`, { testsFound: 0 });
+    setup(`/explorer?symbol=${encodeURIComponent(ID)}&view=graph`, { testsFound: 0 });
     level = await screen.findByRole("region", { name: "Function level" });
     const covered = within(level).getByRole("region", { name: "Covered by · 0" });
     const none = "No tests found in this folder yet. Find tests on the Tests screen to link them.";
@@ -364,7 +364,7 @@ describe("Explorer zoom levels", () => {
 
   it("steps out to File and Project with the − key, and back in with +", async () => {
     const user = userEvent.setup();
-    const { requests } = setup(`/explorer?symbol=${encodeURIComponent(ID)}`);
+    const { requests } = setup(`/explorer?symbol=${encodeURIComponent(ID)}&view=graph`);
     await screen.findByRole("region", { name: "Function level" });
     // The toolbar has no − and + buttons: the zoom level control and the keys do the same.
     expect(screen.queryByRole("button", { name: /^Zoom/ })).toBeNull();
@@ -484,11 +484,7 @@ describe("Explorer code view and inspector sections", () => {
   });
 
   it("shows the symbol's code with a coverage mark beside each line in the Code view", async () => {
-    const user = userEvent.setup();
     setup(`/explorer?symbol=${encodeURIComponent(ID)}`);
-    await screen.findByRole("region", { name: "Function level" });
-    expect(screen.queryByRole("region", { name: "Its code" })).toBeNull();
-    await user.click(screen.getByRole("radio", { name: "Code" }));
     const own = await screen.findByRole("region", { name: "Its code" });
     const code = await within(own).findByRole("list", { name: "billing/invoice.py, lines 118 to 128" });
     expect(code.tabIndex).toBe(0); // it scrolls sideways, also by keys
@@ -506,11 +502,38 @@ describe("Explorer code view and inspector sections", () => {
     expect(screen.queryByRole("region", { name: "Function level" })).toBeNull();
   });
 
+  it("opens a symbol at its code, with its relations beside it, and keeps the view the person picks", async () => {
+    onTestFinished(() => localStorage.removeItem("codeithax.explorerView"));
+    const user = userEvent.setup();
+    setup(`/explorer?symbol=${encodeURIComponent(ID)}`);
+    expect(await screen.findByRole("region", { name: "Its code" })).toBeTruthy();
+    expect(screen.queryByRole("region", { name: "Function level" })).toBeNull();
+    const tab = async (name: string) =>
+      (await screen.findByRole("tab", { name: new RegExp(`^${name}`) })).getAttribute("aria-selected");
+    expect(await tab("Relations")).toBe("true");
+    // The graph shows the relations, so there the code is beside it; a tab picked by hand stays.
+    await user.click(screen.getByRole("radio", { name: "Graph" }));
+    expect(await screen.findByRole("region", { name: "Function level" })).toBeTruthy();
+    expect(await tab("Code")).toBe("true");
+    await user.click(screen.getByRole("tab", { name: /^Notes/ }));
+    await user.click(screen.getByRole("radio", { name: "Code" }));
+    expect(await tab("Notes")).toBe("true");
+    await user.click(screen.getByRole("radio", { name: "Graph" }));
+    cleanup();
+    // The view picked last opens the next time too, but not over the one a link asks for.
+    setup(`/explorer?symbol=${encodeURIComponent(ID)}`);
+    expect(await screen.findByRole("region", { name: "Function level" })).toBeTruthy();
+    cleanup();
+    setup(`/explorer?symbol=${encodeURIComponent(ID)}&view=code`);
+    expect(await screen.findByRole("region", { name: "Its code" })).toBeTruthy();
+    expect(localStorage.getItem("codeithax.explorerView")).toBe("graph");
+  });
+
   it("offers the symbol search only while no symbol is open (the palette and tree find others)", async () => {
     setup("/explorer");
     expect(await screen.findByRole("region", { name: "Symbol search" })).toBeTruthy();
     cleanup();
-    setup(`/explorer?symbol=${encodeURIComponent(ID)}`);
+    setup(`/explorer?symbol=${encodeURIComponent(ID)}&view=graph`);
     await screen.findByRole("region", { name: "Function level" });
     expect(screen.queryByRole("region", { name: "Symbol search" })).toBeNull();
   });
@@ -540,7 +563,7 @@ describe("Explorer code view and inspector sections", () => {
     onTestFinished(() => {
       Element.prototype.getBoundingClientRect = rect;
     });
-    setup(`/explorer?symbol=${encodeURIComponent(ID)}`);
+    setup(`/explorer?symbol=${encodeURIComponent(ID)}&view=graph`);
     const card = await screen.findByRole("button", { name: /checkout_view/ });
     const middle = () => slides.filter((s) => s.el.matches(".cx-callcard-root")).map((s) => s.frames[0]?.transform);
     expect(middle()).toEqual([]); // opened by a link
@@ -550,7 +573,7 @@ describe("Explorer code view and inspector sections", () => {
 
   it("starts each symbol's card lists short again", async () => {
     const user = userEvent.setup();
-    setup(`/explorer?symbol=${encodeURIComponent(ID)}`);
+    setup(`/explorer?symbol=${encodeURIComponent(ID)}&view=graph`);
     const level = await screen.findByRole("region", { name: "Function level" });
     const callers = within(level).getByRole("region", { name: "Called by · 10" });
     await user.click(within(callers).getByRole("button", { name: "Show 2 more" }));
@@ -610,7 +633,7 @@ describe("Explorer code view and inspector sections", () => {
 
   it("counts on the Relations tab only the relations the filters leave", async () => {
     const user = userEvent.setup();
-    setup(`/explorer?symbol=${encodeURIComponent(ID)}`);
+    setup(`/explorer?symbol=${encodeURIComponent(ID)}&view=graph`);
     const inspector = await screen.findByRole("complementary", { name: "Inspector" });
     const tab = () => within(inspector).getByRole("tab", { name: "Relations" });
     await waitFor(() => expect(tab().textContent).toBe("Relations16"));
@@ -622,7 +645,7 @@ describe("Explorer code view and inspector sections", () => {
 
   it("shows the daily tabs and keeps the rest under More, one picked there shown after them", async () => {
     const user = userEvent.setup();
-    setup(`/explorer?symbol=${encodeURIComponent(ID)}`);
+    setup(`/explorer?symbol=${encodeURIComponent(ID)}&view=graph`);
     const inspector = await screen.findByRole("complementary", { name: "Inspector" });
     const names = () =>
       within(inspector)
@@ -707,7 +730,7 @@ describe("call cards", () => {
 
   it("says a caller is hidden as disputed, never that nothing calls it, and shows it when asked", async () => {
     const user = userEvent.setup();
-    setup(`/explorer?symbol=${encodeURIComponent(ID)}`, { doubted: true });
+    setup(`/explorer?symbol=${encodeURIComponent(ID)}&view=graph`, { doubted: true });
     expect(await screen.findByText("No confirmed caller.")).toBeTruthy();
     expect(screen.queryByText("Nothing calls it.")).toBeNull();
     const level = screen.getByRole("region", { name: "Function level" });
@@ -728,7 +751,7 @@ describe("call cards", () => {
 
   it("says so in the inspector's lists and the code of each use too, both ways", async () => {
     const user = userEvent.setup();
-    setup(`/explorer?symbol=${encodeURIComponent(ID)}`, { doubted: true });
+    setup(`/explorer?symbol=${encodeURIComponent(ID)}&view=graph`, { doubted: true });
     const inspector = await screen.findByRole("complementary", { name: "Inspector" });
     await openTab(user, inspector, /^Relations/);
     expect(await within(inspector).findByText("No confirmed relations found by the index yet.")).toBeTruthy();
@@ -751,7 +774,7 @@ describe("call cards", () => {
 
   it("says so beside a list that is only short: a test alone does not read as no caller", async () => {
     const user = userEvent.setup();
-    setup(`/explorer?symbol=${encodeURIComponent(ID)}`, { doubted: "beside" });
+    setup(`/explorer?symbol=${encodeURIComponent(ID)}&view=graph`, { doubted: "beside" });
     const inspector = await screen.findByRole("complementary", { name: "Inspector" });
     await openTab(user, inspector, /^Relations/);
     expect(await within(inspector).findByRole("button", { name: /test_total/ })).toBeTruthy();
@@ -768,7 +791,7 @@ describe("call cards", () => {
 
   it("shows a disputed caller even when the Symbols filter would still hide it", async () => {
     const user = userEvent.setup();
-    setup(`/explorer?symbol=${encodeURIComponent(ID)}`, { doubted: true });
+    setup(`/explorer?symbol=${encodeURIComponent(ID)}&view=graph`, { doubted: true });
     await screen.findByText("No confirmed caller.");
     await user.keyboard("f");
     await user.click(await screen.findByRole("button", { name: /^Symbols/ }));
@@ -781,7 +804,7 @@ describe("call cards", () => {
 
   it("says so in Flows, and follows disputed calls there once they are shown", async () => {
     const user = userEvent.setup();
-    const { requests } = setup(`/explorer?symbol=${encodeURIComponent(ID)}`, { doubted: true });
+    const { requests } = setup(`/explorer?symbol=${encodeURIComponent(ID)}&view=graph`, { doubted: true });
     const inspector = await screen.findByRole("complementary", { name: "Inspector" });
     await openTab(user, inspector, "Flows");
     const panel = await within(inspector).findByRole("region", { name: "Flows through this symbol" });
@@ -799,7 +822,7 @@ describe("call cards", () => {
 
   it("says the filters hide disputed callers when Edges has calls off", async () => {
     const user = userEvent.setup();
-    setup(`/explorer?symbol=${encodeURIComponent(ID)}`, { doubted: true });
+    setup(`/explorer?symbol=${encodeURIComponent(ID)}&view=graph`, { doubted: true });
     await screen.findByText("No confirmed caller.");
     await user.keyboard("f");
     await user.click(await screen.findByRole("button", { name: /^Edges/ }));
@@ -811,7 +834,7 @@ describe("call cards", () => {
 
   it("says the filters hide the callers when they emptied the list", async () => {
     const user = userEvent.setup();
-    setup(`/explorer?symbol=${encodeURIComponent(ID)}`);
+    setup(`/explorer?symbol=${encodeURIComponent(ID)}&view=graph`);
     await screen.findByRole("region", { name: /^Called by/ });
     await user.keyboard("f");
     await user.click(await screen.findByRole("button", { name: /^Symbols/ }));

@@ -16,12 +16,13 @@ export type Scene = {
 
 export type Story = {
   scenes: Scene[];
-  /** The scenes each scene's code leads to, in the order of its lines, those told earlier included. */
+  /** The scenes each scene's code leads to, in the order of its lines, those told earlier included. The server
+   * has the first line of each only. */
   leadsTo: { scene: number; line: number | null; passed: boolean }[][];
 };
 
 /** A flow in the order a person reads a program: into each call where it is written, to its end, and then back
- * to the line after it. A function is told once, where it is first reached; later calls name that scene. The
+ * to the line after it. A function is told once, where it is first reached; another caller names that scene. The
  * server lists the steps by how deep they are, which puts a function's calls far from it. */
 export function storyOf(flow: Flow): Story {
   const steps = new Map(flow.steps.map((s) => [s.id, s]));

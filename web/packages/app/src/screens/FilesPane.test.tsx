@@ -201,6 +201,22 @@ function setup(at: string, opts: { lateWorkspaces?: boolean; marks?: boolean } =
         return { items: q.get("limit") === "0" ? [] : items, total: items.length };
       }
       if (p.startsWith("/api/v1/ws/w1/notes/")) return NOTES.find((n) => p.endsWith(`/${n.id}`));
+      if (p === "/api/v1/ws/w1/symbol") {
+        const id = q.get("id") ?? "";
+        const [, path, name] = id.split(":");
+        const at = { path, start_line: 3, end_line: 3 };
+        return {
+          ...at,
+          id,
+          name,
+          qualname: name,
+          kind: "function",
+          docstring: null,
+          callers: [],
+          callees: [],
+          children: [],
+        };
+      }
       if (p === "/api/v1/ws/w1/errors") {
         const { frames: _f, raw_trace: _r, ...summary } = ERROR;
         return { items: [summary], total: 1 };

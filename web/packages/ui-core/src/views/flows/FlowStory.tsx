@@ -102,14 +102,23 @@ function SceneCode({
   if (source.isError) return <p className="cx-empty">Could not load the code. {source.error.message}</p>;
   if (!s || last === undefined) return <p className="cx-faint cx-wait">Loading the code.</p>;
   const [summary] = splitDocstring(s.docstring);
-  const later = (story.leadsTo[n] ?? []).filter((l) => l.line !== null && l.line > last).length;
+  // The flow has the first line of each call; the symbol has them all.
+  const sceneOf = new Map((story.leadsTo[n] ?? []).map((l) => [scenes[l.scene]?.step.id, l.scene]));
+  const byLine = new Map<number, Set<number>>();
+  const put = (line: number | null, scene: number | undefined) => {
+    if (line !== null && scene !== undefined) byLine.set(line, (byLine.get(line) ?? new Set()).add(scene));
+  };
+  for (const l of story.leadsTo[n] ?? []) put(l.line, l.scene);
+  for (const e of s.callees) if (e.kind === "calls" || e.kind === "reads") put(e.line, sceneOf.get(e.other_id));
+  const later = [...byLine.keys()].filter((line) => line > last).length;
   const aside = (line: number): ReactNode => {
-    const here = (story.leadsTo[n] ?? []).filter((l) => l.line === line);
+    const here = [...(byLine.get(line) ?? [])];
     if (here.length === 0) return null;
     return (
       <span className="cx-story-links">
-        {here.map(({ scene }) => {
-          const next = scene === n + 1 && scenes[scene]?.from?.scene === n;
+        {here.map((scene) => {
+          const from = scenes[scene]?.from;
+          const next = scene === n + 1 && from?.scene === n && from.line === line;
           return (
             <button
               key={scene}
@@ -169,22 +178,23 @@ export function FlowStory({
   flow: Flow;
   story: Story;
   n: number;
-  /** Picked in the list of entry points, which the story took the place of. */
-  picked: boolean;
+  /** Picked in the list of entry points, which the story took the place of: true until the story is in view. */
+  picked: { current: boolean };
   onScene: (scene: number) => void;
 }) {
   const { scenes } = story;
   const scene = scenes[n];
   const top = useRef<HTMLElement>(null);
-  const shown = useRef(picked ? undefined : n); // a link to a step opens at the top of the page
+  const shown = useRef(picked.current ? undefined : n); // a link to a step opens at the top of the page
   useEffect(() => {
     if (shown.current === n) return;
     shown.current = n;
+    picked.current = false; // another depth loads the story again, and it is not picked again then
     // Another step is read from its first line, not from where the last one, or the list, was left. (jsdom has no scrollIntoView.)
     top.current?.scrollIntoView?.({ block: "start" });
     // The link that was pressed went away with what it stood in, and the focus with it.
     if (document.activeElement === document.body) top.current?.focus({ preventScroll: true });
-  }, [n]);
+  }, [n, picked]);
   if (!scene) return null;
   const way = wayTo(scenes, n).slice(0, -1);
   const atEnd = n === scenes.length - 1;

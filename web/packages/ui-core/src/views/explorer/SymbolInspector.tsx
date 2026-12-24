@@ -355,14 +355,17 @@ export function SymbolInspector({
   ws,
   id,
   tab,
+  usualTab = "code",
   filters,
   langs = [],
   onSelect,
 }: {
   ws: string;
   id?: string;
-  /** The tab to open on (`?tab=`), when it is one this symbol has; Code otherwise. */
+  /** The tab to open on (`?tab=`), when it is one this symbol has; the usual one otherwise. */
   tab?: string;
+  /** The tab shown until one is asked for or picked. */
+  usualTab?: "code" | "relations";
   filters: Filters;
   /** The languages present in the workspace, for the References language filter. */
   langs?: string[];
@@ -374,8 +377,8 @@ export function SymbolInspector({
   const styles = useNodeStyles(ws);
   // The open tab: the asked one (`?tab=`) until the person picks another; a new ask opens it again, also
   // on the symbol already shown.
-  const [picked, setPicked] = useState<{ asked?: string; key: string }>({ asked: tab, key: tab ?? "code" });
-  if (picked.asked !== tab) setPicked({ asked: tab, key: tab ?? "code" });
+  const [picked, setPicked] = useState<{ asked?: string; key?: string }>({ asked: tab, key: tab });
+  if (picked.asked !== tab) setPicked({ asked: tab, key: tab });
   const detail = useQuery({
     queryKey: ["symbol", ws, id, disputed],
     enabled: Boolean(id),
@@ -419,7 +422,7 @@ export function SymbolInspector({
   // The daily tabs show; the rest wait under More, and one picked from there shows after them while open.
   const moreTabs = MORE_TABS.filter(([key]) => key !== "run" || canRun);
   const tabs = [...DAILY_TABS, ...moreTabs.map(([key]) => key)];
-  const selected = tabs.includes(picked.key) ? picked.key : "code";
+  const selected = picked.key && tabs.includes(picked.key) ? picked.key : usualTab;
   const extra = moreTabs.find(([key]) => key === selected);
   return (
     <div className="cx-symbol">
@@ -538,8 +541,8 @@ export function SymbolInspector({
           <StylePanel ws={ws} id={s.id} />
         </TabPanel>
         <TabPanel id="relations">
-          <LspCheck key={`lsp-${s.id}`} ws={ws} id={s.id} path={s.path} />
           <Relations key={s.id} detail={s} filters={filters} onSelect={onSelect} />
+          <LspCheck key={`lsp-${s.id}`} ws={ws} id={s.id} path={s.path} />
           <CallSuggestions key={`suggest-${s.id}`} ws={ws} id={s.id} onSelect={onSelect} />
         </TabPanel>
       </Tabs>

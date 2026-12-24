@@ -41,14 +41,14 @@ export const STEPS: readonly Step[] = [
   {
     title: "Open a function",
     ask: "Find the function that adds up the price: click the search box at the top, type total and pick Cart.total.",
-    seen: "Its code is on the right. Called by lists what uses it, and Calls lists what it uses. That is how you see what a function is for without reading everything.",
+    seen: "Its code is in the middle. On the right, Called by lists what uses it, and Calls lists what it uses. That is how you see what a function is for without reading everything.",
     done: on(TOTAL),
     show: open(TOTAL),
   },
   {
     title: "Go to what uses it",
     ask: "Under Called by, click format_receipt.",
-    seen: "Now format_receipt is in the middle: it prints the receipt, so it needs the total. You can walk through any program like this, and the ← at the top takes you back.",
+    seen: "Now you are reading format_receipt: it prints the receipt, so it needs the total. You can walk through any program like this, and the ← at the top takes you back.",
     done: on(RECEIPT),
     show: open(RECEIPT),
   },
