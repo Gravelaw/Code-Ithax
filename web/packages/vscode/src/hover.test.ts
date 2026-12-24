@@ -41,7 +41,7 @@ const def = (match: Def["match"], extra: Partial<Def> = {}): Def => ({
 describe("hoverMarkdown", () => {
   it("says how a use was resolved, and the symbol's calls and tests", () => {
     expect(hoverMarkdown(def("reference", { confidence: "medium", how: "import" }), detail, [])).toBe(
-      "**Code-Ithax** function `pkg.m.f'x`\n\nResolved by import, medium confidence.\n\n0 callers, 0 callees, no tests.",
+      "**Code-Ithax** function `pkg.m.f'x`\n\nLikely this one, but nothing confirmed it.\n\n0 callers, 0 callees, no tests.",
     );
   });
 

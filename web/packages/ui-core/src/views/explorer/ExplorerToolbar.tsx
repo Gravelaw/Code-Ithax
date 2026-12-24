@@ -1,4 +1,4 @@
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import { ToggleButton } from "react-aria-components";
 import { KIND_TAG } from "../../model.ts";
 import { ScreenHelp } from "../help/Help.tsx";
@@ -101,6 +101,12 @@ export function ExplorerToolbar({
   children?: ReactNode;
 }) {
   const [more, setMore] = useState(false);
+  // Filters or Legend closed while the options are folded goes away: the keyboard stays in the toolbar.
+  const options = useRef<HTMLButtonElement>(null);
+  const toggle = (set: (open: boolean) => void, stays: boolean) => (open: boolean) => {
+    if (!open && !stays) options.current?.focus();
+    set(open);
+  };
   return (
     <div className="cx-explorer-toolbar" role="toolbar" aria-label="Explorer view">
       <Segmented<ViewMode>
@@ -128,7 +134,7 @@ export function ExplorerToolbar({
       {(more || filters || narrowed > 0 || disputed) && (
         <ToggleButton
           isSelected={filters}
-          onChange={onFilters}
+          onChange={toggle(onFilters, more || narrowed > 0 || disputed)}
           className={
             narrowed > 0 || disputed ? "cx-button cx-filters-toggle cx-filter-on" : "cx-button cx-filters-toggle"
           }
@@ -137,12 +143,12 @@ export function ExplorerToolbar({
         </ToggleButton>
       )}
       {(more || legend) && (
-        <ToggleButton isSelected={legend} onChange={onLegend} className="cx-button">
+        <ToggleButton isSelected={legend} onChange={toggle(onLegend, more)} className="cx-button">
           Legend {legend ? "▾" : "▸"}
         </ToggleButton>
       )}
       {more && children}
-      <ToggleButton isSelected={more} onChange={setMore} className="cx-button">
+      <ToggleButton ref={options} isSelected={more} onChange={setMore} className="cx-button">
         {more ? "Fewer options" : "Options ▸"}
       </ToggleButton>
       <ScreenHelp screen="Explorer" />

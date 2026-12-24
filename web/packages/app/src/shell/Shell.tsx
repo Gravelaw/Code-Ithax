@@ -35,8 +35,9 @@ import { isFile, nameOf, num, plural } from "@codeithax/ui-core/views/words.ts";
 type NavItem = { to: NonNullable<LinkProps["to"]>; label: string; count?: Counted; also?: string };
 
 /** The screens, in groups by what the person is doing (Screens.md "The shell"): reading code, checking a
- * change, what they kept, and the project's own upkeep. The last two stay folded until opened or shown. */
-const GROUPS: readonly { name: string; folded?: true; items: readonly NavItem[] }[] = [
+ * change, what they kept, and the project's own upkeep. The last two stay folded in the rail until opened or
+ * shown; in the menu bar, which has the room, only the project's own (`menu`) are a menu. */
+const GROUPS: readonly { name: string; folded?: true; menu?: true; items: readonly NavItem[] }[] = [
   {
     name: "Explore",
     items: [
@@ -65,6 +66,7 @@ const GROUPS: readonly { name: string; folded?: true; items: readonly NavItem[] 
   {
     name: "Project",
     folded: true,
+    menu: true,
     items: [
       { to: "/stats", label: "Project stats" },
       { to: "/summaries", label: "Summaries" },
@@ -373,7 +375,7 @@ function MenuBar({ counts }: { counts: Record<Counted, number | undefined> }) {
   return (
     <nav id="cx-nav" className="cx-menubar" aria-label="Screens">
       {GROUPS.map((g) => {
-        if (g.folded) {
+        if (g.menu) {
           const here = g.items.find((n) => path.startsWith(n.to));
           return (
             <MenuTrigger key={g.name}>

@@ -183,6 +183,9 @@ describe("shell", () => {
         .getAllByRole("link")
         .map((a) => a.textContent),
     ).toEqual(["Tests", "Changes", "Errors"]);
+    // What the person kept stands open here, with its count: the bar has the room the rail has not.
+    expect(within(within(bar).getByRole("group", { name: "Keep" })).getAllByRole("link")).toHaveLength(2);
+    expect(within(bar).getByRole("link", { name: /^Notes/ })).toBeTruthy();
     // The upkeep screens are a menu that names the one shown.
     const project = within(bar).getByRole("button", { name: /^Project: Settings/ });
     expect(project.getAttribute("aria-current")).toBe("page");
