@@ -5,6 +5,7 @@ import { ToggleButton } from "react-aria-components";
 import { must, useApi } from "../../api.tsx";
 import { RESOLVER_WORDS } from "../explorer/Evidence.tsx";
 import { edgePath } from "../explorer/FocusGraph.tsx";
+import { EdgeHeads, EdgeKey, edgeClass, SURENESS, spread } from "../explorer/focus/edges.tsx";
 import { SIZE } from "../explorer/focus/layout.ts";
 import { ScrollCanvas } from "../ScrollCanvas.tsx";
 import { num, plural } from "../words.ts";
@@ -12,20 +13,6 @@ import { type ErrorGraph, layoutPath, pathSteps, stepLine } from "./pathLayout.t
 import { useSuspects } from "./suspects.ts";
 
 const PAD = 16;
-// Line style and end marker per kind (design/system/components/GraphEdge/README.md).
-const STYLE: Record<string, string> = {
-  calls: "calls",
-  reads: "reads",
-  writes: "writes",
-  tests: "tests",
-  covers: "tests",
-};
-const MARKER: Record<string, string> = {
-  calls: "cx-ep-arrow",
-  reads: "cx-ep-open-dot",
-  writes: "cx-ep-dot",
-  tests: "cx-ep-bar",
-};
 const ROLE: Record<string, string> = { caller: "calls it", data: "data it uses", test: "tests it" };
 
 type Edge = ErrorGraph["edges"][number];
@@ -48,7 +35,7 @@ export function pathOnly(g: ErrorGraph): ErrorGraph {
 
 /** The path an error took through the code (TRACE-04, ADR-53): its mapped symbols from where the trace enters
  * the project, at the top, to the one that raised it; on request also the callers on the left and the data and tests on
- * the right. The path's lines are drawn in the accent; a call only the trace shows is dash-dotted, and frames left
+ * the right. The path's calls are drawn as confirmed, because the trace shows them; a call only the trace shows is dash-dotted, and frames left
  * out of the path (a library, code not in the index) break it. Suspects
  * (TRACE-05) are marked with their rank, as many as the Suspects list shows. */
 export function ErrorPath(props: { ws: string; id: string; suspects: number; onOpen: (symbol: string) => void }) {
@@ -73,8 +60,21 @@ export function ErrorPath(props: { ws: string; id: string; suspects: number; onO
   const after = new Set((drawn?.breaks ?? []).filter((b) => b.y !== null).map((b) => b.to));
   const names = new Map((g?.nodes ?? []).map((n) => [n.id, n.name]));
   const edges = (g?.edges ?? []).filter((e) => at.has(e.src) && at.has(e.dst));
+  const lines = edges.flatMap((e) => {
+    const a = at.get(e.src);
+    const b = at.get(e.dst);
+    // The trace proves a call on the path, whatever the index made of it.
+    const sureness = e.on_path || !e.indexed ? "sure" : SURENESS[e.confidence as keyof typeof SURENESS];
+    return a && b ? [{ edge: e, a, b, from: e.src, to: e.dst, sureness }] : [];
+  });
   const steps = g ? pathSteps(g) : [];
   const stepOf = new Map(steps.map((sid, i) => [sid, i + 1]));
+  // A call to the next step runs straight down and enters at the top; any other call between steps (back up in a
+  // recursion, or past a step) loops out to the right.
+  const down = (e: Edge) => at.get(e.src)?.role === "path" && (stepOf.get(e.dst) ?? 0) === (stepOf.get(e.src) ?? 0) + 1;
+  const sideOf = (l: (typeof lines)[number]) =>
+    down(l.edge) ? "top" : l.a.column !== l.b.column && l.a.x <= l.b.x ? "left" : "right";
+  const offs = spread(lines.map((l) => ({ ...l, side: sideOf(l) })));
   const last = g?.path[g.path.length - 1];
   /** A box's name: what it shows, in that order (2.5.3, label in name), then the details in words. */
   const words = (n: ErrorGraph["nodes"][number]) => {
@@ -126,54 +126,14 @@ export function ErrorPath(props: { ws: string; id: string; suspects: number; onO
         >
           <svg width={drawn.width + PAD * 2} height={drawn.height + PAD * 2}>
             <title>{`${plural(steps.length, "step")} and ${plural(edges.length, "link")}; the table view lists them`}</title>
-            <defs>
-              <marker
-                id="cx-ep-arrow"
-                viewBox="0 0 8 8"
-                refX="7"
-                refY="4"
-                markerWidth="7"
-                markerHeight="7"
-                orient="auto"
-              >
-                <path d="M0 0 L8 4 L0 8 z" className="cx-mk" />
-              </marker>
-              <marker id="cx-ep-dot" viewBox="0 0 8 8" refX="4" refY="4" markerWidth="6" markerHeight="6">
-                <circle cx="4" cy="4" r="3" className="cx-mk" />
-              </marker>
-              <marker id="cx-ep-open-dot" viewBox="0 0 8 8" refX="4" refY="4" markerWidth="6" markerHeight="6">
-                <circle cx="4" cy="4" r="3" className="cx-mk-open" />
-              </marker>
-              <marker
-                id="cx-ep-bar"
-                viewBox="0 0 4 10"
-                refX="2"
-                refY="5"
-                markerWidth="3"
-                markerHeight="9"
-                orient="auto"
-              >
-                <path d="M2 0 L2 10" className="cx-mk-open" />
-              </marker>
-            </defs>
+            <EdgeHeads id="cx-path-head" />
             <g transform={`translate(${PAD} ${PAD})`}>
-              {edges.map((e) => {
-                const a = at.get(e.src);
-                const b = at.get(e.dst);
-                if (!a || !b) return null;
-                const kind = STYLE[e.kind] ?? "calls";
-                // A call to the next step runs straight down; any other call between steps (back up in a
-                // recursion, or past a step) loops out to the right.
-                const down = a.role === "path" && (stepOf.get(e.dst) ?? 0) === (stepOf.get(e.src) ?? 0) + 1;
-                const d = down ? stepLine(a, b) : edgePath(a, b).d;
+              {lines.map(({ edge: e, a, b, sureness }, i) => {
+                const d = down(e) ? stepLine(a, b) : edgePath(a, b, offs[i]);
                 const cls = [
-                  "cx-fedge",
-                  `cx-fedge-${kind}`,
-                  e.on_path ? "cx-fedge-sel" : "",
+                  edgeClass(e.kind, sureness),
                   e.indexed ? "" : "cx-fedge-trace",
-                  // The trace proves a call on the path, so it is not drawn as disputed or weak there.
                   e.disputed && !e.on_path ? "cx-fedge-disputed" : "",
-                  e.confidence === "low" && !e.on_path ? "cx-fedge-low" : "",
                 ]
                   .filter(Boolean)
                   .join(" ");
@@ -182,8 +142,8 @@ export function ErrorPath(props: { ws: string; id: string; suspects: number; onO
                     key={`${e.src}>${e.dst}:${e.kind}`}
                     d={d}
                     className={cls}
-                    markerEnd={MARKER[kind] ? `url(#${MARKER[kind]})` : undefined}
-                    data-kind={kind}
+                    markerEnd={`url(#cx-path-head-${sureness})`}
+                    data-kind={e.kind}
                     data-indexed={String(e.indexed)}
                   >
                     <title>
@@ -225,6 +185,15 @@ export function ErrorPath(props: { ws: string; id: string; suspects: number; onO
             </g>
           </svg>
         </ScrollCanvas>
+      )}
+      {g && drawn && g.path.length > 0 && !asTable && (
+        <EdgeKey
+          lines={lines.map((l) => ({
+            kind: l.edge.kind,
+            sureness: l.sureness,
+            disputed: l.edge.disputed && !l.edge.on_path,
+          }))}
+        />
       )}
       {g && g.path.length > 0 && asTable && (
         <table className="cx-table">

@@ -1,4 +1,5 @@
 import type { components } from "@codeithax/api-client";
+import { HEAD } from "../explorer/focus/edges.tsx";
 import type { Anchor } from "../explorer/focus/layout.ts";
 import { SIZE } from "../explorer/focus/layout.ts";
 
@@ -10,7 +11,8 @@ export type PlacedPathNode = PathNode & Anchor;
 const COLUMN: Record<string, number> = { caller: 0, path: 1, data: 2, test: 2 };
 // Data before tests on the right, each group by name.
 const ORDER: Record<string, number> = { data: 0, test: 1 };
-const GAP = SIZE.boxGap / 2;
+// Room for the line from one step to the next and its head.
+const GAP = SIZE.boxGap;
 /** Extra room above a step that follows frames left out of the path, for the break drawn there. */
 export const BREAK = 20;
 
@@ -107,8 +109,9 @@ export function layoutPath(g: ErrorGraph): {
   return { placed, breaks, pathX: x(1), width: x(last) + SIZE.colW, height: Math.max(0, y - GAP) };
 }
 
-/** The line between two steps of the path, one under the other: straight down the middle column. */
+/** The line between two steps of the path, one under the other: straight down the middle column, to where its
+ * head begins. */
 export function stepLine(a: Anchor, b: Anchor): string {
   const cx = a.x + a.w / 2;
-  return `M${cx} ${a.y + SIZE.row - 4} L${cx} ${b.y}`;
+  return `M${cx} ${a.y + SIZE.row - 4} L${cx} ${b.y - HEAD}`;
 }

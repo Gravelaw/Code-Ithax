@@ -119,7 +119,7 @@ const EdgeLine = memo(function EdgeLine(props: {
       d={linkPath(a, b, l.back)}
       className={`cx-mod-edge${cycle ? " cx-mod-edge-cycle" : ""}${hot ? " cx-mod-edge-sel" : ""}${faint ? " cx-mod-edge-faint" : ""}`}
       strokeWidth={edgeWidth(l.count)}
-      markerEnd="url(#cx-arrow)"
+      markerEnd={`url(#cx-arrow${hot ? "-hot" : cycle ? "-cycle" : ""})`}
       style={props.opacity < 1 ? ({ "--arrived": props.opacity } as CSSProperties) : undefined}
     >
       <title>{`${props.from} uses ${props.to}: ${num(l.count)} (${l.kinds.join(", ")})${cycle ? ", part of an import cycle" : ""}`}</title>
@@ -955,6 +955,8 @@ export function OverviewScreen() {
               <title>{`${plural(drawn.placed.length, noun.slice(0, -1))} and ${plural(drawn.links.length, "dependency", "dependencies")}; the table view lists them`}</title>
               <defs>
                 <LinkHead id="cx-arrow" />
+                <LinkHead id="cx-arrow-hot" look="hot" />
+                <LinkHead id="cx-arrow-cycle" look="cycle" />
               </defs>
               <g transform={`translate(${PAD} ${PAD})`}>
                 {drawn.asideAt !== undefined && (

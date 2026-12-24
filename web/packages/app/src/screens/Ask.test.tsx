@@ -183,6 +183,12 @@ describe("Find code", () => {
     );
   });
 
+  it("finds the code to read about a word from its panel", async () => {
+    const { user, asked } = setup("/ask?word=parcel");
+    await user.click(await screen.findByRole("button", { name: "Find the code to read about it" }));
+    await waitFor(() => expect(asked).toEqual(["parcel"]));
+  });
+
   it("says when nothing matches, and leads a search for the start to Flows", async () => {
     setup("/ask?q=where does it start", { ...ANSWER, steps: [], links: [], more: [], concepts: [] });
     expect(await screen.findByText(/Nothing in the code matches these words/)).toBeTruthy();

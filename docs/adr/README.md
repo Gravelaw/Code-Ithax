@@ -93,3 +93,4 @@ checks in AGENTS.md "Code Review Rules" (ADR-26).
 | 97 | In VS Code, the editor's own models write explanations and summaries | [0013](0013-phase-0-foundation-decisions.md#adr-97-in-vs-code-the-editors-own-models-write-explanations-and-summaries) |
 | 98 | Motion shows where things went, from tokens, and never after a key press | [0013](0013-phase-0-foundation-decisions.md#adr-98-motion-shows-where-things-went-from-tokens-and-never-after-a-key-press) |
 | 99 | The tutorial is done in the app itself, on the person's own copy of a sample project | [0013](0013-phase-0-foundation-decisions.md#adr-99-the-tutorial-is-done-in-the-app-itself-on-the-persons-own-copy-of-a-sample-project) |
+| 100 | An arrow's colour says how sure a link is, and every arrow has the same head | [0013](0013-phase-0-foundation-decisions.md#adr-100-an-arrows-colour-says-how-sure-a-link-is-and-every-arrow-has-the-same-head) |

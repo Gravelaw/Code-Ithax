@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { HEAD } from "../explorer/focus/edges.tsx";
 import { SIZE } from "../explorer/focus/layout.ts";
 import { BREAK, type ErrorGraph, layoutPath, stepLine } from "./pathLayout.ts";
 
@@ -56,7 +57,7 @@ describe("error path layout", () => {
     const { placed, width, height } = layoutPath(g);
     const at = Object.fromEntries(placed.map((n) => [n.id, { column: n.column, y: n.y }]));
     const row = SIZE.row;
-    const gap = SIZE.boxGap / 2;
+    const gap = SIZE.boxGap;
     expect(at).toEqual({
       main: { column: 1, y: 0 },
       // run's band holds two callers, so it is two rows tall.
@@ -108,7 +109,7 @@ describe("error path layout", () => {
     });
     const a = { x: 10, y: 0, w: 100, column: 1 };
     const b = { x: 10, y: 50, w: 100, column: 1 };
-    expect(stepLine(a, b)).toBe(`M60 ${SIZE.row - 4} L60 50`);
+    expect(stepLine(a, b)).toBe(`M60 ${SIZE.row - 4} L60 ${50 - HEAD}`);
   });
 
   it("places each symbol of a recursive path once, at the step it first appears at (ADR-53)", () => {
@@ -123,9 +124,9 @@ describe("error path layout", () => {
     const { placed } = layoutPath(g);
     expect(placed.map((n) => [n.id, n.column, n.y])).toEqual([
       ["a", 1, 0],
-      ["b", 1, SIZE.row + SIZE.boxGap / 2],
-      ["c", 1, 2 * (SIZE.row + SIZE.boxGap / 2)],
-      ["t", 2, 2 * (SIZE.row + SIZE.boxGap / 2)],
+      ["b", 1, SIZE.row + SIZE.boxGap],
+      ["c", 1, 2 * (SIZE.row + SIZE.boxGap)],
+      ["t", 2, 2 * (SIZE.row + SIZE.boxGap)],
     ]);
   });
 
@@ -140,9 +141,9 @@ describe("error path layout", () => {
       edges: [edge("a", "c")],
     };
     const { placed, breaks, height } = layoutPath(g);
-    const band = SIZE.row + SIZE.boxGap / 2;
+    const band = SIZE.row + SIZE.boxGap;
     expect(breaks).toEqual([
-      { at: 1, y: band + (BREAK - SIZE.boxGap / 2) / 2, from: "a", to: "b" },
+      { at: 1, y: band + (BREAK - SIZE.boxGap) / 2, from: "a", to: "b" },
       // Back into a, which has its band already: named, not drawn.
       { at: 2, y: null, from: "b", to: "a" },
     ]);
@@ -151,6 +152,6 @@ describe("error path layout", () => {
       ["b", band + BREAK],
       ["c", 2 * band + BREAK],
     ]);
-    expect(height).toBe(3 * SIZE.row + 2 * (SIZE.boxGap / 2) + BREAK);
+    expect(height).toBe(3 * SIZE.row + 2 * SIZE.boxGap + BREAK);
   });
 });

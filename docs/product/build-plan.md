@@ -541,9 +541,11 @@ graph lane (concepts, guided exploring), keep their own lists.
 2. Done (PR 410): a five-step tutorial on the sample project, offered once and then opened from Help (NAV-08, ADR-99).
 3. Done (PR 413): Flows reads like a story, one function's code at a time with Next and Back (ADPT-02).
 4. Done (PR 414): a symbol opens at its code, with what it is linked to beside it; the graph is one click away (ADPT-06).
-5. Done (this PR): the Ask screen is called Find code and says that it lists code and writes no explanation; its old
+5. Done (PR 419): the Ask screen is called Find code and says that it lists code and writes no explanation; its old
    name promised a chat (NAV-05, NAV-08).
-6. Later: watch a function run with its values, and a first screen that says where to start.
+6. Done (this PR, owner 2026-12-24): a graph's arrows say how sure each link is by colour, weight and head, all heads are
+   alike and end at their box, and the `~` and `?` are off the lines (VIEW-06, ADR-100).
+7. Later: watch a function run with its values, and a first screen that says where to start.
 
 ## Repository layout
 

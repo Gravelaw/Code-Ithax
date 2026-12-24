@@ -876,9 +876,17 @@ describe("errors", () => {
       "area reads w · read from the code · high",
       "test_zero covers area · coverage · high",
     ]);
-    // The path's call is drawn in the accent and, seen only in the trace, dash-dotted.
-    expect(lines[0]?.getAttribute("class")).toBe("cx-fedge cx-fedge-calls cx-fedge-sel cx-fedge-trace");
-    expect(lines[1]?.getAttribute("class")).toBe("cx-fedge cx-fedge-calls");
+    // The trace confirms the path's call; seen nowhere else, it is dash-dotted.
+    expect(lines[0]?.getAttribute("class")).toBe("cx-fedge cx-fedge-runs cx-fedge-sure cx-fedge-trace");
+    expect(lines[1]?.getAttribute("class")).toBe("cx-fedge cx-fedge-runs cx-fedge-likely");
+    expect(lines[1]?.getAttribute("marker-end")).toBe("url(#cx-path-head-likely)");
+    // Read and test lines are confirmed too, and what they mean is said under the drawing.
+    const key = screen.getByRole("list", { name: "What the arrows mean" });
+    expect(
+      within(key)
+        .getAllByRole("listitem")
+        .map((l) => l.textContent?.split(":")[0]),
+    ).toEqual(["Confirmed", "Likely", "calls, inherits or imports", "reads, writes or names it", "tests"]);
     expect(screen.getByText(/2 steps from where the trace enters the project to the raise/).textContent).toContain(
       "Dash-dotted calls are seen only in the trace, not in the index. Only the strongest few beside each step are shown.",
     );
@@ -958,11 +966,19 @@ describe("errors", () => {
     expect(screen.getByText(/^3 steps from where the trace enters/)).toBeTruthy();
     const lines = [...figure.querySelectorAll("path[data-kind]")];
     expect(lines.map((l) => [l.querySelector("title")?.textContent, l.getAttribute("class")])).toEqual([
-      ["a calls b · name match · low · disputed", "cx-fedge cx-fedge-calls cx-fedge-sel"],
-      ["b calls a · name match · medium", "cx-fedge cx-fedge-calls cx-fedge-sel"],
-      ["a calls c · name match · medium", "cx-fedge cx-fedge-calls cx-fedge-sel"],
-      ["x calls a · name match · low · disputed", "cx-fedge cx-fedge-calls cx-fedge-disputed cx-fedge-low"],
+      ["a calls b · name match · low · disputed", "cx-fedge cx-fedge-runs cx-fedge-sure"],
+      ["b calls a · name match · medium", "cx-fedge cx-fedge-runs cx-fedge-sure"],
+      ["a calls c · name match · medium", "cx-fedge cx-fedge-runs cx-fedge-sure"],
+      ["x calls a · name match · low · disputed", "cx-fedge cx-fedge-runs cx-fedge-guess cx-fedge-disputed"],
     ]);
+    // Into b only a's call arrives, from the top; into a the call from the left is alone on its side, in the middle.
+    const ys = (d: string | null | undefined) => [...(d ?? "").matchAll(/(?:M|, )\S+ ([\d.]+)/g)].map((m) => m[1]);
+    const left = ys(lines[3]?.getAttribute("d"));
+    expect(new Set(left).size).toBe(1);
+    // a and b call each other: the call back starts below the middle of b, clear of the lines and heads there.
+    const rowOf = (name: RegExp) =>
+      Number(within(figure).getByRole("button", { name }).closest("foreignObject")?.getAttribute("y"));
+    expect(Number(ys(lines[1]?.getAttribute("d"))[0])).toBe(rowOf(/^2 function b/) + 14 + 9);
     // a to b runs straight down to the next step; b back up to a and a past b to c loop out to the right.
     expect(lines.map((l) => (l.getAttribute("d") ?? "").includes(" C"))).toEqual([false, true, true, true]);
   });

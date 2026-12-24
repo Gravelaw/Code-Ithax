@@ -1,39 +1,43 @@
 # GraphEdge
 
-One link between two nodes, drawn as an SVG path inside a `GraphCanvas`. Two independent channels, so
-colour is never the only signal: **line style and end marker say what kind of link it is**, and **a
-midpoint marker says how sure the index is**. The values are the `graph` group in `tokens.json`; this is
-the one edge-style table (spec: "Zoom levels and edges", VIEW-06).
+One link between two nodes, drawn as an SVG path inside a `GraphCanvas`. It answers two questions, and
+neither by colour alone: **how sure is this link** (colour, weight and head) and **what sort of link is it**
+(line style). The values are the `graph` group in `tokens.json`; this is the one edge-style table (spec:
+"Zoom levels and edges", VIEW-06, ADR-100).
 
-| kind | Line | End marker | Meaning |
-| --- | --- | --- | --- |
-| `calls` | solid 1.25 | filled arrow at the callee | one function calls another |
-| `reads` | dotted 1.5 | open dot at the value | reads a constant, variable, argument or attribute |
-| `writes` | dotted 1.5 | filled dot at the value | assigns to it |
-| `references` | dotted 1.25 | none | uses a name without calling, reading or writing it |
-| `tests` | dashed 6 4 | short bar at the symbol under test | a test targets or covers this code (`tests`, `covers`) |
-| `inherits` | solid 1.25 | hollow triangle at the parent | `inherits`, `overrides` |
-| `imports` | thin solid 1 | open arrow | imports a file, or uses a library box |
+| How sure | confidence | Colour | Width | Head |
+| --- | --- | --- | --- | --- |
+| Confirmed (read from the code, precise, coverage or runtime evidence) | `high` | `edge-sure` | 2.5 | filled |
+| Likely (heuristic, resolved through imports) | `medium` | `edge-likely` | 1.5 | filled |
+| Guess (only the name matches, or an LLM suggestion) | `low` | `edge-guess` | 1.5 | hollow |
 
-`contains` is never drawn: nesting (file box, class box) shows it.
-
-| confidence | Marker at the midpoint | Line |
+| Line | Kinds | Meaning |
 | --- | --- | --- |
-| `high` (precise, coverage or runtime evidence) | none | as above |
-| `medium` (heuristic, resolved through imports) | `~` badge | as above |
-| `low` (heuristic guess, LLM suggestion) | `?` badge | 1px |
+| solid | `calls`, `inherits`, `overrides`, `imports` | runs it or builds on it |
+| dotted 2 4 | `reads`, `writes`, `references` | uses its value or its name |
+| dashed 8 4 | `tests`, `covers` | a test of it |
 
+`contains` is never drawn: nesting (file box, class box) shows it. The exact kind is in the edge's title and in
+the table view.
+
+- **One head.** Every edge ends in the same triangle, 9 by 10 px whatever the line's width, in its line's
+  colour. The line stops where the head begins and the tip touches the box, so nothing covers it. Nothing is
+  written on a line.
+- **Heads that meet.** Equally sure edges into one side of a box share one head; others stand 9 px apart,
+  the surest on top. Edges between the same two boxes leave from places of their own.
+- **A key under the drawing** (`EdgeKey`) names the levels and line styles that are in it, and no others.
 - A **disputed** call (low confidence, and Jedi checked it and could not confirm it) is hidden unless
-  the person asks for it ("Show disputed calls"). Shown, it is dashed 3 3 with the `?` badge (dash 3 3
-  is kept for this state alone; it differs from `tests`, dashed 6 4, by its filled arrow), its title
+  the person asks for it ("Show disputed calls"). Shown, it is a guess dashed 3 3 (kept for this state alone), its title
   ends "· disputed", and list rows add "· disputed" after the resolver. A line that a folded box merges
   is dashed only when every call it stands for is disputed; its title counts the disputed ones. The
-  confidence legend under the view says what the dashes mean whenever one is shown.
+  key under the view says what the dashes mean whenever one is shown.
 - A **call only the stack trace shows** (on an error path, TRACE-04: the index has no such edge) is
-  dash-dotted 8 3 1 3 with the filled arrow, kept for this state alone, and its title ends "· seen only
-  in the trace". A call the trace proves is never drawn disputed or 1px on the path.
-- The colour is always `edge` (3:1 on every ground). Low confidence is never drawn fainter.
-- `selected` draws the edge in `accent`, 0.5 wider: use it for every edge of the selected node.
+  dash-dotted 8 3 1 3, kept for this state alone, and its title ends "· seen only
+  in the trace". Every call on the path is drawn confirmed, because the trace shows it.
+- All three colours are 4.5:1 on every ground: a guess is never drawn fainter.
+- Edges of the symbol in focus are drawn last, over the others. The colour is not used for that.
+- Edges that carry no confidence (Overview, Project level) are `edge`, those of the picked box `accent`, each
+  with its head in the same colour.
 - `count` sets the width (thicker for more calls) and shows a `CountPill`. This is for aggregated
   Overview edges; a Focus graph line merged by a folded box keeps its kind's stroke and gives its count
   and weakest confidence in its title (ADR-31).

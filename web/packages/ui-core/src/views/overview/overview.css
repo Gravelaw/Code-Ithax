@@ -135,6 +135,12 @@
 .cx-mk {
   fill: var(--edge);
 }
+.cx-mk-hot {
+  fill: var(--accent);
+}
+.cx-mk-cycle {
+  fill: var(--warn);
+}
 
 .cx-cluster-panel {
   display: flex;
