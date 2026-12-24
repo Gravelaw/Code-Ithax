@@ -6,10 +6,15 @@
      entirely (its button stays in the top bar) and the others to a strip with their button
      (Panes.tsx). A pane-strip is wide enough for that one icon button. */
   --pane-strip: 44px;
-  --nav-column: var(--sidebar-width);
+  --main-least: 160px;
+  --nav-column: var(--nav-width, var(--sidebar-width));
   --side-column: 0px;
   display: grid;
-  grid-template-columns: var(--nav-column) var(--side-column) minmax(0, 1fr) var(--inspector-width);
+  /* The main pane keeps its least width first; the panes the person made wide share what is left. */
+  grid-template-columns: minmax(0, var(--nav-column)) minmax(0, var(--side-column)) minmax(var(--main-least), 1fr) minmax(
+      0,
+      var(--inspector-width)
+    );
   grid-template-rows: var(--topbar-height) minmax(0, 1fr) var(--statusline-height);
   grid-template-areas: "top top top top" "nav side main inspector" "status status status status";
   height: 100vh;
@@ -18,7 +23,7 @@
   --nav-column: 0px;
 }
 .cx-shell:has(.cx-side) {
-  --side-column: var(--sidebar-width);
+  --side-column: var(--side-width, var(--sidebar-width));
 }
 .cx-shell:has(.cx-side.cx-pane-collapsed) {
   --side-column: var(--pane-strip);
@@ -439,7 +444,7 @@
     border-top: 1px solid var(--soft);
     border-left: 0;
   }
-  .cx-inspector-edge,
+  .cx-pane-edge,
   .cx-inspector-widen {
     display: none;
   }

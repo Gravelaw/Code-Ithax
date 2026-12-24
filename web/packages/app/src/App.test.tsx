@@ -13,7 +13,7 @@ import {
   type RouterHistory,
   RouterProvider,
 } from "@tanstack/react-router";
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "./App.tsx";
@@ -118,6 +118,36 @@ describe("shell", () => {
     await user.click(show);
     expect(screen.getByRole("navigation", { name: "Screens" })).toBeTruthy();
     expect(localStorage.getItem("codeithax.navOpen")).toBeNull();
+  });
+
+  it("sets the rail's width by its edge, kept in the browser, and has no edge without a rail", async () => {
+    const user = userEvent.setup();
+    const width = () => document.documentElement.style.getPropertyValue("--nav-width");
+    try {
+      renderApp(SERVER);
+      const edge = await screen.findByRole("separator", { name: "Screens width" });
+      expect(document.getElementById(edge.getAttribute("aria-controls") ?? "")).toBe(
+        screen.getByRole("navigation", { name: "Screens" }),
+      );
+      edge.focus();
+      await user.keyboard("{ArrowRight}");
+      expect(width()).toBe("280px");
+      cleanup();
+      renderApp(SERVER);
+      const again = await screen.findByRole("separator", { name: "Screens width" });
+      expect(again.getAttribute("aria-valuenow")).toBe("280");
+      expect(width()).toBe("280px");
+      await user.click(screen.getByRole("button", { name: "Hide screens" }));
+      expect(screen.queryByRole("separator", { name: "Screens width" })).toBeNull();
+      await user.click(screen.getByRole("button", { name: "Show screens" }));
+      expect(screen.getByRole("separator", { name: "Screens width" }).getAttribute("aria-valuenow")).toBe("280");
+      act(() => useLayout.getState().setNav("top"));
+      expect(screen.queryByRole("separator", { name: "Screens width" })).toBeNull();
+    } finally {
+      act(() => useLayout.getState().setNav("side"));
+      localStorage.clear();
+      document.documentElement.style.removeProperty("--nav-width");
+    }
   });
 
   it("turns motion off from Settings, kept in the browser (NFR-16)", async () => {

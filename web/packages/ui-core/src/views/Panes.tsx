@@ -2,90 +2,145 @@ import { type ReactNode, type RefObject, useEffect, useRef, useState } from "rea
 import { glidePanes, glidePanesNext } from "../motion.ts";
 import { ScreenHelp } from "./help/Help.tsx";
 
-const WIDTH_KEY = "codeithax.inspectorWidth";
-/** The inspector's default width (the `inspector-width` token) and the widest it is let go, as a share of
- * the window, so the main pane always keeps some room. */
-export const INSPECTOR = { min: 360, maxShare: 0.75, step: 40, wide: 0.6 };
+/** A pane whose width the person sets: the custom property on the page that the shell's grid reads, where the
+ * width is kept, the width it starts with (its token), and the narrowest and widest it is let go, the widest
+ * as a share of the window. */
+type Sized = {
+  label: string;
+  variable: string;
+  key: string;
+  initial: number;
+  min: number;
+  maxShare: number;
+  /** The side of the pane its edge is on. */
+  edge: "left" | "right";
+  /** The pane's element id. */
+  pane: string;
+};
+/** What an arrow key on an edge changes a width by. */
+const STEP = 40;
+/** The inspector's width as Widen sets it, as a share of the window. */
+const WIDE = 0.6;
+const INSPECTOR: Sized = {
+  label: "Inspector width",
+  variable: "--inspector-width",
+  key: "codeithax.inspectorWidth",
+  initial: 360,
+  min: 360,
+  maxShare: 0.75,
+  edge: "left",
+  pane: "cx-inspector",
+};
+const SIDE: Sized = {
+  label: "Files width",
+  variable: "--side-width",
+  key: "codeithax.sideWidth",
+  initial: 240,
+  min: 160,
+  maxShare: 0.4,
+  edge: "right",
+  pane: "cx-side",
+};
+export const RAIL: Sized = {
+  label: "Screens width",
+  variable: "--nav-width",
+  key: "codeithax.navWidth",
+  initial: 240,
+  min: 160,
+  maxShare: 0.3,
+  edge: "right",
+  pane: "cx-nav",
+};
 
-function clampWidth(px: number) {
-  return Math.round(Math.max(INSPECTOR.min, Math.min(px, window.innerWidth * INSPECTOR.maxShare)));
-}
+const widest = (p: Sized) => Math.round(Math.max(p.min, window.innerWidth * p.maxShare));
+const clampWidth = (p: Sized, px: number) => Math.round(Math.max(p.min, Math.min(px, widest(p))));
 
-/** The inspector's width, kept between visits; null is the token's default. It is set as the
- * `--inspector-width` variable on the page, which the shell's grid reads. */
-function useInspectorWidth(): [number | null, (px: number | null) => void] {
+type Width = [number | null, (px: number | null) => void];
+
+/** A pane's width, kept between visits; null is the token's default. It is set as a custom property on the
+ * page, which the shell's grid reads. */
+export function usePaneWidth(p: Sized): Width {
   const [width, setWidth] = useState<number | null>(() => {
-    const kept = Number(localStorage.getItem(WIDTH_KEY));
+    const kept = Number(localStorage.getItem(p.key));
     return kept > 0 ? kept : null;
   });
   useEffect(() => {
     // Kept on a wide window, a width is drawn no wider than this window allows, now and as it changes.
     const apply = () => {
       const style = document.documentElement.style;
-      if (width === null) style.removeProperty("--inspector-width");
-      else style.setProperty("--inspector-width", `${clampWidth(width)}px`);
+      if (width === null) style.removeProperty(p.variable);
+      else style.setProperty(p.variable, `${clampWidth(p, width)}px`);
     };
     apply();
     window.addEventListener("resize", apply);
     return () => window.removeEventListener("resize", apply);
-  }, [width]);
+  }, [p, width]);
   return [
     width,
     (px) => {
-      const next = px === null ? null : clampWidth(px);
-      if (next === null || next <= INSPECTOR.min) localStorage.removeItem(WIDTH_KEY);
-      else localStorage.setItem(WIDTH_KEY, String(next));
-      setWidth(next === null || next <= INSPECTOR.min ? null : next);
+      const next = px === null ? p.initial : clampWidth(p, px);
+      if (next === p.initial) localStorage.removeItem(p.key);
+      else localStorage.setItem(p.key, String(next));
+      setWidth(next === p.initial ? null : next);
     },
   ];
 }
 
-/** Drag, or arrow keys, on the inspector's left edge (drawn over it in the shell's grid); a button in the
- * inspector widens it to most of the window and back. */
-function InspectorEdge({ width, setWidth }: { width: number | null; setWidth: (px: number | null) => void }) {
-  const current = width ?? INSPECTOR.min;
+/** Drag, or arrow keys, on a pane's edge (drawn over it in the shell's grid) sets its width; Home or a
+ * double-click goes back to the default. */
+export function PaneEdge({ of: p, width: [width, setWidth] }: { of: Sized; width: Width }) {
+  const current = width === null ? p.initial : clampWidth(p, width);
+  // The pane can be drawn narrower than it was set, to leave the main pane its room (the grid's columns).
+  const drawn = () => Math.round(document.getElementById(p.pane)?.getBoundingClientRect().width || current);
+  const out = p.edge === "right" ? 1 : -1; // the way that makes the pane wider
   return (
     // biome-ignore lint/a11y/useSemanticElements: a focusable splitter is the ARIA window-splitter pattern
     <div
-      className="cx-inspector-edge"
+      className={`cx-pane-edge cx-${p.pane.slice(3)}-edge`}
       role="separator"
       aria-orientation="vertical"
-      aria-label="Inspector width"
-      aria-valuemin={INSPECTOR.min}
-      aria-valuemax={Math.round(window.innerWidth * INSPECTOR.maxShare)}
+      aria-label={p.label}
+      aria-controls={p.pane}
+      aria-valuemin={p.min}
+      aria-valuemax={Math.max(current, widest(p))}
       aria-valuenow={current}
+      title="Drag to resize, double-click to reset"
       tabIndex={0}
       onKeyDown={(e) => {
-        if (e.key === "ArrowLeft") setWidth(current + INSPECTOR.step);
-        else if (e.key === "ArrowRight") setWidth(current - INSPECTOR.step);
+        if (e.key === "ArrowRight") setWidth(drawn() + out * STEP);
+        else if (e.key === "ArrowLeft") setWidth(drawn() - out * STEP);
         else if (e.key === "Home") setWidth(null);
         else return;
         e.preventDefault();
       }}
       onPointerDown={(e) => {
+        if (e.button !== 0) return;
         e.preventDefault();
         const startX = e.clientX;
-        const move = (m: PointerEvent) => setWidth(current + (startX - m.clientX));
+        const start = drawn();
+        const move = (m: PointerEvent) => setWidth(start + out * (m.clientX - startX));
         const up = () => {
           window.removeEventListener("pointermove", move);
           window.removeEventListener("pointerup", up);
+          window.removeEventListener("pointercancel", up);
         };
         window.addEventListener("pointermove", move);
         window.addEventListener("pointerup", up);
+        window.addEventListener("pointercancel", up);
       }}
       onDoubleClick={() => setWidth(null)}
     />
   );
 }
 
-function WidenButton({ width, setWidth }: { width: number | null; setWidth: (px: number | null) => void }) {
-  const wide = width !== null && width >= window.innerWidth * INSPECTOR.wide - 1;
+function WidenButton({ width: [width, setWidth] }: { width: Width }) {
+  const wide = width !== null && width >= window.innerWidth * WIDE - 1;
   return (
     <button
       type="button"
       className="cx-link cx-inspector-widen"
       aria-pressed={wide}
-      onClick={() => glidePanes(() => setWidth(wide ? null : window.innerWidth * INSPECTOR.wide))}
+      onClick={() => glidePanes(() => setWidth(wide ? null : window.innerWidth * WIDE))}
     >
       {wide ? "Narrow" : "Widen"}
     </button>
@@ -150,22 +205,26 @@ export function PaneToggle({
 }
 
 /** A screen's own list beside the main pane (the Files pane): its heading, its own tools (Files' Sync)
- * and a button that folds it to a strip, so the main pane can take the room. */
+ * and a button that folds it to a strip, so the main pane can take the room. Its right edge sets its width. */
 function SidePane({ label, tools, children }: { label: string; tools?: ReactNode; children: ReactNode }) {
   const [open, setOpen] = usePaneOpen(SIDE_OPEN_KEY);
+  const width = usePaneWidth(SIDE);
   return (
-    <aside className={open ? "cx-side" : "cx-side cx-pane-collapsed"} aria-label={label}>
-      <div className="cx-pane-head">
-        {open && <h2 className="cx-pane-title">{label}</h2>}
-        <span className="cx-pane-tools">
-          {open && tools}
-          <PaneToggle label={label.toLowerCase()} open={open} onOpen={setOpen} controls="cx-side-body" side="left" />
-        </span>
-      </div>
-      <div id="cx-side-body" className="cx-side-body" hidden={!open}>
-        {children}
-      </div>
-    </aside>
+    <>
+      <aside id={SIDE.pane} className={open ? "cx-side" : "cx-side cx-pane-collapsed"} aria-label={label}>
+        <div className="cx-pane-head">
+          {open && <h2 className="cx-pane-title">{label}</h2>}
+          <span className="cx-pane-tools">
+            {open && tools}
+            <PaneToggle label={label.toLowerCase()} open={open} onOpen={setOpen} controls="cx-side-body" side="left" />
+          </span>
+        </div>
+        <div id="cx-side-body" className="cx-side-body" hidden={!open}>
+          {children}
+        </div>
+      </aside>
+      {open && <PaneEdge of={SIDE} width={width} />}
+    </>
   );
 }
 
@@ -186,7 +245,7 @@ function showPick(own: HTMLElement | null | undefined, inspector: HTMLElement | 
 
 /** Main pane, an inspector (left out on screens that have none) and an optional list of the screen's own
  * beside the main pane (design/system/Screens.md, "The shell"). The inspector can be made wider, for long
- * code, and folded to a strip; so can the side list. */
+ * code, and folded to a strip; so can the side list, which can be made narrower too. */
 export function Panes({
   title,
   meta,
@@ -228,7 +287,7 @@ export function Panes({
   /** The screen's own list, left of the main pane, under its name (the Explorer's "Files"). */
   side?: { label: string; content: ReactNode; tools?: ReactNode };
 }) {
-  const [width, setWidth] = useInspectorWidth();
+  const width = usePaneWidth(INSPECTOR);
   const kept = usePaneOpen(INSPECTOR_OPEN_KEY);
   // A link that asks for a tab (`?view=split&tab=run`) shows it from the start.
   const folded = useState(foldInspector && askedTab !== undefined);
@@ -292,12 +351,17 @@ export function Panes({
         {meta && <p className={quietTitle ? "cx-visually-hidden" : "cx-meta"}>{meta}</p>}
         {children}
       </main>
-      {inspector !== undefined && open && <InspectorEdge width={width} setWidth={setWidth} />}
+      {inspector !== undefined && open && <PaneEdge of={INSPECTOR} width={width} />}
       {inspector !== undefined && (
-        <aside ref={pane} className={open ? "cx-inspector" : "cx-inspector cx-pane-collapsed"} aria-label="Inspector">
+        <aside
+          ref={pane}
+          id={INSPECTOR.pane}
+          className={open ? "cx-inspector" : "cx-inspector cx-pane-collapsed"}
+          aria-label="Inspector"
+        >
           <div className="cx-pane-head">
             <PaneToggle label="inspector" open={open} onOpen={setOpen} controls="cx-inspector-body" side="right" />
-            {open && <WidenButton width={width} setWidth={setWidth} />}
+            {open && <WidenButton width={width} />}
           </div>
           <div id="cx-inspector-body" hidden={!open}>
             {inspector}

@@ -81,20 +81,34 @@
   padding: var(--space-5);
   border-left: 1px solid var(--soft);
 }
-/* The inspector's left edge drags it wider (Panes.tsx); Widen makes it most of the window. */
-.cx-inspector-edge {
-  grid-area: inspector;
-  justify-self: start;
+/* A pane's edge sets its width (Panes.tsx): the inspector's left one, the right one of Files and the rail. */
+.cx-pane-edge {
   z-index: 2; /* over the inspector (motion.css) */
   width: 6px;
-  margin-left: -3px; /* raw: half the handle's width, so it straddles the edge */
   cursor: col-resize;
   touch-action: none;
 }
-.cx-inspector-edge:hover,
-.cx-inspector-edge:focus-visible {
+.cx-pane-edge:hover,
+.cx-pane-edge:active,
+.cx-pane-edge:focus-visible {
   outline: none;
   background: var(--accent);
+}
+.cx-inspector-edge {
+  grid-area: inspector;
+  justify-self: start;
+  margin-left: -3px; /* raw: half the handle's width, so it straddles the edge */
+}
+.cx-side-edge,
+.cx-nav-edge {
+  justify-self: end;
+  margin-right: -3px; /* raw: half the handle's width, so it straddles the edge */
+}
+.cx-side-edge {
+  grid-area: side;
+}
+.cx-nav-edge {
+  grid-area: nav;
 }
 .cx-inspector > .cx-pane-head {
   margin: calc(-1 * var(--space-3)) calc(-1 * var(--space-2)) var(--space-2);
