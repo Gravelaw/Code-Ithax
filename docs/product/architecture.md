@@ -593,7 +593,7 @@ The VS Code and Jupyter extensions are thin clients. They hold no index and run 
 | Part | Built with | Role |
 | --- | --- | --- |
 | Connection | Extension host (Node), discovery file, generated client (`web/packages/vscode`, ADR-60) | Finds or starts the server, checks its API version, holds the token, opens the workspace folders, and listens to the server's events (`/api/v1/events`) to keep notes, marks and lenses current |
-| CodeLens, gutter, hovers | CodeLens, decoration and hover providers | Callers, callees, tests and open notes over each function, method and class, each peeking its places; hovers saying how a name was resolved; test status, open-note and unreached-line marks in the gutter |
+| CodeLens, gutter, hovers | CodeLens, decoration and hover providers | Callers, callees, tests and open notes over each function, method and class, each peeking its places; hovers naming what a name stands for, and saying when that is not sure; test status, open-note and unreached-line marks in the gutter |
 | Tests | Testing API (TestController) | Shows Code-Ithax tests; runs go through the server's test subsystem |
 | AI on the user's plan | Language Model API | Explain an error and Write a README draft, each a command: the server's prompt goes to the model picked, after VS Code's own consent, and the answer is kept and opened in the panel (ADR-97) |
 | Notes | Comments API | Notes as comment threads on their block's or symbol's line; adding, editing, resolving and deleting go through the notes API, and the server's note events bring others' changes (ADR-60 addendum 3) |
