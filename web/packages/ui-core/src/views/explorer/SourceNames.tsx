@@ -4,6 +4,7 @@ import { must, useApi } from "../../api.tsx";
 import type { SymbolDetail } from "../../model.ts";
 import { SyntaxText } from "../Syntax.tsx";
 import type { Tok } from "../syntax.ts";
+import { isFile } from "../words.ts";
 
 // Names start with a letter or _, never right after a letter, digit or _ (so not inside 0x1f or 1e10).
 export const IDENT = /(?<![\p{L}\p{M}\p{N}_])[\p{L}_][\p{L}\p{M}\p{N}_]*/gu;
@@ -63,7 +64,7 @@ export function useDefinition(ws: string, symbol: Pick<SymbolDetail, "id" | "pat
     [symbol.id],
   );
   // A file has no code around its names to open: only a symbol's code can lead out to what encloses it.
-  const whole = symbol.id === symbol.path;
+  const whole = symbol.id === symbol.path || isFile(symbol.id);
   const isLatest = (v: { click: number }) => v.click === latest.current;
   const lookUp = useMutation({
     mutationFn: async ({ line, column }: { line: number; column: number; click: number }) =>

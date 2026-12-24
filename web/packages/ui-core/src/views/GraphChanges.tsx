@@ -127,10 +127,8 @@ export function GraphChanges({ ws, prefix }: { ws: string; prefix: string }) {
   const where = prefix ? ` under ${prefix}` : "";
   const between = asked ? `${asked.from} and ${asked.to || "the working folder"}` : "";
   return (
-    <section className="cx-graph-changes" aria-labelledby="cx-graph-changes-title">
-      <h2 id="cx-graph-changes-title" className="cx-rel-head">
-        Connections changed
-      </h2>
+    <details className="cx-graph-changes">
+      <summary>Compare what calls what between two versions</summary>
       <form
         className="cx-note-fields"
         onSubmit={(e) => {
@@ -195,6 +193,6 @@ export function GraphChanges({ ws, prefix }: { ws: string; prefix: string }) {
           <EdgeList label="Connections removed" sign="−" edges={g.removed} open={open} />
         </>
       )}
-    </section>
+    </details>
   );
 }

@@ -424,14 +424,14 @@ describe("the Files pane on other screens", () => {
     await waitFor(() => expect(history.location.search).toContain("Shape.area"));
   });
 
-  it("on Impact, Files opens to the symbol weighed, and a symbol picked there is weighed", async () => {
+  it("on Impact, Files opens to the symbol weighed, and a symbol picked there opens in the Explorer, as everywhere", async () => {
     const user = userEvent.setup();
     const { history } = setup("/impact?symbol=py%3Aapp%2Fcore%2Fmodel.py%3AShape");
     const tree = await screen.findByRole("treegrid", { name: "Files" });
     await waitFor(() => expect(row(tree, "Shape").getAttribute("aria-selected")).toBe("true"));
     await user.click(chevron(row(tree, "Shape")));
     await user.click(await within(tree).findByText("area"));
-    await waitFor(() => expect(history.location.pathname).toBe("/impact"));
+    await waitFor(() => expect(history.location.pathname).toBe("/explorer"));
     expect(decodeURIComponent(history.location.search)).toContain("py:app/core/model.py:Shape.area");
   });
 
@@ -475,6 +475,8 @@ describe("the Files pane on other screens", () => {
     "on %s, a folder in Files opens and folds, and a file opens its code",
     async (at) => {
       const user = userEvent.setup();
+      if (at === "/errors") localStorage.setItem("codeithax.filesSync", "0"); // else its newest error opens app/
+      onTestFinished(() => localStorage.removeItem("codeithax.filesSync"));
       const { history } = setup(at, { marks: true });
       const tree = await screen.findByRole("treegrid", { name: "Files" });
       await user.click(await within(tree).findByText("app/"));

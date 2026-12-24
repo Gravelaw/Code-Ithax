@@ -895,7 +895,7 @@ describe("overview", () => {
         .map((li) => li.textContent),
     ).toEqual(["Shapes app/api/routes.py", "The core app/core/"]);
     expect(within(start).getByRole("link", { name: "Shapes" }).getAttribute("href")).toBe(
-      "/explorer?symbol=py%3Aapp%2Fapi%2Froutes.py%3A%3Cmodule%3E",
+      "/explorer?in=app%2Fapi%2Froutes.py",
     );
     await user.click(within(start).getByRole("button", { name: "The core" }));
     await waitFor(() =>

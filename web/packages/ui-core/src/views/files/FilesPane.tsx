@@ -214,14 +214,13 @@ function SyncToggle() {
 /** The Files pane for any screen (Panes `side`): the project's folders, files and symbols, following what
  * the screen picks while Sync is on. A row opens what it names, the same on every screen (owner, 2026-12-24): a
  * folder's opens or folds it in the tree, a file's shows its code and a symbol's the symbol, both in the Explorer.
- * The Explorer and the Overview show the folder or file themselves (`onPath`); Impact weighs the symbol. The picked
+ * The Explorer and the Overview show the folder or file themselves (`onPath`). The picked
  * row is this screen's own and goes with it; `keepPlace` (the Explorer, which
  * shows a summary of it) keeps it for when the person comes back. */
 export function useFilesSide(
   ws: string | undefined,
   opts: {
     onPath?: (p: Place) => void;
-    onSymbol?: (id: string) => void;
     filters?: Filters;
     selected?: string;
     /** The folder or file the screen shows, by its address ("" for none): its row is the picked one. */
@@ -244,10 +243,10 @@ export function useFilesSide(
   useScrollTo(s.scrollTo, Boolean(ws && files.data));
   // The tree is drawn again only when what it shows changed, not each time its screen is: a hover on the
   // Overview draws the screen, and hundreds of rows with it made the pointer lag (NFR-04).
-  const { filters, selected, within, onSymbol } = opts;
-  const now = useRef({ onPath, onSymbol, within });
+  const { filters, selected, within } = opts;
+  const now = useRef({ onPath, within });
   useLayoutEffect(() => {
-    now.current = { onPath, onSymbol, within };
+    now.current = { onPath, within };
   });
   const place = s.places[screen];
   const [expanded, shown] = [s.expanded, sync ? s.symbol : undefined];
@@ -269,10 +268,7 @@ export function useFilesSide(
           selected={selected}
           reveal={shown}
           onExpand={openRows}
-          onSelectSymbol={(id) => {
-            if (now.current.onSymbol) now.current.onSymbol(id);
-            else void navigate({ to: "/explorer", search: { symbol: id } });
-          }}
+          onSelectSymbol={(id) => void navigate({ to: "/explorer", search: { symbol: id } })}
           selectedPath={selectedPath}
           onSelectPath={(path, folder) => {
             if (folder) toggleRow(`#dir:${path}`);

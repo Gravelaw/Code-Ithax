@@ -29,7 +29,7 @@ function outside(file: FileRow): number[] {
 
 /** Lines no test reaches (TEST-07; Screens.md "Tests"): for the files the last coverage runs measured
  * and that have not changed since, the executable lines no test ran (`GET /tests/unreached`), grouped
- * under the innermost function. Each function opens on the graph. */
+ * under the innermost function. Each function shows its code in the inspector. */
 export function TestUnreached({
   ws,
   prefix,
@@ -60,7 +60,7 @@ export function TestUnreached({
   const files = pages.data?.pages.flatMap((p) => p.items) ?? [];
   const where = prefix ? `under ${prefix}` : "in the project";
   return (
-    <section aria-label="Unreached lines">
+    <section aria-label="Lines no test reaches">
       {pages.isError && <p className="cx-empty">Could not load the unreached lines. {pages.error.message}</p>}
       {first && (
         <p className="cx-faint" role="status">

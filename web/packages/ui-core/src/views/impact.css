@@ -9,3 +9,9 @@
   margin: 0;
   align-self: center;
 }
+.cx-impact-ways {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-3);
+  color: var(--text-muted);
+}

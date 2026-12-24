@@ -3,15 +3,17 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory } from "@tanstack/react-router";
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { App } from "../App.tsx";
 
 const AREA = "py:app/area.py:area";
 const SCALE = "py:app/area.py:scale";
+const FILE = "py:app/area.py:<module>";
 const when = "2026-12-24T09:00:00+00:00";
 const CODE: Record<string, [number, string[]]> = {
   [AREA]: [3, ["def area(w, h):", "    k = scale(w)", "    return k / h"]],
   [SCALE]: [9, ["def scale(w):", "    return w * 2"]],
+  [FILE]: [20, ["LIMIT = ratio"]],
 };
 const anchored = { anchor_symbol: AREA, anchor_state: "attached", created_at: when, updated_at: when };
 const NOTE = {
@@ -37,7 +39,10 @@ const IMPACT = {
   changed: [{ id: AREA, name: "area", path: "app/area.py", kind: "function", lines: [4] }],
   affected: [],
   flows: [{ entry, depth: 1, via: AREA }],
-  tests: [{ ...TEST, reason: "naming", stale: false, via: AREA }],
+  tests: ["", "[2]"].map((n) => ({
+    ...{ ...TEST, id: `${TEST.id}${n}`, name: `test_area${n}` },
+    ...{ reason: "naming", stale: false, via: AREA },
+  })),
   ...{ removed: [], unindexed: [], unread: [], unfollowed: 0, truncated: false },
   hidden: { disputed: 0, low_confidence: 0 },
 };
@@ -64,6 +69,14 @@ function app(at: string, line = 5) {
         const lines = Object.values(CODE).find(([n]) => n === start)?.[1] ?? [];
         const place = { path: "app/area.py", lang: "py", start_line: start, end_line: start + lines.length - 1 };
         return { ...place, total_lines: 10, lines, stale: false };
+      }
+      if (p === "/definition" && url.searchParams.get("line") === "20")
+        return { name: "ratio", match: "enclosing", symbol: { id: FILE } };
+      if (p === "/tests/gaps") {
+        const items = [
+          { id: SCALE, name: "scale", qualname: "scale", kind: "function", path: "app/area.py", start_line: 9 },
+        ];
+        return { path_prefix: "", functions: 2, tested: 1, total: 1, offset: 0, items };
       }
       if (p === "/definition") return { name: "scale", match: "reference", how: "index", symbol: { id: SCALE } };
       if (p === "/bookmarks") return { items: [{ ...anchored, id: "b1" }], total: 1, categories: [] };
@@ -154,7 +167,7 @@ describe("code beside the list (owner, 2026-12-24)", () => {
 
   it("shows what Impact lists beside it, with the way on to Tests or Flows, until closed", async () => {
     const user = userEvent.setup();
-    const history = app("/impact?changes=true");
+    const history = app("/impact");
     const rows = async (name: string) => within(await screen.findByRole("region", { name }));
     expect(screen.queryByRole("complementary", { name: "Inspector" })).toBeNull();
     const changed = (await rows("Changed")).getByRole("button", { name: /area/ });
@@ -167,9 +180,73 @@ describe("code beside the list (owner, 2026-12-24)", () => {
     expect(within(await pane()).queryByRole("button", { name: "Open in Tests" })).toBeNull();
     await user.click(within(await pane()).getByRole("button", { name: "Close" }));
     await waitFor(() => expect(screen.queryByRole("complementary", { name: "Inspector" })).toBeNull());
-    expect(history.location.search).toBe("?changes=true");
+    expect(history.location.search).toBe("");
     await user.click((await rows("Entry points")).getByRole("button", { name: /scale/ }));
     await user.click(within(await pane()).getByRole("button", { name: "Open in Flows" }));
     await waitFor(() => expect(history.location.pathname).toBe("/flows"));
+  });
+
+  it("keeps what was typed on a bookmark while a name's code is read", async () => {
+    const user = userEvent.setup();
+    app("/bookmarks");
+    await user.click(await within(await screen.findByRole("main")).findByRole("button", { name: /^area/ }));
+    await user.type(await within(await pane()).findByRole("textbox", { name: "Comment" }), "Check this");
+    await user.click(within(await code("3 to 5")).getByRole("button", { name: "scale" }));
+    await user.click(await within(await pane()).findByRole("button", { name: "← Back to the bookmark" }));
+    const comment = within(await pane()).getByRole("textbox", { name: "Comment" }) as HTMLTextAreaElement;
+    expect(comment.value).toBe("Check this");
+  });
+
+  it("goes on from Impact to the case of a test that was picked, and back to its row on Close", async () => {
+    const user = userEvent.setup();
+    const history = app("/impact");
+    const tests = within(await screen.findByRole("region", { name: "Tests to run" }));
+    const second = tests.getByRole("button", { name: /test_area\[2\]/ });
+    await user.click(second);
+    await code("3 to 5");
+    expect(tests.getAllByRole("button").filter((b) => b.getAttribute("aria-current"))).toEqual([second]);
+    await user.click(within(await pane()).getByRole("button", { name: "Close" }));
+    expect(document.activeElement).toBe(second);
+    await user.click(second);
+    await user.click(within(await pane()).getByRole("button", { name: "Open in Tests" }));
+    await waitFor(() => expect(history.location.pathname).toBe("/tests"));
+    expect(new URLSearchParams(history.location.search).get("test")).toBe(`${TEST.id}[2]`);
+  });
+
+  it("shows no code of the change before beside a new diff", async () => {
+    const user = userEvent.setup();
+    const history = app("/impact?paste=true");
+    await user.type(await screen.findByRole("textbox", { name: "Diff" }), "one");
+    await user.click(screen.getByRole("button", { name: "Show impact" }));
+    await user.click(within(await screen.findByRole("region", { name: "Changed" })).getByRole("button"));
+    await code("3 to 5");
+    await user.type(screen.getByRole("textbox", { name: "Diff" }), " two");
+    await user.click(screen.getByRole("button", { name: "Show impact" }));
+    await waitFor(() => expect(at(history)).toBeNull());
+  });
+
+  it("brings the code of a function without a test into view where the panes are stacked", async () => {
+    const wide = window.matchMedia;
+    window.matchMedia = ((q: string) => ({ matches: q === "(max-width: 900px)" })) as typeof window.matchMedia;
+    const seen = vi.fn();
+    Element.prototype.scrollIntoView = seen;
+    onTestFinished(() => {
+      window.matchMedia = wide;
+      Reflect.deleteProperty(Element.prototype, "scrollIntoView");
+    });
+    const user = userEvent.setup();
+    app("/tests?view=gaps");
+    await user.click(await screen.findByRole("button", { name: /^scale/ }));
+    await code("9 to 10");
+    await waitFor(() => expect(seen).toHaveBeenCalled());
+  });
+
+  it("says a name at a file's own level has no definition, and opens the file as one", async () => {
+    const user = userEvent.setup();
+    const history = app(`/impact?at=${encodeURIComponent(FILE)}`);
+    await user.click(within(await code("20 to 20")).getByRole("button", { name: "ratio" }));
+    expect(await within(await pane()).findByText("No definition found for ratio.")).toBeTruthy();
+    await user.click(within(await pane()).getByRole("button", { name: "Open in Explorer" }));
+    await waitFor(() => expect(history.location.search).toBe("?in=app%2Farea.py"));
   });
 });

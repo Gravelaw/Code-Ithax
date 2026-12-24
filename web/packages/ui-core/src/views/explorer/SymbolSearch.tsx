@@ -57,6 +57,8 @@ export function SymbolSearch(props: {
   ws: string;
   langs: string[];
   selected?: string;
+  /** What picking a result does, while nothing is typed. */
+  hint?: string;
   onSelect: (id: string) => void;
 }) {
   const api = useApi();
@@ -97,8 +99,8 @@ export function SymbolSearch(props: {
       )}
       {!text.trim() && (
         <p className="cx-faint">
-          Type a function, class or other name to open its code, callers and tests here. Files, on the left, lists every
-          file and its symbols.
+          {props.hint ??
+            "Type the name of a function or class to open its code, what calls it and its tests. Files, on the left, lists every file."}
         </p>
       )}
       {/\s/.test(q) && (

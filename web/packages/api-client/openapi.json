@@ -5950,6 +5950,10 @@
       },
       "StartHereOut": {
         "properties": {
+          "about": {
+            "default": "",
+            "type": "string"
+          },
           "doc_path": {
             "type": "string"
           },
