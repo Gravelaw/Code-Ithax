@@ -6,7 +6,7 @@ import { must, useApi } from "../../api.tsx";
 import { said } from "../Announcer.tsx";
 import { KindTag } from "../explorer/KindTag.tsx";
 import { withCode } from "../withCode.tsx";
-import { askAbout, num, plural } from "../words.ts";
+import { num, plural } from "../words.ts";
 
 type Concept = components["schemas"]["ConceptDetailOut"];
 type Decision = { status: "approved" | "hidden"; meaning: string; aliases: string[] };
@@ -28,7 +28,7 @@ export function ConceptPanel(props: {
   ws: string;
   term: string;
   onWord: (term: string) => void;
-  onAsk: (question: string) => void;
+  onFind: (words: string) => void;
 }) {
   const { ws, term } = props;
   const api = useApi();
@@ -68,8 +68,8 @@ export function ConceptPanel(props: {
             {c.symbols > 0 && ` · in ${plural(c.symbols, "name")}, ${plural(c.files, "file")}`}
           </p>
           <p>
-            <button type="button" className="cx-link" onClick={() => props.onAsk(askAbout(c.term))}>
-              Ask how it works
+            <button type="button" className="cx-link" onClick={() => props.onFind(c.term)}>
+              Find the code to read about it
             </button>
           </p>
         </>

@@ -425,7 +425,7 @@ graph that people and agents can both walk; `docs/clean-room/nav-05-explore.md`)
    modules and classes are indexed.
 3. Done: lean answers from every MCP tool, capped at about 4,000 tokens with the rest by handle, and
    `codeithax mcp --tools core` (NAV-07, ADR-84).
-4. Done: the Ask screen: a question to its reading order with the code in place, and the project's words
+4. Done: the Find code screen (first called Ask): a question to its reading order with the code in place, and the project's words
    (NAV-05, NAV-06).
 5. Done: `explore` follows functions handed on by name (NAV-05, ADR-82 as amended).
 6. Next: measure what approved words add, and a whole agent session with and without these tools.
@@ -539,7 +539,9 @@ graph lane (concepts, guided exploring), keep their own lists.
 2. Done (PR 410): a five-step tutorial on the sample project, offered once and then opened from Help (NAV-08, ADR-99).
 3. Done (PR 413): Flows reads like a story, one function's code at a time with Next and Back (ADPT-02).
 4. Done (PR 414): a symbol opens at its code, with what it is linked to beside it; the graph is one click away (ADPT-06).
-5. Later: watch a function run with its values, and a first screen that says where to start.
+5. Done (this PR): the Ask screen is called Find code and says that it lists code and writes no explanation; its old
+   name promised a chat (NAV-05, NAV-08).
+6. Later: watch a function run with its values, and a first screen that says where to start.
 
 ## Repository layout
 

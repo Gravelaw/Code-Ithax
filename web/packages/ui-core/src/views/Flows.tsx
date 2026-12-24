@@ -219,7 +219,11 @@ export function FlowsScreen() {
     selected: at,
     within: prefix,
     // The entry points in a folder are what a click on it asks for, also while a story is open.
-    onPath: (p) => void set({ in: p.path, entry: undefined, step: undefined, disputed: undefined }, Boolean(selected)),
+    onPath: (p) =>
+      void set(
+        { in: p.path, entry: undefined, step: undefined, depth: undefined, disputed: undefined },
+        Boolean(selected),
+      ),
   });
   if (selected)
     return (

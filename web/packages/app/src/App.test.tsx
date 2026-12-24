@@ -75,7 +75,7 @@ describe("shell", () => {
     renderApp(SERVER);
     const nav = await screen.findByRole("navigation", { name: "Screens" });
     for (const [group, links] of [
-      ["Explore", ["Explorer", "Ask", "Overview", "Flows"]],
+      ["Explore", ["Explorer", "Find code", "Overview", "Flows"]],
       ["Check", ["Tests", "Impact", "Changes", "Errors"]],
       ["Keep", ["Notes", "Bookmarks"]],
     ] as const) {
