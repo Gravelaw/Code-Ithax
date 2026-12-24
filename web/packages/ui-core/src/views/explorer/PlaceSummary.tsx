@@ -99,7 +99,7 @@ const countOf = (items: OutlineItem[]): number =>
   items.reduce((n, s) => n + (s.kind === "module" ? 0 : 1) + countOf(s.children), 0);
 
 /** Symbols with what is in each below it, down to a class's methods. */
-function SymbolList({ items, onSelect }: { items: OutlineItem[]; onSelect: (id: string) => void }) {
+export function SymbolList({ items, onSelect }: { items: OutlineItem[]; onSelect: (id: string) => void }) {
   return (
     <ul className="cx-place-list">
       {items.map((s) => (

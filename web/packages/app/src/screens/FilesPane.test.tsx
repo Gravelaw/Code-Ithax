@@ -107,7 +107,7 @@ function setup(at: string, opts: { lateWorkspaces?: boolean; marks?: boolean } =
       if (p === "/api/v1/ws/w1/outline") {
         const path = q.get("path") ?? "";
         if (path !== "app/core/model.py") return { path, items: [] };
-        const area = sym("py:app/core/model.py:Shape.area", "area", "method");
+        const area = { ...sym("py:app/core/model.py:Shape.area", "area", "method"), children: [] };
         return { path, items: [{ ...sym("py:app/core/model.py:Shape", "Shape", "class"), children: [area] }] };
       }
       if (p === "/api/v1/ws/w1/graph/modules")

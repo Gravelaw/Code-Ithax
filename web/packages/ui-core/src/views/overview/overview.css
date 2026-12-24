@@ -325,3 +325,24 @@
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
 }
+/* The picked box's details in the inspector (BoxPanel). */
+.cx-box-panel {
+  min-width: 0;
+}
+.cx-box-panel:focus {
+  outline: none; /* it takes focus only so reading goes on from its top */
+}
+.cx-box-nav {
+  display: flex;
+  gap: var(--space-3);
+  margin-bottom: var(--space-3);
+}
+.cx-box-nav .cx-link {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+.cx-box-close {
+  flex: none;
+  margin-left: auto;
+}

@@ -389,6 +389,8 @@ frontend lane, which keeps the screens it is changing)
    files load after a deep link (VIEW-03). Left: a folder or file picked is shared by every screen.
 7. Done (#416 and its follow-up, owner 2026-12-24): the rail and Files are as wide as their right edge is dragged, as the
    inspector already was by its left one, kept in the browser (VIEW-03).
+8. Done (this PR, owner 2026-12-24): a click on a box of the Overview shows its details in the inspector: a
+   folder's files, what it uses and what uses it, and a file's code first (VIEW-01).
 
 **Journeys lane** (owner, 2026-12-13: walk a maintainer taking over NumPy and a person learning to code
 through the app, then fix what they hit)
