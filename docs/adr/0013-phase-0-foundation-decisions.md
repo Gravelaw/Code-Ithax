@@ -2229,7 +2229,8 @@ helper in `benchmarks/` with any other name. Ruled out: reading `asv.conf.json` 
     them, not in VS Code's UTF-16 units); over a reference or a definition of an indexed symbol the
     hover names it, says how a reference was resolved and how sure that is, and counts callers,
     callees and tests. Signatures and docs are left to the language's own hover. (Since 2026-12-24 it
-    speaks of how sure a reference is only when it is not: "Likely this one", "A guess".)
+    no longer says how a reference was resolved, and speaks of how sure that is only when it is not:
+    "Likely this one", "A guess".)
 - Consequences: one server serves every editor window and the browser app, and the extension never
   holds an index (NFR-13). Lenses cost two requests per symbol on screen against a local server.
   Rules out: a server per workspace, a start program taken from workspace settings, and parsing in

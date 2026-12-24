@@ -866,7 +866,16 @@ describe("call cards", () => {
     expect(screen.queryByRole("button", { name: /^Filters/ })).toBeNull();
     expect(document.activeElement).toBe(screen.getByRole("button", { name: /^Options/ }));
     await options(user);
-    await user.click(screen.getByRole("button", { name: /^Legend/ }));
+    const legend = screen.getByRole("button", { name: /^Legend/ });
+    await user.click(legend);
+    // While the options are out the button stays, and so does the keyboard.
+    await user.click(legend);
+    expect(document.activeElement).toBe(legend);
+    const filters = screen.getByRole("button", { name: /^Filters/ });
+    await user.click(filters);
+    await user.click(filters);
+    expect(document.activeElement).toBe(filters);
+    await user.click(legend);
     await user.click(screen.getByRole("button", { name: "Fewer options" }));
     await user.click(screen.getByRole("button", { name: /^Legend/ }));
     expect(document.activeElement).toBe(screen.getByRole("button", { name: /^Options/ }));
