@@ -36,6 +36,10 @@ body,
 .cx-panel-body:has(.cx-side) {
   --side-column: var(--side-width, var(--sidebar-width));
 }
+/* A screen with no inspector: its column takes none of the room the other panes share. */
+.cx-panel-body:has(.cx-main-wide) {
+  --inspector-width: 0px;
+}
 .cx-panel-body:has(.cx-side.cx-pane-collapsed) {
   --side-column: var(--pane-strip);
 }
