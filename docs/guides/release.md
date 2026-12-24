@@ -76,7 +76,10 @@ were built. Without the trusted publisher, the job fails and nothing reaches PyP
    git push origin v0.1.0
    ```
 
-   The workflow refuses a tag whose commit is not on `main` or that does not match the version.
+   The workflow refuses a tag whose commit is not on `main` or that does not match the version. Tag right
+   after the merge, and approve the upload as soon as it waits: from the merge until the upload, the README
+   on `main` names a version that PyPI does not have yet. Anyone who needs it sooner builds it from a clone
+   (`docs/guides/first-run.md`, *Build from a clone*).
 4. **Approve the upload** when the `pypi` job waits for you (*Actions → release → Review deployments*).
 5. **Check it as a user would**, in a fresh shell:
 

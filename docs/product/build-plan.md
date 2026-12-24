@@ -75,9 +75,8 @@ combined graph and code view in the browser app (ADPT-06, #97).
 7. The design and frontend review of 2026-12-22 (owner's ask): the report is done
    (`docs/reviews/design-frontend-2026-12.md`); its fixes are the "Design and frontend review lane" below.
 8. Waiting on the owner: merging PR 320 and setting Pages to GitHub Actions; pre-release builds on the
-   VS Code Marketplace, Open VSX and PyPI (the `codeithax` package is ready for PyPI: metadata, a README
-   with absolute links, checks; `docs/guides/release.md` lists the owner's one-time setup, a trusted
-   publisher and the upload job in `release.yml`, and the release steps); the subscription route for LLM features (MCP deprecated
+   VS Code Marketplace and Open VSX (PyPI is done: `code-ithax` 0.1.0 was uploaded on 2026-12-24 by the
+   upload job in `release.yml` through a trusted publisher; `docs/guides/release.md` has the steps); the subscription route for LLM features (MCP deprecated
    sampling in its 2026-07-28 spec, SEP-2577); outside beta users. Seen in the beta but not planned: ava
    tests (ky's) are not recognized; a new test framework needs a spec change first.
 8. Leftovers (2026-12-22). Done (#352): 400% zoom and reflow (NFR-11); a picked folder or file row in
@@ -623,7 +622,7 @@ A plain `[ ]` is not started. A pull request that finishes or advances a task up
 
 ### Phase 0: Foundations
 
-- [x] Repo under the MIT license with a dependency license check in CI, CI (lint, type check, unit tests on Linux, macOS, Windows), release pipeline for wheel plus bundled frontend (`release.yml` on a `v*` tag: build and check, install on three systems, GitHub release; PyPI with the Phase 5 pre-releases)
+- [x] Repo under the MIT license with a dependency license check in CI, CI (lint, type check, unit tests on Linux, macOS, Windows), release pipeline for wheel plus bundled frontend (`release.yml` on a `v*` tag: build and check, install on three systems, GitHub release; PyPI upload after the owner approves, first done for 0.1.0)
 
 - [x] Symbol ID module with round-trip tests for all four languages, including C++ overload tags and block paths
 
@@ -750,7 +749,7 @@ A plain `[ ]` is not started. A pull request that finishes or advances a task up
 
 - [x] Jupyter server extension (request forwarding) and JupyterLab frontend: side panel, cell toolbar, note markers, ui-core panels (server extension: `jupyter/`, ADR-65). Done: `/codeithax/panel`, ui-core's screens in a page the server extension serves (ADR-65 addendum 2), and the JupyterLab extension that frames it: side panel following the active cell, Show in graph on the cell toolbar, note markers (addendum 3). Left for later: NB-06 (a cell's calls with their test status, a Should); end-to-end tests are the box below
 
-- [ ] *In progress.* Extension end-to-end tests; pre-release builds on the VS Code Marketplace, Open VSX and PyPI. Done: JupyterLab with Galata against a real JupyterLab and a Code-Ithax server the server extension starts (`web/packages/jupyterlab-e2e`, `scripts/check_e2e.sh`); VS Code with @vscode/test-electron against a downloaded VS Code and a Code-Ithax server the extension starts (`web/packages/vscode-e2e`, same script, under xvfb-run on Linux). The extension's package is named `codeithax` (ID `codeithax.codeithax`), which `vsce` accepts, with a README, licence and repository for the Marketplace page (ADR-60 addendum 6). Both run in CI on `main`, nightly and on request (the `e2e` job). Open: the pre-release builds (owner)
+- [ ] *In progress.* Extension end-to-end tests; pre-release builds on the VS Code Marketplace, Open VSX and PyPI. Done: PyPI (`code-ithax` 0.1.0, 2026-12-24); JupyterLab with Galata against a real JupyterLab and a Code-Ithax server the server extension starts (`web/packages/jupyterlab-e2e`, `scripts/check_e2e.sh`); VS Code with @vscode/test-electron against a downloaded VS Code and a Code-Ithax server the extension starts (`web/packages/vscode-e2e`, same script, under xvfb-run on Linux). The extension's package is named `codeithax` (ID `codeithax.codeithax`), which `vsce` accepts, with a README, licence and repository for the Marketplace page (ADR-60 addendum 6). Both run in CI on `main`, nightly and on request (the `e2e` job). Open: the Marketplace and Open VSX pre-release builds (owner)
 
 ### Phase 6: Hardening and 1.0
 
