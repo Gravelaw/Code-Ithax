@@ -5,6 +5,7 @@ import "./frame.css";
 import "./a11y.css";
 import "./syntax.css";
 import "./help/help.css";
+import "./flows/flows.css";
 import "./ask/ask.css";
 import "./styles/styles.css";
 import "./notes/notes.css";

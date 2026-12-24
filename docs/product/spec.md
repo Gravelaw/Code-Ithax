@@ -299,7 +299,7 @@ The UI is a browser app served from localhost. Its main screen, the Explorer, ha
 - **Call tree.** A layered tree of calls into or out of one symbol.
 - **Test map.** Tests on one side, application symbols on the other, coverage edges between them. It is the Tests screen's Map view, not a mode of the Explorer's graph pane, so a test picked on it runs from the Tests inspector beside it.
 - **Error path.** The chain from a stack trace, drawn over the focus graph, with ranked suspects beside it.
-- **Flows.** Execution flows from an entry point (main, CLI command, route, test) through the call graph.
+- **Flows.** Execution flows from an entry point (main, CLI command, route, test) through the call graph. Read one function at a time, in the order the calls are written, with Next and Back.
 - **Graph and code.** The selected node's references shown as code snippets beside the graph.
 
 ### Zoom levels and edges

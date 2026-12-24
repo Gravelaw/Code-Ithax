@@ -40,11 +40,15 @@ export const HELP: Readonly<Record<string, ScreenWords>> = {
     ],
   },
   Flows: {
-    what: "Follow the program from where it starts, one call after another.",
+    what: "Read the program from where it starts, one function at a time, in the order its calls are written.",
     words: [
       ["Entry point", "A place where the code starts running: a program, a command, a web address or a test."],
       ["Main", "What runs when you start the program."],
       ["HTTP route", "A web address the program answers."],
+      [
+        "Step",
+        "One function on the way. Next goes to the one it calls, or back to the caller when it makes no more calls.",
+      ],
       ["Calls deep", "How many calls to follow, one inside the other, before the list stops."],
     ],
   },

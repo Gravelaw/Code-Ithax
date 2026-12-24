@@ -39,8 +39,8 @@ const PICKS = {
   "index-status": ".cx-row",
   errors: '[aria-label="Errors list"] button',
 };
-/** Where each shows what was picked: the inspector, but for an error its headline in the main pane. */
-const SHOWN_IN = { errors: ".cx-errors-head" };
+/** Where each shows what was picked: the inspector, but the main pane for an error (its headline) and a flow. */
+const SHOWN_IN = { errors: ".cx-errors-head", flows: ".cx-story" };
 const scratch = mkdtempSync(join(tmpdir(), "cx-reflow-"));
 const root = join(scratch, "tinyshop");
 const env = { ...process.env, CODEITHAX_HOME: join(scratch, "home") };
@@ -134,7 +134,7 @@ try {
     ...["project", "file"].map((zoom) => `explorer?symbol=${symbol}&zoom=${zoom}`),
     `explorer?symbol=${symbol}&view=split`,
     `read?symbol=${symbol}`,
-    `flows?entry=${symbol}`,
+    `flows?entry=${encodeURIComponent("py:tinyshop/__main__.py:<module>")}`,
     `impact?symbol=${symbol}`,
     ...SCREENS,
   ];

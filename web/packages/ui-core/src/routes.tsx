@@ -136,8 +136,12 @@ export function makeRouteTree(Root: () => ReactNode) {
     getParentRoute: () => root,
     path: "/flows",
     component: onDemand(() => import("./views/Flows.tsx"), "FlowsScreen"),
-    // ?entry=<id> is the selected entry point; ?kind= and ?in=<folder> filter the list.
-    validateSearch: (s: Given) => text(s, "entry", "kind", "in"),
+    // ?entry=<id> is the selected entry point, read at ?step=<id>, ?depth= calls deep; ?kind= and ?in=<folder>
+    // filter the list.
+    validateSearch: (s: Given) => ({
+      ...text(s, "entry", "step", "kind", "in"),
+      ...(typeof s.depth === "number" ? { depth: s.depth } : {}),
+    }),
   });
   const impact = createRoute({
     getParentRoute: () => root,

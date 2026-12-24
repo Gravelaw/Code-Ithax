@@ -55,7 +55,7 @@ export const STEPS: readonly Step[] = [
   {
     title: "Follow the program from its start",
     ask: "Click Flows in the list of screens, then __main__, where this program starts.",
-    seen: "On the right are the calls it makes, in order. A name further in is called by the one above it: main makes a Cart, adds the items and then prints the receipt.",
+    seen: "This is the first step of the program. Next, above the code, goes into each call as you read: main makes a Cart, adds the items and then prints the receipt. The list of steps shows where you are.",
     done: (h) => h.path === "/flows" && h.entry === START,
     show: { to: "/flows", search: { entry: START } } as Step["show"],
   },
