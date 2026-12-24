@@ -104,7 +104,7 @@ export function SymbolSearch(props: {
       {/\s/.test(q) && (
         <p>
           <Link to="/ask" search={{ q }}>
-            Ask “{q}” in plain words
+            Find code about “{q}”
           </Link>
         </p>
       )}

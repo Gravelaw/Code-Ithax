@@ -103,7 +103,7 @@ export function CommandPalette({
   });
   const commands: Command[] = [
     { id: "go-explorer", label: "Go to Explorer", run: () => navigate({ to: "/explorer" }) },
-    { id: "go-ask", label: "Go to Ask", run: () => navigate({ to: "/ask" }) },
+    { id: "go-ask", label: "Go to Find code", run: () => navigate({ to: "/ask" }) },
     { id: "go-overview", label: "Go to Overview", run: () => navigate({ to: "/overview" }) },
     { id: "go-errors", label: "Go to Errors", run: () => navigate({ to: "/errors" }) },
     { id: "go-tests", label: "Go to Tests", run: () => navigate({ to: "/tests" }) },
@@ -158,16 +158,22 @@ export function CommandPalette({
     .map((f) => ({ id: `file:${f.symbol_id}`, label: f.path, detail: langName(f.lang), run: open(f.symbol_id) }));
   const needle = asked.text.toLocaleLowerCase();
   const matching: Item[] = asked.commands ? commands.filter((c) => c.label.toLocaleLowerCase().includes(needle)) : [];
-  // Several words that name no command are more often a question: Ask answers it from the same index.
-  const question: Item[] =
+  // Several words that name no command more often describe something: Find code looks for it in the same index.
+  const described: Item[] =
     ws && asked.symbols && asked.commands && matching.length === 0 && /\s/.test(asked.text)
-      ? [{ id: "ask", label: `Ask: ${asked.text}`, run: () => navigate({ to: "/ask", search: { q: asked.text } }) }]
+      ? [
+          {
+            id: "find-code",
+            label: `Find code about “${asked.text}”`,
+            run: () => navigate({ to: "/ask", search: { q: asked.text } }),
+          },
+        ]
       : [];
   const groups: Group[] = [
     { id: "symbols", title: "Symbols", items: symbols },
     { id: "commands", title: "Commands", items: matching },
     { id: "files", title: "Files", items: files },
-    { id: "question", title: "Question", items: question },
+    { id: "described", title: "Find code", items: described },
   ].filter((g) => g.items.length > 0);
   const searching =
     asked.symbols && asked.text.length > 0 && (found.isFetching || foundFiles.isFetching || text !== asked.text);
