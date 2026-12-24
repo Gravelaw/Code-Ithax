@@ -111,7 +111,7 @@ screen, or open **Help** in the top bar for all of them.
 - **Ask** takes a question in plain words and shows the code to read, in order. It also lists the project's own
   words with what they mean; approve or correct them, and answers use them.
 - **Overview** shows folders, files or module clusters and how they depend on each other. Click a
-  folder to zoom in.
+  box to see its files or code, what it uses and what uses it, on the right. Double-click a folder to zoom in.
 - **Explorer** has the file tree and a search that finds functions, classes, methods and variables by
   name or docstring words. Pick a symbol to read its code; click a name in it to go to that one. **Graph**
   draws its callers, callees, references and tests, one to three steps away.

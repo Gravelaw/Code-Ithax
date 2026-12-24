@@ -12,6 +12,7 @@ import { GraphExport } from "./GraphExport.tsx";
 import { useGlide, useGlideNumber } from "./glide.ts";
 import { NoCode } from "./NoCode.tsx";
 import { type Mark, NoteMark, pathOf, useNoteMarks } from "./notes/marks.tsx";
+import { BoxPanel } from "./overview/BoxPanel.tsx";
 import { ClusterPanel } from "./overview/ClusterPanel.tsx";
 import { DependencyTable } from "./overview/DependencyTable.tsx";
 import { isHidden, useHidden } from "./overview/hidden.ts";
@@ -65,10 +66,14 @@ const keyOf = (v: View) => JSON.stringify([v.prefix, v.level, v.direct, v.cluste
 const PAD = 24;
 /** A folder opened from its box lists its own files: up to the server cap, then filtered to direct children. */
 const DIRECT_LIMIT = 2000;
+/** The inspector opens for a picked box once a second click can no longer make it a double click: opening it
+ * makes the drawing narrower, which could move the box from under the pointer. */
+const SETTLE = 300;
 /** Past this many dependencies the lines are drawn faint until a box is hovered or selected. */
 const BUSY = 40;
 /** Ctrl+wheel distance for one zoom step: one mouse-wheel notch (about 100), or a few pinch events. */
 const WHEEL_STEP = 50;
+const NO_LINKS: Link[] = [];
 /** In a larger drawing a zoom, and a line's look, change at once: each frame would take too long (NFR-04). */
 const LIVELY = 300;
 
@@ -333,24 +338,26 @@ export function OverviewScreen() {
   const bookmarksIn = (id: string) => (level === "cluster" ? undefined : bookmarkCounts.get(id));
   // Cluster nodes are named by the server; their ids ("cluster:<id>") are not for people. Names come from
   // shared words, so two clusters can share one: those also carry their folder.
-  const named = (graph.data?.nodes ?? []).filter((n) => n.name);
-  const uses = new Map<string, number>();
-  for (const n of named) uses.set(n.name as string, (uses.get(n.name as string) ?? 0) + 1);
-  const where = (n: (typeof named)[number]) => n.folder || ROOT;
-  const pairs = new Map<string, number>();
-  for (const n of named) pairs.set(`${n.name}\n${where(n)}`, (pairs.get(`${n.name}\n${where(n)}`) ?? 0) + 1);
-  // Clusters that share their folder too are numbered, in the server's order (largest first).
-  const seen = new Map<string, number>();
-  const names = new Map(
-    named.map((n) => {
-      if ((uses.get(n.name as string) ?? 0) < 2) return [n.id, n.name as string];
-      const pair = `${n.name}\n${where(n)}`;
-      const of = pairs.get(pair) ?? 1;
-      const k = (seen.get(pair) ?? 0) + 1;
-      seen.set(pair, k);
-      return [n.id, of > 1 ? `${n.name} (${where(n)}, ${k} of ${of})` : `${n.name} (${where(n)})`];
-    }),
-  );
+  const names = useMemo(() => {
+    const named = (graph.data?.nodes ?? []).filter((n) => n.name);
+    const uses = new Map<string, number>();
+    for (const n of named) uses.set(n.name as string, (uses.get(n.name as string) ?? 0) + 1);
+    const where = (n: (typeof named)[number]) => n.folder || ROOT;
+    const pairs = new Map<string, number>();
+    for (const n of named) pairs.set(`${n.name}\n${where(n)}`, (pairs.get(`${n.name}\n${where(n)}`) ?? 0) + 1);
+    // Clusters that share their folder too are numbered, in the server's order (largest first).
+    const seen = new Map<string, number>();
+    return new Map(
+      named.map((n) => {
+        if ((uses.get(n.name as string) ?? 0) < 2) return [n.id, n.name as string];
+        const pair = `${n.name}\n${where(n)}`;
+        const of = pairs.get(pair) ?? 1;
+        const k = (seen.get(pair) ?? 0) + 1;
+        seen.set(pair, k);
+        return [n.id, of > 1 ? `${n.name} (${where(n)}, ${k} of ${of})` : `${n.name} (${where(n)})`];
+      }),
+    );
+  }, [graph.data]);
   const folderOf = new Map((graph.data?.nodes ?? []).map((n) => [n.id, n.folder ?? ""]));
   // In full, for lists that stand apart from the folder shown.
   const full = (id: string) => names.get(id) ?? (id === "." ? ROOT : id);
@@ -558,6 +565,28 @@ export function OverviewScreen() {
     },
     [hide],
   );
+  // The picked box's details, in the inspector (owner, 2026-12-24).
+  const [settled, setSettled] = useState<string>();
+  useEffect(() => {
+    if (selected === undefined) return setSettled(undefined);
+    const wait = setTimeout(() => setSettled(selected), SETTLE);
+    return () => clearTimeout(wait);
+  }, [selected]);
+  const toBox = (id: string, of: Level) => {
+    if (of === level && at.has(id)) setPick({ view: viewKey, id });
+    else openPath({ path: id === "." ? "" : id, folder: of === "folder" });
+  };
+  const toBoxRef = useRef(toBox);
+  toBoxRef.current = toBox;
+  const onBox = useCallback((id: string, of: Level) => toBoxRef.current(id, of), []);
+  const openPicked = useCallback(() => {
+    const n = selected === undefined ? undefined : at.get(selected);
+    if (n) openRef.current(n);
+  }, [selected, at]);
+  const closeBox = useCallback(() => {
+    focusNext.current = "drawing"; // its Close button goes
+    setPick({ view: "" });
+  }, []);
   // Files beside the drawing (owner, 2026-12-14): with Sync on it opens to the picked box, or to the folder
   // whose files are shown; a folder picked there opens here, and a file opens its folder with it picked.
   const node = selected !== undefined ? graph.data?.nodes.find((x) => x.id === selected) : undefined;
@@ -601,10 +630,10 @@ export function OverviewScreen() {
           ? `${plural(shown?.length ?? 0, noun.slice(0, -1))} · ${plural(drawn?.links.length ?? 0, "dependency", "dependencies")}`
           : undefined
       }
-      // No inspector until there is something in it: what the overlay marks, an opened cluster, or the
-      // folder's reading order.
+      // Always there while there are boxes, so the first click on one does not make the drawing narrower under
+      // the pointer: until then it holds an opened cluster, the folder's reading order or a hint.
       inspector={
-        overlay !== "none" || cluster || startHere ? (
+        overlay !== "none" || cluster || startHere || (!graph.isError && drawn?.placed.length !== 0) ? (
           <>
             {overlay !== "none" && (
               <OverlayPanel
@@ -617,7 +646,21 @@ export function OverviewScreen() {
                 onFile={(path) => openPath({ path, folder: false })}
               />
             )}
-            {cluster ? (
+            {node ? (
+              <BoxPanel
+                key={`${level}:${node.id}`}
+                ws={ws}
+                box={node}
+                level={level}
+                confidence={minConfidence}
+                drawn={drawn?.links ?? NO_LINKS}
+                names={names}
+                root={ROOT}
+                onBox={onBox}
+                onOpen={openPicked}
+                onClose={closeBox}
+              />
+            ) : cluster ? (
               <ClusterPanel
                 key={cluster.id}
                 ws={ws}
@@ -626,12 +669,20 @@ export function OverviewScreen() {
                   void set(({ cluster: now }) => (now?.id === cluster.id ? { cluster: { ...now, name } } : {}))
                 }
               />
+            ) : startHere ? (
+              <StartHere ws={ws} folder={prefix} onFolder={goTo} />
             ) : (
-              startHere && <StartHere ws={ws} folder={prefix} onFolder={goTo} />
+              overlay === "none" && (
+                <p className="cx-empty">
+                  Click a {level} to see {level === "file" ? "its code" : "its files"}, what it uses and what uses it.
+                </p>
+              )
             )}
           </>
         ) : undefined
       }
+      inspectorFor={settled}
+      picked={settled}
     >
       {(canGoBack || inside) && (
         <div className="cx-crumbs-row">
@@ -790,14 +841,14 @@ export function OverviewScreen() {
       {graph.isError || drawn?.placed.length === 0 ? null : drawn && drawn.links.length > BUSY && !asTable ? (
         <p className="cx-faint cx-one-line">
           {focus === undefined
-            ? `${num(drawn.links.length - inCycle)} dependencies are drawn faint: point at a box to see its own, click to keep them${opens}.`
+            ? `${num(drawn.links.length - inCycle)} dependencies are drawn faint: point at a box to see its own, click it for its details${opens}.`
             : `Showing what ${label(focus)} uses and what uses it; the other dependencies are faint${inCycle > 0 ? ", except those in a cycle" : ""}.`}
         </p>
       ) : (
         <p className="cx-faint">
           {asTable
             ? `Which ${noun} use which, most uses first.`
-            : `Which ${noun} use which: point at a box to see its own lines, click to keep them${opens}. Thicker lines mean more uses.`}
+            : `Which ${noun} use which: point at a box to see its own lines, click it for its details${opens}. Thicker lines mean more uses.`}
         </p>
       )}
       {graph.isError &&
@@ -960,7 +1011,9 @@ export function OverviewScreen() {
       {drawn && drawn.placed.length > 0 && drawn.links.length === 0 && asTable && (
         <p className="cx-empty">No dependencies between these {noun}.</p>
       )}
-      {drawn && drawn.links.length > 0 && asTable && <DependencyTable links={drawn.links} name={full} />}
+      {drawn && drawn.links.length > 0 && asTable && (
+        <DependencyTable links={drawn.links} name={full} onOpen={(id) => setPick({ view: viewKey, id })} />
+      )}
     </Panes>
   );
 }

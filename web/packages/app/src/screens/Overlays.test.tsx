@@ -44,6 +44,20 @@ function setup(tests = 4) {
       if (at === "/tests") return { items: [], total: tests };
       if (at === "/stats/health") return { unused: { count: 2, items: [symbol("old"), symbol("older")] } };
       if (at === "/tests/gaps") return { total: 1, items: [symbol("fresh")] };
+      // What the picked box's details read.
+      if (at === "/files") return { counts: {}, items: [], limit: 500, offset: 0 };
+      if (at === "/clusters") return { path_prefix: "", clusters: [] };
+      if (at === "/outline") return { path: q.get("path"), items: [] };
+      if (at === "/source")
+        return {
+          path: q.get("path"),
+          lang: "py",
+          start_line: 1,
+          end_line: 1,
+          total_lines: 1,
+          lines: ["x"],
+          stale: false,
+        };
       if (at !== "/graph/modules") return {};
       const level = (q.get("level") ?? "folder") as keyof typeof CYCLES;
       const files = level === "file";

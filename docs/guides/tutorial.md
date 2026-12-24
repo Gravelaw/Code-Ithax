@@ -62,8 +62,9 @@ Click **Overview** in the left-hand menu.
 
 ![Overview: the tests folder uses the tinyshop folder; the panel on the right lists the README's reading order](../media/tutorial/overview.png)
 
-Each box is a folder, and an arrow means "uses": here the tests use the shop's code. Click a box to open
-the folder and see its files. **Files** and **Clusters** at the top show the same map at file level, or
+Each box is a folder, and an arrow means "uses": here the tests use the shop's code. Click a box to
+see, on the right, its files, what it uses and what uses it; click a file there to read its code. Double-click
+a box to open the folder on the map. **Files** and **Clusters** at the top show the same map at file level, or
 grouped by how tightly the code is connected.
 
 The **Start here** panel on the right lists the files that the project's README links to, in order. It is

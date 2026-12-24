@@ -70,6 +70,9 @@ function setup(
     const body = (() => {
       if (url.pathname === "/api/v1/hello") return { version: "0.1.0" };
       if (url.pathname === "/api/v1/ws") return workspaces;
+      if (url.pathname === "/api/v1/ws/w1/outline") return { path: url.searchParams.get("path"), items: [] };
+      if (url.pathname === "/api/v1/ws/w1/source")
+        return { path: "", lang: "py", start_line: 1, end_line: 1, total_lines: 1, lines: ["x = 1"], stale: false };
       if (url.pathname === "/api/v1/ws/w1/clusters/c1") return c1;
       // The project's README links a file and a folder in its reading order; app/api's links one file;
       // app/core has none.
@@ -903,9 +906,10 @@ describe("overview", () => {
           ?.searchParams.get("prefix"),
       ).toBe("app/core"),
     );
-    // app/core has no README, so nothing is shown under Start here there, and no empty inspector either.
+    // app/core has no README, so nothing is shown under Start here there. The inspector stays, saying what a
+    // click does, so the first click on a box does not narrow the drawing under the pointer.
     await waitFor(() => expect(screen.queryByRole("region", { name: "Start here" })).toBeNull());
-    expect(screen.queryByRole("complementary", { name: "Inspector" })).toBeNull();
+    expect(inspector.textContent).toContain("Click a folder to see its files, what it uses and what uses it.");
     expect(requests.some((u) => u.pathname.endsWith("/start-here") && u.searchParams.get("path") === "app/core")).toBe(
       true,
     );
