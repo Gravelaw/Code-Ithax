@@ -45,6 +45,19 @@ it("keeps the command palette over the panes, which lie over each other while th
   expect(scrim).toBeGreaterThan(level("../views/frame.css", ".cx-pane-edge"));
 });
 
+it("keeps the tutorial card over the edges of the rail and Files, which it lies across", () => {
+  const card = level("../../../app/src/shell/shell.css", ".cx-tutorial");
+  expect(card).toBeGreaterThan(level("../views/frame.css", ".cx-side-edge,\n.cx-nav-edge"));
+});
+
+it("gives no room to the inspector's column on a screen without one", () => {
+  for (const [path, grid] of [
+    ["../../../app/src/shell/shell.css", ".cx-shell"],
+    ["../panel/panel.css", ".cx-panel-body"],
+  ] as const)
+    expect(read(path)).toContain(`\n${grid}:has(.cx-main-wide) {\n  --inspector-width: 0px;\n}`);
+});
+
 it("brings a new faint line in to its faint strength, not to full strength first", () => {
   const css = read("../views/overview/overview.css");
   expect(css).toMatch(/\.cx-mod-edge \{[^}]*opacity: var\(--arrived, 1\);/);

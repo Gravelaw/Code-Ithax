@@ -101,6 +101,7 @@
 }
 .cx-side-edge,
 .cx-nav-edge {
+  z-index: 1; /* under the tutorial card, which lies over the rail and Files (shell.css) */
   justify-self: end;
   margin-right: -3px; /* raw: half the handle's width, so it straddles the edge */
 }
