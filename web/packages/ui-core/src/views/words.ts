@@ -14,10 +14,6 @@ export const msText = (ms: number): string =>
 /** A count with its noun: "1 file", "1,420 files"; `many` when the plural is not the noun with an s. */
 export const plural = (n: number, one: string, many = `${one}s`): string => `${num(n)} ${n === 1 ? one : many}`;
 
-/** The question the app offers about one of the project's words. The words are nouns and verbs, one or many
- * (`view`, `views`, `load`), so it reads right with each. */
-export const askAbout = (word: string): string => `How does this code use ${word}?`;
-
 /** The codes of the index (`py`, `ts`) and the longer ones of tests and errors (`python`). */
 const LANG: Record<string, string> = {
   py: "Python",

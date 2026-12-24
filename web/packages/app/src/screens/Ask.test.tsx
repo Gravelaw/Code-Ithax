@@ -131,13 +131,15 @@ function setup(path: string, answer: object = ANSWER, open = true) {
   return { user: userEvent.setup(), asked, sent, history, paths, words, client, server };
 }
 
-describe("Ask", () => {
+describe("Find code", () => {
   afterEach(cleanup);
 
-  it("answers a question with the code to read, in order", async () => {
+  it("lists the code to read, in order, and promises no written answer", async () => {
     const { user, asked, history } = setup("/ask");
-    await user.type(await screen.findByLabelText("Your question"), "how is a parcel sent");
-    await user.click(screen.getByRole("button", { name: "Ask" }));
+    expect(await screen.findByRole("heading", { level: 1, name: "Find code" })).toBeTruthy();
+    expect(screen.getByText(/It does not write an explanation\./)).toBeTruthy();
+    await user.type(screen.getByLabelText("What are you looking for?"), "how is a parcel sent");
+    await user.click(screen.getByRole("button", { name: "Find code" }));
     const path = await screen.findByRole("list", { name: "Reading order" });
     expect(asked).toEqual(["how is a parcel sent"]);
     expect(history.location.search).toContain("q=how");
@@ -172,16 +174,16 @@ describe("Ask", () => {
     expect(await screen.findByRole("list", { name: "Words" })).toBeTruthy();
   });
 
-  it("suggests questions about the project's words, and shows names in backticks as code", async () => {
+  it("suggests the project's words to look for, and shows names in backticks as code", async () => {
     const { user, asked } = setup("/ask", { ...ANSWER, steps: [step(1, "post", { doc: "Sends a `Parcel`." })] });
-    await user.click(await screen.findByRole("button", { name: "How does this code use parcel?" }));
-    await waitFor(() => expect(asked).toEqual(["How does this code use parcel?"]));
+    await user.click(await screen.findByRole("button", { name: "Code about parcel" }));
+    await waitFor(() => expect(asked).toEqual(["parcel"]));
     expect((await screen.findByText("Parcel", { selector: ".cx-ask-doc code" })).parentElement?.textContent).toBe(
       "Sends a Parcel.",
     );
   });
 
-  it("says when nothing matches, and leads a question about the start to Flows", async () => {
+  it("says when nothing matches, and leads a search for the start to Flows", async () => {
     setup("/ask?q=where does it start", { ...ANSWER, steps: [], links: [], more: [], concepts: [] });
     expect(await screen.findByText(/Nothing in the code matches these words/)).toBeTruthy();
     const main = screen.getByRole("main");
@@ -278,7 +280,7 @@ describe("Ask", () => {
 
   it("asks for no word without a project, and has no inspector until one is picked", async () => {
     const { paths } = setup("/ask?word=parcel", ANSWER, false);
-    await screen.findByLabelText("Your question");
+    await screen.findByLabelText("What are you looking for?");
     await waitFor(() => expect(paths.some((p) => p.endsWith("/ws"))).toBe(true));
     await new Promise((r) => setTimeout(r, 50)); // time for a request that should not be made
     expect(paths.filter((p) => p.endsWith("/concept"))).toEqual([]);
@@ -321,19 +323,19 @@ describe("Ask", () => {
   it("is offered by the palette and the symbol search for more than one word", async () => {
     const { user, asked, history } = setup("/explorer");
     await user.type(await screen.findByLabelText("Find a symbol"), "send a parcel");
-    const link = await screen.findByRole("link", { name: "Ask “send a parcel” in plain words" });
+    const link = await screen.findByRole("link", { name: "Find code about “send a parcel”" });
     expect(link.getAttribute("href")).toContain("/ask?q=send");
     await user.keyboard("{Control>}k{/Control}");
     const field = await screen.findByRole("searchbox", { name: "Go to a symbol, file or command" });
     await user.type(field, "parcel");
-    expect(screen.queryByRole("menuitem", { name: /^Ask:/ })).toBeNull();
+    expect(screen.queryByRole("menuitem", { name: /^Find code about/ })).toBeNull();
     await user.type(field, " sent");
-    await user.click(await screen.findByRole("menuitem", { name: "Ask: parcel sent" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Find code about “parcel sent”" }));
     await waitFor(() => expect(asked).toEqual(["parcel sent"]));
     expect(history.location.pathname).toBe("/ask");
   });
 
-  it("reads excerpts, picks the step to open and knows a question about the start", () => {
+  it("reads excerpts, picks the step to open and knows a search for the start", () => {
     expect([...linesThatAnswer({ detail: "excerpt", code: "3: a\n17:   b: 4" })]).toEqual([3, 17]);
     expect(linesThatAnswer({ detail: "whole", code: "3: a" }).size).toBe(0);
     const s = (matched: string[], detail: "whole" | "line") => ({ matched, detail });

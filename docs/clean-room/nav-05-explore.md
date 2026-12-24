@@ -16,4 +16,4 @@ graph (about 2,300 tokens) solved more (29.7%).
 
 **Built:** `services/explore.py`, `GET /explore`, MCP `explore`, ADR-82.
 
-The project's own concepts came with NAV-06, and the Ask screen in the app shows both.
+The project's own concepts came with NAV-06, and the Find code screen in the app (then called Ask) shows both.

@@ -347,7 +347,7 @@ describe("the Files pane on other screens", () => {
 
   it("on Flows, Files opens to the entry point and to a step picked; a folder picked there filters the list", async () => {
     const user = userEvent.setup();
-    const { requests, history } = setup("/flows?entry=py%3Aapp%2Fapi%2Froutes.py%3Aget&disputed=true");
+    const { requests, history } = setup("/flows?entry=py%3Aapp%2Fapi%2Froutes.py%3Aget&depth=5&disputed=true");
     const tree = await screen.findByRole("treegrid", { name: "Files" });
     await waitFor(() => expect(row(tree, "routes.py").getAttribute("aria-expanded")).toBe("true"));
     const inspector = screen.getByRole("complementary", { name: "Inspector" });
