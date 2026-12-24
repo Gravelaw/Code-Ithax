@@ -38,7 +38,7 @@ export function ConceptList(props: { ws: string; selected: string | undefined; o
       </h2>
       <p className="cx-intro">
         The words this code uses for its own things. A draft takes its meaning from the code's comments. Select a word
-        to approve or correct it; answers then use it.
+        to approve or correct it; searches then use it.
       </p>
       <p className="cx-ask-links">
         <input

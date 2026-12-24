@@ -112,13 +112,13 @@ function Joined({ words, steps, onStep }: { words: string; steps: Step[]; onStep
   );
 }
 
-/** What a question found, in a line. */
+/** What a search found, in a line. */
 export function Found({ answer: { steps, missing } }: { answer: Answer }) {
   if (steps.length === 0)
     return (
       <p className="cx-empty">
-        Nothing in the code matches these words. Clear the question to see the words this project uses, or ask with a
-        name from the code.
+        Nothing in the code matches these words. Clear the search to see the words this project uses, or try a name from
+        the code.
       </p>
     );
   return (
@@ -129,7 +129,7 @@ export function Found({ answer: { steps, missing } }: { answer: Answer }) {
   );
 }
 
-/** The answer to a question (NAV-05): the symbols to read in order, callers first, each with what it is,
+/** What was found (NAV-05): the symbols to read in order, callers first, each with what it is,
  * how it joins the others, and its code when opened. */
 export function ReadingPath({ ws, answer, onWord }: { ws: string; answer: Answer; onWord: (term: string) => void }) {
   const { steps, links, more, concepts } = answer;
@@ -148,7 +148,7 @@ export function ReadingPath({ ws, answer, onWord }: { ws: string; answer: Answer
   const joined = (ids: string[]) =>
     [...new Set(ids)].flatMap((id) => byId.get(id) ?? []).sort((a, b) => a.step - b.step);
   return (
-    <section aria-label="Answer">
+    <section aria-label="Code to read">
       {concepts.map((c) => (
         <p key={c.term} className="cx-ask-meaning">
           <button type="button" className="cx-link" onClick={() => onWord(c.term)}>

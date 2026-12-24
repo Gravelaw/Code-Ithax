@@ -53,7 +53,7 @@ About an hour, on a project you know. Skip what does not fit.
    the first command to the first screen.
 2. **Find something you know** (10 min). Open a function you know well. Are its callers right? Is one missing, or
    one too many?
-3. **Find something you do not know** (10 min). Type a question in **Ask**, such as "how does login work". Did
+3. **Find something you do not know** (10 min). Describe it in **Find code**, such as "how login works". Did
    you get to the right code? Would your usual way have been faster?
 4. **Before a change** (10 min). Pick a function you would like to change, and open **Impact**. Does it name
    what you would have checked? What does it miss?

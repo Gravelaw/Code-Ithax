@@ -41,7 +41,7 @@ const GROUPS: readonly { name: string; folded?: true; items: readonly NavItem[] 
     name: "Explore",
     items: [
       { to: "/explorer", label: "Explorer" },
-      { to: "/ask", label: "Ask" },
+      { to: "/ask", label: "Find code" },
       { to: "/overview", label: "Overview" },
       { to: "/flows", label: "Flows" },
     ],

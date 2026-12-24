@@ -27,9 +27,16 @@ export const HELP: Readonly<Record<string, ScreenWords>> = {
       ["Disputed", "A call that a closer check could not confirm. Hidden until you ask for it in Filters."],
     ],
   },
-  Ask: {
-    what: "Ask about the project in plain words, and get the code to read, in order.",
-    words: [["This project's words", "Names the code uses for its own ideas, with what they mean here."]],
+  "Find code": {
+    what: "Describe what you are looking for in plain words, and get a list of the code to read, in order.",
+    words: [
+      ["Places to read", "The code that matches your words best, and what joins it. It can miss some."],
+      ["This project's words", "Names the code uses for its own ideas, with what they mean here."],
+      [
+        "Written explanation",
+        "This screen does not write one. A coding agent connected to Code-Ithax, such as Claude Code, can: it uses the same search.",
+      ],
+    ],
   },
   Overview: {
     what: "See the whole project as a map, and which folders use which.",
